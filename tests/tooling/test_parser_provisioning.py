@@ -36,7 +36,9 @@ def test_registry_document_is_fetched_at_candidate_commit(monkeypatch):
         return ('plugins:\n  intentumdiff-json-parser:\n    ref: ' + 'a' * 40 + '\n    wasm_checksums:\n      json_parser.wasm: ' + 'b' * 64 + '\n').encode()
     monkeypatch.setitem(load.__globals__, '_get', get)
     assert load('test-token') == ({'json_parser.wasm': 'b' * 64}, {'intentumdiff-json-parser': 'a' * 40})
-    assert seen == ['https://api.github.com/repos/buchochelliq-labs/intentumdiff-registry/contents/registry.yaml?ref=eb02686ba69eb8d03e751977ee3a4c9a84fae8a0']
+    locked = json.loads((Path(__file__).resolve().parents[2] / 'scripts/external_benchmark_inputs.lock.json').read_text())
+    assert seen == ['https://api.github.com/repos/buchochelliq-labs/intentumdiff-registry/contents/registry.yaml?ref='
+                    + locked['registry_commit']]
 
 
 def test_default_provisioning_stages_checksum_verified_json(monkeypatch, tmp_path):
