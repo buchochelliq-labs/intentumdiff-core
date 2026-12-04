@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "registry_commit": "572da2b23a33b80c39fbd54adf61c4878dcab89d",
+  "registry_commit": "5a91639eb533ccb88fa544c1b73890fe54e50830",
   "published_distribution": "intentumdiff-python==0.0.2b2",
   "components": {
     "cpp_parser.wasm": {
