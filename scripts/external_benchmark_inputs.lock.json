@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "registry_commit": "0c5b573219481f993d995681f78d159197a487a3",
+  "registry_commit": "572da2b23a33b80c39fbd54adf61c4878dcab89d",
   "published_distribution": "intentumdiff-python==0.0.2b2",
   "components": {
     "cpp_parser.wasm": {
@@ -29,11 +29,11 @@
     },
     "yaml_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-yaml-parser",
-      "commit": "1b4dd84a7ad4f04c98d4a409b4b21dcac7cf230f",
-      "artifact_id": 15792090719,
+      "commit": "5f6ec65ecd2c13b634868e39f6085c8959426d73",
+      "artifact_id": 15821709442,
       "archive_member": "intentumdiff_yaml_parser.wasm",
-      "archive_sha256": "7f93c598152d801485cb9bc65ecba91361ae6b842125ff361201a0379ce02f39",
-      "component_sha256": "80db20a4ba1acc1a0802a3f553b6a4e97e573c19c7d239ff97bd9850383c2d73"
+      "archive_sha256": "cd57af07912760ee10970623bf2668afd7b655e1804ac0a2fc33078feaf61ec9",
+      "component_sha256": "78c113c12f48461b6ccbe8130a67095bcdc6ea399227fe03a0ada0825b9b3c0e"
     },
     "sql_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-sql-parser",
@@ -317,11 +317,11 @@
     },
     "tsql_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-tsql-parser",
-      "commit": "452df1406a8a9c36655fd005d59c387dc67d40e8",
-      "artifact_id": 15792977941,
+      "commit": "c2ef6e74afe87698263235852006e63a0504e4bb",
+      "artifact_id": 15821908696,
       "archive_member": "intentumdiff_tsql_parser.wasm",
-      "archive_sha256": "d2d079f117b761256234fa4556cb5ac2844c8522b712fd02db82fc00db067720",
-      "component_sha256": "9ef98d5b2e7610b89292c45a504f095ac4735847fd9007297da0415074140925"
+      "archive_sha256": "66b79726d9ba02ffa48e2fb51799473f2dca01de83d74dad2d591f63f7bb4987",
+      "component_sha256": "633411b7b90767dba73ce83c10506ea2fbbc93ec1b1c8f125f63e379eb3480de"
     },
     "vbnet_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-vbnet-parser",
@@ -349,11 +349,11 @@
     },
     "cmake_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-cmake-parser",
-      "commit": "a363d906dbb7887769d2154711ad40c25ee2063f",
-      "artifact_id": 15790754944,
+      "commit": "fa17c2a80954070868b834cdedf9ef81b83ee901",
+      "artifact_id": 15822155736,
       "archive_member": "intentumdiff_cmake_parser.wasm",
-      "archive_sha256": "2f60b59134748567d7b747727c686d75dd687b0fcdb549cb7304877a768bc276",
-      "component_sha256": "857aa1b7f4eb0bd02d5820e0c8ec1e8946e115902f3040482d49d9bcbc4a12c8"
+      "archive_sha256": "2e7d1b5a32f62e4fa277265665b3df16b677a6fc0842814ab9edc1214373b292",
+      "component_sha256": "26e3ae46041d5a610829f9d3445693067470a1d6629d36e3fee61c906f012004"
     },
     "gomod_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-gomod-parser",
