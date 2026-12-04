@@ -346,6 +346,38 @@
       "archive_member": "intentumdiff_wat_parser.wasm",
       "archive_sha256": "e7b8f8376ac112f4ea8a45365b173fb143d3d671e2c327f3ddcf95bf7a8a5d8f",
       "component_sha256": "14410450f276a73f5ad3df983933e27cc862a5ddde82669b0cc54e8a48414d70"
+    },
+    "cmake_parser.wasm": {
+      "repository": "buchochelliq-labs/intentumdiff-cmake-parser",
+      "commit": "a363d906dbb7887769d2154711ad40c25ee2063f",
+      "artifact_id": 15790754944,
+      "archive_member": "intentumdiff_cmake_parser.wasm",
+      "archive_sha256": "2f60b59134748567d7b747727c686d75dd687b0fcdb549cb7304877a768bc276",
+      "component_sha256": "857aa1b7f4eb0bd02d5820e0c8ec1e8946e115902f3040482d49d9bcbc4a12c8"
+    },
+    "gomod_parser.wasm": {
+      "repository": "buchochelliq-labs/intentumdiff-gomod-parser",
+      "commit": "35034a79cc9cc41bd19b2cdbf2ba07a46ce46ed6",
+      "artifact_id": 15792386114,
+      "archive_member": "intentumdiff_gomod_parser.wasm",
+      "archive_sha256": "b5660f1caf93db5952ab91a9f731511b3f8d6d67b8f69391987c33884cf1ab05",
+      "component_sha256": "d80b4876f5c472fb3642bbad9d1e27550aec63fa94f6defc522fc968bc3f5b6e"
+    },
+    "markdown_parser.wasm": {
+      "repository": "buchochelliq-labs/intentumdiff-markdown-parser",
+      "commit": "886b1a53c9997ac934e6759ad12bfdd0daf66e95",
+      "artifact_id": 15794410281,
+      "archive_member": "intentumdiff_markdown_parser.wasm",
+      "archive_sha256": "437115a8a98bbeaaa0733fff18c8a8348ed26ee78626915506a9384c19f2983d",
+      "component_sha256": "32eed7d3688f95188c5a262f83c07f5e553b7c802d08429da204e6ea60429768"
+    },
+    "scss_parser.wasm": {
+      "repository": "buchochelliq-labs/intentumdiff-scss-parser",
+      "commit": "fe53fe8195c939ef6865531dbd0fbc9b24cdae54",
+      "artifact_id": 15792412183,
+      "archive_member": "intentumdiff_scss_parser.wasm",
+      "archive_sha256": "f3775b71caac3798f62db4e942b94998e3fdf77b45357acb3860b231e887f62c",
+      "component_sha256": "d929f3760f9608a7cb4f9e60c5fc2f158d2f34331edc0f697cae3c59fc82b1df"
     }
   }
 }
