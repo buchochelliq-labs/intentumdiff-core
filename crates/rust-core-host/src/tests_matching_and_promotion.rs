@@ -2081,6 +2081,8 @@ fn only_document_headings_lose_the_rename_claim() {
     // scopes, and code entities are symbols, so their same-id renames keep the refactoring path.
     assert!(crate::draft_suppressors::is_document_heading("latex", "section"));
     assert!(crate::draft_suppressors::is_document_heading("asciidoc", "section_level_2"));
+    assert!(crate::draft_suppressors::is_document_heading("markdown", "section"));
+    assert!(!crate::draft_suppressors::is_document_heading("markdown", "paragraph"));
     assert!(!crate::draft_suppressors::is_document_heading("ini", "section"));
     assert!(!crate::draft_suppressors::is_document_heading("python", "function_definition"));
     assert!(!crate::draft_suppressors::is_document_heading("latex", "environment"));

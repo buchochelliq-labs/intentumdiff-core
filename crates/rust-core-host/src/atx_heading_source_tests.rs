@@ -130,3 +130,48 @@ fn finalize_output_does_not_depend_on_fact_enrichment_order() {
         }
     }
 }
+
+/// markdown-parser#4: a Markdown section is labelled by its heading text, so retitling it is a
+/// content change, reported the way LaTeX and AsciiDoc retitles are (core #166): a MODIFICATION
+/// of the section title in a meaningful group, never a REFACTORING / RENAME_SYMBOL, which
+/// claims the edit preserves content. ATX and setext headings behave the same.
+#[test]
+fn heading_text_edit_is_a_content_change_not_a_section_rename() {
+    for (old, new) in [
+        ("# Foo\n", "# Foox\n"),
+        ("# Foo\n\nText.\n", "# Foox\n\nText.\n"),
+        ("## Foo ##\n\nText.\n", "## Foox ##\n\nText.\n"),
+        ("Foo\n---\n\nText.\n", "Foox\n---\n\nText.\n"),
+        ("Foo\n===\n\nText.\n", "Foox\n===\n\nText.\n"),
+    ] {
+        let d = md(old, new);
+        assert_semantic(&d, &format!("{old:?} -> {new:?}"));
+        let changes = d["changes"].as_array().unwrap();
+        assert!(!changes.iter().any(|c| c["change_type"] == "REFACTORING"), "{old:?}: {d}");
+        let retitle = changes.iter().find(|c| c["change_type"] == "MODIFICATION"
+            && c["old_node"]["label"] == "Foo" && c["new_node"]["label"] == "Foox"
+            && c["description"].as_str().unwrap().contains("title"));
+        let retitle = retitle.unwrap_or_else(|| panic!("{old:?}: no section-title change: {d}"));
+        // The reported change covers the edited heading line.
+        assert_eq!(retitle["new_node"]["position"]["start_line"], 0, "{old:?}: {retitle}");
+        let groups = d["change_groups"].as_array().unwrap();
+        assert!(groups.iter().any(|g| g["kind"] == "MEANINGFUL_CHANGE"), "{old:?}: {d}");
+        assert!(!groups.iter().any(|g| g["kind"] == "REFACTORING"), "{old:?}: {d}");
+    }
+}
+
+/// The setext underline carries the level (`=` 1, `-` 2) exactly as the ATX opening sequence
+/// does, so swapping it is a heading-level change; re-drawing it at another length is not.
+#[test]
+fn setext_heading_level_change_is_semantic_but_underline_length_is_not() {
+    for (old, new) in [("Foo\n===\n\nText.\n", "Foo\n---\n\nText.\n"), ("Foo\nbar\n===\n", "Foo\nbar\n---\n")] {
+        for (a, b) in [(old, new), (new, old)] {
+            let d = md(a, b);
+            assert_semantic(&d, &format!("{a:?} -> {b:?}"));
+            assert!(d["changes"].to_string().contains("heading_level"), "{a:?} -> {b:?}: {d}");
+        }
+    }
+    for (a, b) in [("Foo\n===\n\nText.\n", "Foo\n=======\n\nText.\n"), ("Foo\n---\n", "Foo\n---   \n")] {
+        assert_no_semantic(&md(a, b), &format!("{a:?} -> {b:?}"));
+    }
+}

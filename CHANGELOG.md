@@ -2,6 +2,15 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- HTML text inside an element whose end tag was omitted (`<p>foo<p>bar`, `<li>a`,
+  `<td>x<td>y`, `<option>a<option>b`, an element still open at end of input) is the element's
+  `text` child, exactly as for the explicitly closed form; editing it is a `MODIFICATION` of
+  the text at the edited bytes instead of a style-only review (html-parser#4).
+- A Markdown heading text edit (ATX or setext) is a `MODIFICATION` "Change section title"
+  in a meaningful group, like LaTeX and AsciiDoc retitles (core #166), not a `REFACTORING`
+  section rename. A setext underline swap (`===` ↔ `---`) is a `heading_level` change, as
+  the ATX opening sequence already is; re-drawing the underline at another length is not
+  (markdown-parser#4).
 - Windows ARM64 admits the registry #20 PowerShell component (`b47cff15…`, PowerShell
   parser PR #9), which that parser's CI compiled on real Windows ARM64 with fuel-metered
   Wasmtime 48.0.7 (run #42994016353). The earlier PR #5 component stays admitted; every
