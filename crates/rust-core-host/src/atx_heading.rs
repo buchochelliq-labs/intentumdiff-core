@@ -14,8 +14,13 @@
 //!   content, followed only by spaces/tabs) is stripped from the heading label. `# foo#` keeps
 //!   `foo#` and `# foo \#` keeps its escaped hash: those are heading content.
 //!
-//! Lines that are not well-formed ATX headings, setext headings and nodes whose label does not
-//! match the heading line are left untouched (conservative: the parser's label stands).
+//! Setext headings (§4.3) carry their level in the underline, which the parser drops the same
+//! way: `Foo\n===` and `Foo\n---` produced identical trees. A Markdown `setext_heading` whose
+//! last line is a well-formed underline gains the same `heading_level` leaf (`=` is level 1,
+//! `-` level 2), positioned on the underline.
+//!
+//! Lines that are not well-formed ATX headings or setext underlines, and nodes whose label does
+//! not match the heading line are left untouched (conservative: the parser's label stands).
 
 use crate::SemanticNode;
 
@@ -92,6 +97,29 @@ fn strip_closing_sequence(raw: &str) -> &str {
     raw
 }
 
+/// Parse one source line as a CommonMark setext heading underline (§4.3): up to three spaces
+/// of indentation, a run of `=` (level 1) or `-` (level 2), then only spaces/tabs. Returns
+/// `(level, open_col, run_len)`.
+pub(crate) fn parse_setext_underline(line: &str) -> Option<(usize, usize, usize)> {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let rest = line.trim_start_matches(' ');
+    let open_col = line.len() - rest.len();
+    if open_col > 3 {
+        return None;
+    }
+    let marker = rest.chars().next()?;
+    let level = match marker {
+        '=' => 1,
+        '-' => 2,
+        _ => return None,
+    };
+    let run_len = rest.bytes().take_while(|b| *b == marker as u8).count();
+    if !rest[run_len..].chars().all(is_blank) {
+        return None;
+    }
+    Some((level, open_col, run_len))
+}
+
 fn heading_language(language: &str) -> Option<bool> {
     match language.to_ascii_lowercase().as_str() {
         "markdown" | "md" => Some(false),
@@ -140,10 +168,12 @@ fn normalize_node(node: &mut SemanticNode, lines: &[&str], mdx: bool) -> bool {
             changed = true;
         }
     }
-    if is_heading_node(node, mdx)
-        && !node.children.iter().any(|c| c.node_type == HEADING_LEVEL_NODE_TYPE)
-    {
-        changed |= normalize_heading(node, lines);
+    if !node.children.iter().any(|c| c.node_type == HEADING_LEVEL_NODE_TYPE) {
+        if is_heading_node(node, mdx) {
+            changed |= normalize_heading(node, lines);
+        } else if !mdx && node.node_type == "setext_heading" {
+            changed |= normalize_setext_heading(node, lines);
+        }
     }
     if changed {
         node.structural_hash = crate::enriched_structural_hash(node, &node.label, &node.children);
@@ -154,6 +184,39 @@ fn normalize_node(node: &mut SemanticNode, lines: &[&str], mdx: bool) -> bool {
         node.facts = None;
     }
     changed
+}
+
+fn heading_level_leaf(node: &SemanticNode, level: usize, line: u32, start_col: u32, end_col: u32) -> SemanticNode {
+    let label = level.to_string();
+    SemanticNode {
+        id: format!("{}.heading_level", node.id),
+        node_type: HEADING_LEVEL_NODE_TYPE.to_owned(),
+        structural_hash: crate::synthetic_structural_hash(HEADING_LEVEL_NODE_TYPE, &label, &[]),
+        label,
+        position: crate::NodePosition { start_line: line, start_col, end_line: line, end_col },
+        children: Vec::new(),
+        parent_type: None,
+        type_info: None,
+        facts: None,
+    }
+}
+
+/// A setext heading's level lives on its underline: the last line of the node's span (the
+/// span ends at column 0 of the following line when it includes the line break).
+fn normalize_setext_heading(node: &mut SemanticNode, lines: &[&str]) -> bool {
+    let end = node.position.end_line as usize;
+    let underline = if node.position.end_col == 0 { end.checked_sub(1) } else { Some(end) };
+    let Some(underline) = underline.filter(|line| *line > node.position.start_line as usize)
+    else {
+        return false;
+    };
+    let Some((level, open, run)) = lines.get(underline).and_then(|line| parse_setext_underline(line))
+    else {
+        return false;
+    };
+    let leaf = heading_level_leaf(node, level, underline as u32, open as u32, (open + run) as u32);
+    node.children.insert(0, leaf);
+    true
 }
 
 fn normalize_heading(node: &mut SemanticNode, lines: &[&str]) -> bool {
@@ -180,23 +243,7 @@ fn normalize_heading(node: &mut SemanticNode, lines: &[&str]) -> bool {
     }
     let line = line_index as u32;
     let open = heading.open_col as u32;
-    let label = heading.level.to_string();
-    let leaf = SemanticNode {
-        id: format!("{}.heading_level", node.id),
-        node_type: HEADING_LEVEL_NODE_TYPE.to_owned(),
-        structural_hash: crate::synthetic_structural_hash(HEADING_LEVEL_NODE_TYPE, &label, &[]),
-        label,
-        position: crate::NodePosition {
-            start_line: line,
-            start_col: open,
-            end_line: line,
-            end_col: open + heading.level as u32,
-        },
-        children: Vec::new(),
-        parent_type: None,
-        type_info: None,
-        facts: None,
-    };
+    let leaf = heading_level_leaf(node, heading.level, line, open, open + heading.level as u32);
     node.children.insert(0, leaf);
     true
 }
@@ -271,6 +318,56 @@ mod tests {
         let before = serde_json::to_string(&section).unwrap();
         normalize_atx_headings(&mut section, source, "markdown");
         assert_eq!(serde_json::to_string(&section).unwrap(), before);
+    }
+
+    #[test]
+    fn setext_underlines_follow_commonmark() {
+        assert_eq!(parse_setext_underline("==="), Some((1, 0, 3)));
+        assert_eq!(parse_setext_underline("-"), Some((2, 0, 1)));
+        assert_eq!(parse_setext_underline("   ---  \t"), Some((2, 3, 3)));
+        assert_eq!(parse_setext_underline("===\r"), Some((1, 0, 3)));
+        for line in ["    ===", "= =", "=-", "--- x", "", "Foo"] {
+            assert_eq!(parse_setext_underline(line), None, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn setext_headings_gain_a_level_from_their_underline() {
+        let paragraph = SemanticNode {
+            id: "0.0.0.0".into(),
+            node_type: "paragraph".into(),
+            label: "Foo".into(),
+            position: crate::NodePosition { start_line: 0, start_col: 0, end_line: 1, end_col: 0 },
+            structural_hash: "p".into(),
+            children: vec![],
+            parent_type: None,
+            type_info: None,
+            facts: None,
+        };
+        let heading = SemanticNode {
+            id: "0.0.0".into(),
+            node_type: "setext_heading".into(),
+            position: crate::NodePosition { start_line: 0, start_col: 0, end_line: 2, end_col: 0 },
+            structural_hash: "h".into(),
+            children: vec![paragraph.clone()],
+            ..paragraph
+        };
+        for (source, level) in [("Foo\n===\n", "1"), ("Foo\n---\n", "2")] {
+            let mut node = heading.clone();
+            normalize_atx_headings(&mut node, source, "markdown");
+            assert_eq!(node.label, "Foo");
+            assert_eq!(node.children.len(), 2, "{source:?}");
+            let leaf = &node.children[0];
+            assert_eq!((leaf.node_type.as_str(), leaf.label.as_str()), (HEADING_LEVEL_NODE_TYPE, level));
+            assert_eq!((leaf.position.start_line, leaf.position.start_col, leaf.position.end_col), (1, 0, 3));
+            let before = serde_json::to_string(&node).unwrap();
+            normalize_atx_headings(&mut node, source, "markdown");
+            assert_eq!(serde_json::to_string(&node).unwrap(), before, "idempotent");
+        }
+        // No underline on the span's last line: the parser's tree stands.
+        let mut node = heading.clone();
+        normalize_atx_headings(&mut node, "Foo\nbar\n", "markdown");
+        assert_eq!(node.children.len(), 1);
     }
 
     #[test]

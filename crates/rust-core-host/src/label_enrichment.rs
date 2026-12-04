@@ -328,9 +328,39 @@ fn markup_opening_tag_end(snippet: &str) -> Option<usize> {
     None
 }
 
+/// Byte offset in `snippet` where an element's content ends: the start of its end tag.
+///
+/// XML keeps the historical lexical rule (the last `</` in the element's source). In HTML an
+/// end tag may be absent because tree construction implied it (HTML Standard §13.1.2.4
+/// "Optional tags" and §13.2.6 "Tree construction"): `<p>foo<p>bar`, `<li>a<li>b`,
+/// `<td>x<td>y`, `<option>a<option>b`, or any element still open at the end of its parent or
+/// of the input. The parser then ends the element's span where the element ends, before the
+/// tag that closed it, so the content runs to the end of that span. Only the element's own
+/// end tag (same name, case-insensitive) counts as explicit; a trailing `</b>` of a child
+/// stays content, which keeps such mixed content out of the single-text paths exactly as an
+/// explicitly closed `<p>a <b>x</b></p>` is.
+fn markup_content_end(snippet: &str, open_end: usize, html: bool) -> Option<usize> {
+    if !html {
+        return snippet.rfind("</").filter(|close| *close >= open_end);
+    }
+    let body = snippet.get(open_end..)?.trim_end();
+    if let Some(close) = body.rfind("</") {
+        let own = body[close + 2..]
+            .strip_suffix('>')
+            .is_some_and(|name| name.trim().eq_ignore_ascii_case(&tag_name_from_source(snippet)));
+        if own {
+            return Some(open_end + close);
+        }
+    }
+    Some(open_end + body.len())
+}
+
 /// python path_profiles._direct_markup_text: fullmatch `<tag ...> text </tag>` (text has
 /// no '<') or the CDATA variant; whitespace-compacted. Case-insensitive tag comparison.
 /// Use source-byte offsets throughout: Unicode case folding can change byte length.
+/// HTML only (XML builds its text runs in `enrich_xml_text_children`): an element whose end
+/// tag was omitted (`<p>foo<p>bar`, `<li>a`) has the same text as its explicitly closed
+/// form, see [`markup_content_end`].
 pub(crate) fn direct_markup_text(snippet: &str, tag_label: &str) -> String {
     let text = snippet.trim();
     let Some(open_len) = markup_opening_tag_end(text) else {
@@ -346,19 +376,10 @@ pub(crate) fn direct_markup_text(snippet: &str, tag_label: &str) -> String {
         return String::new();
     }
 
-    let body_and_close = &text[open_len..];
-    let Some(close_start) = body_and_close.rfind("</") else {
+    let Some(content_end) = markup_content_end(text, open_len, true) else {
         return String::new();
     };
-    let closing = body_and_close[close_start + 2..].trim_start();
-    let Some(closing_name) = closing.strip_suffix('>') else {
-        return String::new();
-    };
-    if closing_name.trim().to_lowercase() != tag_label.to_lowercase() {
-        return String::new();
-    }
-
-    let content = body_and_close[..close_start].trim();
+    let content = text[open_len..content_end].trim();
     if content.is_empty() {
         return String::new();
     }
@@ -942,9 +963,9 @@ pub(crate) fn enrich_markup_attributes(
 /// attributing the text mutation to a zero-width span at the element's start.
 /// The label may be whitespace-normalized or XML-entity-decoded, so searching
 /// for the final label would lose the original evidence range.
-fn markup_text_position(node: &SemanticNode, snippet: &str) -> Option<NodePosition> {
+fn markup_text_position(node: &SemanticNode, snippet: &str, html: bool) -> Option<NodePosition> {
     let open_end = markup_opening_tag_end(snippet)?;
-    let close_start = snippet.rfind("</")?;
+    let close_start = markup_content_end(snippet, open_end, html)?;
     if close_start <= open_end {
         return None;
     }
@@ -1026,10 +1047,7 @@ fn markup_direct_text_runs(snippet: &str, html: bool) -> Option<(Vec<XmlTextRun>
     if snippet[..open_end].ends_with("/>") {
         return Some((Vec::new(), false));
     }
-    let close_start = snippet.rfind("</")?;
-    if close_start < open_end {
-        return None;
-    }
+    let close_start = markup_content_end(snippet, open_end, html)?;
     let content = &snippet[open_end..close_start];
     let mut runs = Vec::new();
     let mut has_child_element = false;
@@ -1142,7 +1160,7 @@ fn enrich_xml_text_children(
     let Some((runs, has_child_element)) = xml_direct_text_runs(snippet) else {
         return children;
     };
-    emit_markup_text_runs(node, snippet, children, runs, has_child_element, xml_preserve)
+    emit_markup_text_runs(node, snippet, children, runs, has_child_element, xml_preserve, false)
 }
 
 /// Insert synthetic `text` children for direct character-data runs (shared by XML and
@@ -1154,6 +1172,7 @@ fn emit_markup_text_runs(
     runs: Vec<XmlTextRun>,
     has_child_element: bool,
     xml_preserve: bool,
+    html: bool,
 ) -> Vec<SemanticNode> {
     let has_data = runs.iter().any(|run| run.text.chars().any(|c| !is_xml_space(c)));
     let runs: Vec<(XmlTextRun, String)> = runs
@@ -1183,7 +1202,7 @@ fn emit_markup_text_runs(
     let single = runs.len() == 1 && !has_child_element;
     for (index, (run, label)) in runs.into_iter().enumerate() {
         let position = if single {
-            markup_text_position(node, snippet)
+            markup_text_position(node, snippet, html)
         } else {
             None
         }
@@ -1238,11 +1257,9 @@ fn html_preformatted_text_runs(snippet: &str) -> Option<(Vec<XmlTextRun>, bool)>
     let tag = tag_name_from_source(snippet).to_ascii_lowercase();
     let open_end = markup_opening_tag_end(snippet)?;
     let (mut runs, has_child_element) = if matches!(tag.as_str(), "textarea" | "plaintext") {
-        // Raw text: no child elements, the content runs to the end tag.
-        let close_start = snippet.rfind("</")?;
-        if close_start < open_end {
-            return None;
-        }
+        // Raw text: no child elements, the content runs to the end tag (`plaintext` has
+        // none: it runs to the end of the input).
+        let close_start = markup_content_end(snippet, open_end, true)?;
         let text = &snippet[open_end..close_start];
         let runs = if text.is_empty() {
             Vec::new()
@@ -1314,7 +1331,7 @@ fn enrich_markup_children_scoped(
     // there every whitespace run is data, mixed content included.
     if language == "html" && xml_preserve {
         if let Some((runs, has_child_element)) = html_preformatted_text_runs(&snippet) {
-            return emit_markup_text_runs(node, &snippet, children, runs, has_child_element, true);
+            return emit_markup_text_runs(node, &snippet, children, runs, has_child_element, true, true);
         }
     }
     let mut text = direct_markup_text(&snippet, label);
@@ -1328,7 +1345,7 @@ fn enrich_markup_children_scoped(
         format!("{}.path_text", node.id),
         "text",
         text,
-        markup_text_position(node, &snippet).unwrap_or(NodePosition {
+        markup_text_position(node, &snippet, true).unwrap_or(NodePosition {
             start_line: node.position.start_line,
             start_col: node.position.start_col,
             end_line: node.position.end_line,
@@ -2062,6 +2079,44 @@ mod markup_text_span_tests {
     }
 
     #[test]
+    fn html_text_of_an_element_with_an_omitted_end_tag_matches_its_closed_form() {
+        // html-parser#4: the parser ends an implied-end element's span before the tag that
+        // closed it, so the span has no `</tag>`; its text is still its content.
+        for (source, tag, text) in [
+            ("<p>foo", "p", "foo"),
+            ("<p>foo</p>", "p", "foo"),
+            ("<li>a\n  ", "li", "a"),
+            ("<TD class=\"x>y\">cell", "td", "cell"),
+            ("<option>a  b", "option", "a b"),
+            ("<div>open at end of input", "div", "open at end of input"),
+        ] {
+            assert_eq!(direct_markup_text(source, tag), text, "{source:?}");
+        }
+        // Mixed content stays out of the single-text path whichever way the element ends;
+        // a child's trailing end tag is not the element's own.
+        for source in ["<li>a <b>x</b>", "<li>a <b>x</b></li>", "<p></p>", "<p>"] {
+            let tag = tag_name_from_source(source);
+            assert_eq!(direct_markup_text(source, &tag), "", "{source:?}");
+        }
+        // The synthetic text node points at the text bytes, not at the element start.
+        let node = path_synthetic_node("0.0".into(), "element", "p".into(), NodePosition {
+            start_line: 0, start_col: 6, end_line: 0, end_col: 13,
+        }, Vec::new());
+        let children = enrich_markup_children(&node, &["<p>ab <p>foo\t\n"], vec![], "p", "html");
+        let text = children.iter().find(|c| c.node_type == "text").expect("synthetic text child");
+        assert_eq!(text.label, "foo");
+        assert_eq!(
+            (text.position.start_line, text.position.start_col, text.position.end_line, text.position.end_col),
+            (0, 9, 0, 12)
+        );
+        // XML keeps the explicit-end-tag rule: an unclosed XML element has no text child.
+        let node = path_synthetic_node("0.0".into(), "element", "v".into(), NodePosition {
+            start_line: 0, start_col: 0, end_line: 0, end_col: 4,
+        }, Vec::new());
+        assert!(enrich_markup_children(&node, &["<v>1"], vec![], "v", "xml").is_empty());
+    }
+
+    #[test]
     fn quoted_gt_in_attribute_preserves_text_and_attribute_evidence() {
         // Both are legal XML opening tags; the delimiter is the unquoted '>'.
         // The non-ASCII capital dotted I also expands when lowercased, so
@@ -2492,3 +2547,7 @@ mod html_whitespace_source_tests;
 #[cfg(all(test, feature = "tier-c-wasm"))]
 #[path = "web_dynamic_equivalence_source_tests.rs"]
 mod web_dynamic_equivalence_source_tests;
+
+#[cfg(all(test, feature = "tier-c-wasm"))]
+#[path = "html_implied_end_source_tests.rs"]
+mod html_implied_end_source_tests;

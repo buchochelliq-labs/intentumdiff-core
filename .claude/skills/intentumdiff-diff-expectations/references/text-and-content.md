@@ -117,3 +117,24 @@ so it reaches every frontend via `Change.description`. gitignore is routed throu
 finalize path (RUST_FINALIZE_LANGUAGES) precisely so python `presentation.py` does not
 overwrite the description with the raw `Insert -> pattern(...)` form. The "untracks N files"
 impact needs the working tree and stays a frontend concern.
+
+## Markdown component headings (markdown parser, markdown-parser#4, 2026-12)
+
+The Markdown component (not the generic parser) labels a `section` by its heading. Pinned by
+`atx_heading_source_tests.rs` (Tier-C) and the `atx_heading` unit tests.
+
+| If you see (X) | Expect (Y) | MUST NOT |
+|---|---|---|
+| Heading text edited (`# Foo` → `# Foox`, `Foo\n---` → `Foox\n---`) | one `MODIFICATION` `section` "Change section title 'Foo' -> 'Foox'" under `MEANINGFUL_CHANGE`, as for LaTeX/AsciiDoc (core #166, `is_document_heading`) | `REFACTORING` "Rename section" / a `REFACTORING` group (claims content unchanged) |
+| Setext underline swapped (`Foo\n===` ↔ `Foo\n---`) | `MODIFICATION` of the `heading_level` leaf (`1` ↔ `2`) on the underline, like an ATX level change (#275) | style-only |
+| Setext underline re-drawn at another length / trailing spaces | no change | a heading-level or section change |
+
+## HTML text in elements with an omitted end tag (html-parser#4, 2026-12)
+
+| If you see (X) | Expect (Y) | MUST NOT |
+|---|---|---|
+| Text edited in an implied-end element (`<p>foo<p>bar` → `<p>foox<p>bar`, `<li>a` → `<li>ax`, `<td>`, `<dd>`, `<option>`, element open at end of input) | the same `MODIFICATION` `text('foo') -> text('foox')` as the explicitly closed form, positioned on the text bytes | style-only / `completeness=equivalent` |
+| Explicit end tag dropped or added (`<p>foo</p><p>bar</p>` ↔ `<p>foo<p>bar</p>`), or collapsible whitespace changed inside an implied-end element | no semantic change | a text change |
+
+Enforced by `html_implied_end_source_tests.rs` (Tier-C) and the `markup_text_span_tests` unit
+pin. XML keeps the explicit-end-tag rule.
