@@ -908,6 +908,28 @@ fn diff_resolved_sources(
 /// empty (they are the union of the per-file violations, which are empty whenever the native path
 /// serves — it defers on any in-effect policy). *config_json* = `self._differ._config`. *wasm_dir*
 /// = the package wasm dir (see `live_handle_diff_json`).
+/// #343: a changed file no parser in the bundle claims (an untracked
+/// `.metaforge-workspace.yaml` next to the `.mfl` models a bundle was built for) is still part
+/// of the review. It gets the engine's line-level text review, marked `is_fallback: true` with
+/// `metadata.fallback_reason = "no_parser"`, so it is visibly non-semantic, and the rest of the
+/// commit is reviewed as usual. Binary content gets no changes rather than line noise.
+fn unparsed_file_diff(old: &str, new: &str, old_path: &str, new_path: &str) -> Result<Value, String> {
+    let binary = old.contains('\0') || new.contains('\0');
+    let mut diff = if binary {
+        crate::review_text("", "", old_path, new_path)?
+    } else {
+        crate::review_text(old, new, old_path, new_path)?
+    };
+    diff["is_fallback"] = json!(true);
+    diff["metadata"]["fallback_reason"] = json!(if binary { "no_parser_binary" } else { "no_parser" });
+    diff["metadata"]["semantic_equivalence"] = json!("unknown");
+    if binary {
+        diff["is_style_only"] = json!(false);
+        diff["has_semantic_changes"] = json!(old != new);
+    }
+    Ok(diff)
+}
+
 fn normalize_review_fuel(config: &mut Value) -> Result<(bool, u64), String> {
     if !config.is_object() { return Err("review config must be a JSON object".to_owned()); }
     // Use the same alias precedence, defaults and negative-value semantics as
@@ -967,7 +989,9 @@ pub fn live_handle_review_impl(
         new_path: String,
         staging: String,
         path: String,
-        resolved: crate::parser_registry::ResolvedParser,
+        /// `None`: no parser in the bundle claims this file. It is reviewed as text
+        /// (`unparsed_file_diff`) instead of declining the whole commit (#343).
+        resolved: Option<crate::parser_registry::ResolvedParser>,
     }
     let mut review_files: Vec<ReviewFile> = Vec::with_capacity(rows.len());
     for row in &rows {
@@ -975,10 +999,7 @@ pub fn live_handle_review_impl(
         let (old_content, new_content, old_path, new_path, staging) =
             (get(0), get(1), get(2), get(3), get(4));
         let path = if !new_path.is_empty() { new_path.clone() } else { old_path.clone() };
-        let resolved = match crate::parser_registry::resolve_parser_for_sources(&path, &old_content, &new_content, &config_value, wasm_dir)? {
-            Some(r) => r,
-            None => return fallback(&format!("no bundled parser for {path}")),
-        };
+        let resolved = crate::parser_registry::resolve_parser_for_sources(&path, &old_content, &new_content, &config_value, wasm_dir)?;
         review_files.push(ReviewFile {
             old_content,
             new_content,
@@ -990,25 +1011,33 @@ pub fn live_handle_review_impl(
         });
     }
 
-    // Commit-batch file objects with the RESOLVED language/plugin/wasm_path.
+    // Commit-batch file objects with the RESOLVED language/plugin/wasm_path. Only parsed files
+    // take part: `batch_index[i]` is review file i's position here.
+    let mut batch_index: Vec<Option<usize>> = Vec::with_capacity(review_files.len());
     let files: Vec<Value> = review_files
         .iter()
-        .map(|f| {
-            json!({
+        .filter_map(|f| {
+            batch_index.push(f.resolved.as_ref().map(|_| batch_index.iter().flatten().count()));
+            let resolved = f.resolved.as_ref()?;
+            Some(json!({
                 "old_source": f.old_content,
                 "new_source": f.new_content,
                 "old_filename": f.old_path,
                 "new_filename": f.new_path,
-                "language": f.resolved.language,
-                "parser_plugin_id": f.resolved.plugin_id,
-                "parser_wasm_path": f.resolved.wasm_path,
+                "language": resolved.language,
+                "parser_plugin_id": resolved.plugin_id,
+                "parser_wasm_path": resolved.wasm_path,
                 "file_lifecycle": "",
                 "staging_status": f.staging,
-            })
+            }))
         })
         .collect();
 
-    let any_non_python = review_files.iter().any(|f| !f.resolved.wasm_path.is_empty());
+    // A file with no parser leaves the certified all-Python path too: its contract is one
+    // certified diff per source file.
+    let any_non_python = review_files
+        .iter()
+        .any(|f| f.resolved.as_ref().is_none_or(|r| !r.wasm_path.is_empty()));
 
     // Cross-file changes (MOVE_TO_MODULE / SPLIT_MODULE / CROSS_FILE_RENAME) — mirror
     // CommitDiffer: build a per-side symbol table from the changed files' trees and diff them. The
@@ -1130,11 +1159,23 @@ pub fn live_handle_review_impl(
 
     let mut file_diffs: Vec<Value> = Vec::with_capacity(review_files.len());
     for (index, f) in review_files.iter().enumerate() {
-        let mut diff = if f.resolved.wasm_path.is_empty() {
+        let Some(resolved) = f.resolved.as_ref() else {
+            let mut diff = match unparsed_file_diff(f.old_content.as_str(), f.new_content.as_str(), &f.old_path, &f.new_path) {
+                Ok(d) => d,
+                Err(reason) => return fallback(&format!("{}: {reason}", f.path)),
+            };
+            if !f.staging.is_empty() {
+                diff["staging_status"] = json!(f.staging);
+            }
+            file_diffs.push(diff);
+            continue;
+        };
+        let mut diff = if resolved.wasm_path.is_empty() {
             // Python: reuse the certified batch item (identical to the all-Python path's per-file diff).
+            let batch_position = batch_index[index].expect("parsed files have a batch position") as u64;
             let item = items
                 .iter()
-                .find(|it| it.get("index").and_then(Value::as_u64) == Some(index as u64));
+                .find(|it| it.get("index").and_then(Value::as_u64) == Some(batch_position));
             match item {
                 Some(it) if it.get("status").and_then(Value::as_str) == Some("complete") => {
                     match it.get("diff") {
@@ -1146,8 +1187,8 @@ pub fn live_handle_review_impl(
             }
         } else {
             match crate::native_wasm_single_diff(
-                &f.resolved.language,
-                &f.resolved.wasm_path,
+                &resolved.language,
+                &resolved.wasm_path,
                 &f.old_content,
                 &f.new_content,
                 &f.old_path,
@@ -1160,7 +1201,7 @@ pub fn live_handle_review_impl(
                 Err(reason) => return fallback(&format!("{}: {reason}", f.path)),
             }
         };
-        annotate_incomplete_plugin(&mut diff, &f.resolved);
+        annotate_incomplete_plugin(&mut diff, resolved);
         // An incomplete/malformed per-file parse declines the ENTIRE commit,
         // preserving the file and parser cause rather than manufacturing
         // commit-level parse_errors: [] (#193). The native transport is a relay.
@@ -2005,6 +2046,10 @@ pub(crate) fn live_handle_diff_json(
 #[cfg(all(test, feature = "tier-c-wasm"))]
 #[path = "live_review_completeness_source_tests.rs"]
 mod live_review_completeness_source_tests;
+
+#[cfg(all(test, feature = "tier-c-wasm"))]
+#[path = "unparsed_file_review_tests.rs"]
+mod unparsed_file_review_tests;
 
 #[cfg(test)]
 mod style_only_python_live_tests {
