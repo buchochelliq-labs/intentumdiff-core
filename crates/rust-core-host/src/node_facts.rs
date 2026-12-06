@@ -649,7 +649,9 @@ pub(crate) fn derive_resource_facts(node: &SemanticNode) -> Option<Value> {
     let mut nested_blocks = 0usize;
     for child in &node.children {
         let t = child.node_type.as_str();
-        if t == "attribute" {
+        // `attribute` (HCL), the keyed-pair vocabulary, a parser-declared pair, or a keyed
+        // binding inside an identity-labelled block (MFL `assignment`). See #341.
+        if crate::declarative_blocks::is_block_attribute(node, child) {
             attribute_count += 1;
         } else if is_resource_block_node_type(t) {
             nested_blocks += 1;
