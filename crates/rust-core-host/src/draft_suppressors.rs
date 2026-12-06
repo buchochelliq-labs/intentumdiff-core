@@ -1228,8 +1228,14 @@ pub(crate) fn suppress_candidate_move_noise_drafts(changes: &mut Vec<ChangeDraft
                 return true;
             }
         }
+        // #338: `block` is noise only as an anonymous code body (python `block`). A declarative
+        // block names itself (`kernel.accounts.note`, `ingress`), so moving it to another
+        // parent block is the edit, even at the same nesting depth.
         let node = change.old_node.or(change.new_node);
-        !node.is_some_and(|node| is_move_noise_type(node.node_type.as_str()))
+        !node.is_some_and(|node| {
+            is_move_noise_type(node.node_type.as_str())
+                && !crate::declarative_blocks::is_identity_block(node)
+        })
     });
 }
 
@@ -1651,3 +1657,40 @@ mod identity_key_move_source_tests;
 #[cfg(test)]
 #[path = "delta_coverage_tests.rs"]
 mod delta_coverage_tests;
+
+/// #340: a value rewritten into a different SHAPE (`type = text` ->
+/// `type = varchar(512)`: a leaf `type_expression` becomes one with `type_arguments`) is one
+/// edit. The value pair is promoted to a MODIFICATION, but the new value's own children were
+/// inserted under it and survive as separate ADDITIONs. A leaf has no descendants for them to
+/// match, so everything added below the leaf's partner is that MODIFICATION's new shape. The
+/// mirror holds for DELETIONs below an old container whose partner is a leaf.
+///
+/// Only leaf partners qualify: under a modified CONTAINER an addition can be an independent
+/// edit (a new sibling statement), so it stays.
+pub(crate) fn fold_reshaped_leaf_value_children_drafts(changes: &mut Vec<ChangeDraft<'_>>) {
+    let mut grown: Vec<String> = Vec::new(); // new-side prefixes: old leaf -> new container
+    let mut shrunk: Vec<String> = Vec::new(); // old-side prefixes: old container -> new leaf
+    for change in changes.iter() {
+        if change.change_type != "MODIFICATION" {
+            continue;
+        }
+        let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
+        if old.children.is_empty() && !new.children.is_empty() {
+            grown.push(format!("{}.", new.id));
+        } else if new.children.is_empty() && !old.children.is_empty() {
+            shrunk.push(format!("{}.", old.id));
+        }
+    }
+    if grown.is_empty() && shrunk.is_empty() {
+        return;
+    }
+    changes.retain(|change| match change.change_type {
+        "ADDITION" => !change
+            .new_node
+            .is_some_and(|n| grown.iter().any(|p| n.id.starts_with(p.as_str()))),
+        "DELETION" => !change
+            .old_node
+            .is_some_and(|n| shrunk.iter().any(|p| n.id.starts_with(p.as_str()))),
+        _ => true,
+    });
+}

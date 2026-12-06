@@ -16,3 +16,15 @@ The trees retain the real node IDs, types, labels, hashes, source positions and 
 | vue | `5fbe3e71d2a3ed21226cb0cbebe9c2e8033a89f7` | 9063686166 |
 
 Artifact ZIP SHA256 digests were verified against GitHub's artifact metadata before extraction. The public Python construct-edit matrix also runs against these actual components. The Rust snapshot test covers all eight shapes without requiring downloads during unit tests. Do not regenerate to hide a regression; inspect every changed source/tree and preserve independent semantic expectations.
+
+# Declarative block fixtures
+
+`declarative_blocks.json` holds real parser output for the declarative-block rules (#338, #339, #340, #341), each case with its full old/new sources and trees:
+
+| Cases | Parser | Source commit |
+|---|---|---|
+| `mfl_*` (except the next row) | buchochelliq-labs/intentumdiff-metaforge-parser (native `semantic_tree` example, same code as the Wasm component) | `65411bc` (branch `claude/import-mfl-parser`) |
+| `mfl_attribute_move_issue_338_trees` | the trees quoted verbatim in #338 (an earlier MFL plugin that labelled blocks `attribute note`) | as reported |
+| `hcl_*` | buchochelliq-labs/intentumdiff-terraform-parser (`process_impl`, native build) | `4c53dfd04d06bcb7d9f7c6461092e55565b43590` |
+
+Do not regenerate to hide a regression: inspect every changed tree and keep the expectations in `src/declarative_block_tests.rs` independent of it.
