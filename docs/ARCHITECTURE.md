@@ -62,8 +62,9 @@ Terraform address, a qualified column name such as `kernel.users.email`. A block
   stays unpaired, and a block whose body changed is never a rename.
 - **Move** ([#338](https://github.com/buchochelliq-labs/intentumdiff-core/issues/338)): a block
   that keeps its name and body under a different parent is one `MOVE`, including when
-  path-qualified labels make its label change with the parent. A named block's move is never
-  discarded as `block` move noise.
+  path-qualified labels make its label change with the parent. A block moved *and* edited is a
+  `MOVE` plus its edits, when a paired change links its old and new content. A named block's
+  move is never discarded as `block` move noise.
 - **Wrapper ownership:** when two named blocks are matched, their anonymous wrappers are matched
   to each other. They are never matched to an identical wrapper of another block, which used
   to report no-op `body -> body` moves and hide the real edit.

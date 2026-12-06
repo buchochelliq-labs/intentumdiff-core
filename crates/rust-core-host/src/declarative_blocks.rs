@@ -218,8 +218,14 @@ pub(crate) fn promote_block_renames(changes: &mut Vec<ChangeDraft<'_>>) {
         });
     }
 
-    // Shape 2: unmatched DELETION/ADDITION pair with an identical body: renamed in place
-    // (only its own name changed) or moved (same name, or only its parent path changed; #338).
+    // Shape 2: an unmatched DELETION/ADDITION pair of blocks.
+    // - identical body: renamed in place (only its own name changed) or moved (same name, or
+    //   only its parent path changed; #338);
+    // - edited body (#338, "move it and change `type`"): moved, when the own name is the same
+    //   AND a paired change links content inside the old block to content inside the new one
+    //   (the matcher kept the body's pieces together, just not the block). Its body edits stay.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Kind { Rename, Move, EditedMove }
     let deleted: Vec<(usize, &SemanticNode)> = changes
         .iter()
         .enumerate()
@@ -235,45 +241,58 @@ pub(crate) fn promote_block_renames(changes: &mut Vec<ChangeDraft<'_>>) {
     if deleted.is_empty() || added.is_empty() {
         return;
     }
-    let candidates: Vec<(usize, usize, bool)> = deleted
+    let inside = |id: Option<&str>, prefix: &str| id.is_some_and(|id| id.starts_with(prefix));
+    let linked = |o: &SemanticNode, n: &SemanticNode| {
+        let (op, np) = (format!("{}.", o.id), format!("{}.", n.id));
+        changes.iter().any(|c| {
+            matches!(c.change_type, "MOVE" | "MODIFICATION")
+                && inside(c.old_node.map(|x| x.id.as_str()), &op)
+                && inside(c.new_node.map(|x| x.id.as_str()), &np)
+        })
+    };
+    let candidates: Vec<(usize, usize, Kind)> = deleted
         .iter()
         .enumerate()
         .flat_map(|(di, (_, o))| {
+            let linked = &linked;
             added.iter().enumerate().filter_map(move |(ai, (_, n))| {
-                if !same_block_body(o, n) {
-                    return None;
+                let same_name = o.label == n.label || only_parent_path_differs(&o.label, &n.label);
+                if same_block_body(o, n) {
+                    if only_final_name_differs(&o.label, &n.label) {
+                        return Some((di, ai, Kind::Rename));
+                    }
+                    return same_name.then_some((di, ai, Kind::Move));
                 }
-                let renamed = only_final_name_differs(&o.label, &n.label);
-                let moved = o.label == n.label || only_parent_path_differs(&o.label, &n.label);
-                (renamed || moved).then_some((di, ai, renamed))
+                (same_name && o.node_type == n.node_type && linked(o, n)).then_some((di, ai, Kind::EditedMove))
             })
         })
         .collect();
-    let mut promoted: Vec<(usize, usize, bool)> = Vec::new();
-    for &(di, ai, renamed) in &candidates {
+    let mut promoted: Vec<(usize, usize, Kind)> = Vec::new();
+    for &(di, ai, kind) in &candidates {
         let unique = candidates.iter().filter(|(d, _, _)| *d == di).count() == 1
             && candidates.iter().filter(|(_, a, _)| *a == ai).count() == 1;
         if unique {
-            promoted.push((deleted[di].0, added[ai].0, renamed));
+            promoted.push((deleted[di].0, added[ai].0, kind));
         }
     }
     if promoted.is_empty() {
         return;
     }
-    let pairs: Vec<(String, String)> = promoted
+    let pairs: Vec<(String, String, Kind)> = promoted
         .iter()
-        .map(|&(d, a, _)| {
+        .map(|&(d, a, kind)| {
             (
                 format!("{}.", changes[d].old_node.unwrap().id),
                 format!("{}.", changes[a].new_node.unwrap().id),
+                kind,
             )
         })
         .collect();
     let drop_adds: HashSet<usize> = promoted.iter().map(|&(_, a, _)| a).collect();
     let keep: HashSet<usize> = promoted.iter().map(|&(d, _, _)| d).collect();
-    for &(d, a, renamed) in &promoted {
+    for &(d, a, kind) in &promoted {
         let (old, new) = (changes[d].old_node.unwrap(), changes[a].new_node.unwrap());
-        changes[d] = if renamed { rename_draft(old, new) } else { move_draft(old, new) };
+        changes[d] = if kind == Kind::Rename { rename_draft(old, new) } else { move_draft(old, new) };
     }
     let mut index = 0usize;
     changes.retain(|c| {
@@ -285,17 +304,19 @@ pub(crate) fn promote_block_renames(changes: &mut Vec<ChangeDraft<'_>>) {
         if keep.contains(&keep_index) {
             return true;
         }
-        // Riders: content that stayed inside the renamed or moved block (MOVE / name-token UPDATE with
-        // the old end in the old block and the new end in the new block), or a lone add/delete
-        // inside either block (the name token when the matcher left it unpaired). Body edits
-        // cannot be riders: the body hashes identically.
-        let inside = |id: Option<&str>, prefix: &str| id.is_some_and(|id| id.starts_with(prefix));
+        // Riders: content that stayed inside the renamed or moved block (a MOVE, or a
+        // name-token UPDATE, with the old end in the old block and the new end in the new
+        // block), or a lone add/delete inside either block (the name token when the matcher
+        // left it unpaired). With an identical body nothing else can be inside. With an edited
+        // body only the riding MOVEs fold: its updates, additions and deletions are the edit.
         let old_id = c.old_node.map(|n| n.id.as_str());
         let new_id = c.new_node.map(|n| n.id.as_str());
-        !pairs.iter().any(|(op, np)| match c.change_type {
-            "MOVE" | "MODIFICATION" => inside(old_id, op) && inside(new_id, np),
-            "DELETION" => inside(old_id, op),
-            "ADDITION" => inside(new_id, np),
+        !pairs.iter().any(|(op, np, kind)| match (c.change_type, kind) {
+            ("MOVE", _) => inside(old_id, op) && inside(new_id, np),
+            (_, Kind::EditedMove) => false,
+            ("MODIFICATION", _) => inside(old_id, op) && inside(new_id, np),
+            ("DELETION", _) => inside(old_id, op),
+            ("ADDITION", _) => inside(new_id, np),
             _ => false,
         })
     });

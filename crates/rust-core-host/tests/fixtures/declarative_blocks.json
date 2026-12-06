@@ -4074,5 +4074,744 @@
     }
    ]
   }
+ },
+ {
+  "name": "mfl_attribute_move_with_edit",
+  "issue": "#338",
+  "language": "mfl",
+  "old_source": "entity \"A\" {\n  attribute \"id\" { type = uuid }\n  attribute \"note\" { type = text }\n}\nentity \"B\" {\n  attribute \"code\" { type = string }\n}\n",
+  "new_source": "entity \"A\" {\n  attribute \"id\" { type = uuid }\n}\nentity \"B\" {\n  attribute \"code\" { type = string }\n  attribute \"note\" { type = string }\n}\n",
+  "old_tree": {
+   "id": "0",
+   "node_type": "source_file",
+   "label": "model",
+   "position": {
+    "start_line": 0,
+    "start_col": 0,
+    "end_line": 7,
+    "end_col": 0
+   },
+   "structural_hash": "0da85204a6deb502a0113160075943276d1cef705bf352ba5c7b30bf7edd1ad4",
+   "children": [
+    {
+     "id": "0.0",
+     "node_type": "block",
+     "label": "A",
+     "position": {
+      "start_line": 0,
+      "start_col": 0,
+      "end_line": 3,
+      "end_col": 1
+     },
+     "structural_hash": "6d4298b1e5f383719f670b8ac9a1ac6a201d86556c0279e458104d0f578e077d",
+     "children": [
+      {
+       "id": "0.0.2",
+       "node_type": "block",
+       "label": "A.id",
+       "position": {
+        "start_line": 1,
+        "start_col": 2,
+        "end_line": 1,
+        "end_col": 32
+       },
+       "structural_hash": "027725f823968c3388f77312b5a3c7a6ac2a54ec429b6595538c09f36d88812e",
+       "children": [
+        {
+         "id": "0.0.2.2",
+         "node_type": "assignment",
+         "label": "type",
+         "position": {
+          "start_line": 1,
+          "start_col": 19,
+          "end_line": 1,
+          "end_col": 30
+         },
+         "structural_hash": "50378c2219c5248f9ba8511c6731a1a136fe2bac74fdc246b553e1f41565b135",
+         "children": [
+          {
+           "id": "0.0.2.2.1",
+           "node_type": "type_expression",
+           "label": "uuid",
+           "position": {
+            "start_line": 1,
+            "start_col": 26,
+            "end_line": 1,
+            "end_col": 30
+           },
+           "structural_hash": "cb76f59237feda2c16123e3465fb33fe90eeff5b98a3a1a96fe95cb84bc677a6",
+           "children": [],
+           "parent_type": "A.id"
+          }
+         ],
+         "parent_type": "A.id"
+        }
+       ],
+       "parent_type": "A"
+      },
+      {
+       "id": "0.0.3",
+       "node_type": "block",
+       "label": "A.note",
+       "position": {
+        "start_line": 2,
+        "start_col": 2,
+        "end_line": 2,
+        "end_col": 34
+       },
+       "structural_hash": "25b7f4c6cced52cf1e2ec8006dfb5fb605ded47fbf8976eceda5cadf6545987e",
+       "children": [
+        {
+         "id": "0.0.3.2",
+         "node_type": "assignment",
+         "label": "type",
+         "position": {
+          "start_line": 2,
+          "start_col": 21,
+          "end_line": 2,
+          "end_col": 32
+         },
+         "structural_hash": "2308d4df1d3222b03651bd3513d97e58862f65003615ba64a3cf3f2db5395503",
+         "children": [
+          {
+           "id": "0.0.3.2.1",
+           "node_type": "type_expression",
+           "label": "text",
+           "position": {
+            "start_line": 2,
+            "start_col": 28,
+            "end_line": 2,
+            "end_col": 32
+           },
+           "structural_hash": "87ace725054a30547f39ecbfaf3dceb29716c4af776b5fc09f55427f8f484b23",
+           "children": [],
+           "parent_type": "A.note"
+          }
+         ],
+         "parent_type": "A.note"
+        }
+       ],
+       "parent_type": "A"
+      }
+     ]
+    },
+    {
+     "id": "0.1",
+     "node_type": "block",
+     "label": "B",
+     "position": {
+      "start_line": 4,
+      "start_col": 0,
+      "end_line": 6,
+      "end_col": 1
+     },
+     "structural_hash": "29dd5cd5c982dbc0ceb04b941573f7cec404fab7814e200e5cbb5051eca4092a",
+     "children": [
+      {
+       "id": "0.1.2",
+       "node_type": "block",
+       "label": "B.code",
+       "position": {
+        "start_line": 5,
+        "start_col": 2,
+        "end_line": 5,
+        "end_col": 36
+       },
+       "structural_hash": "58bf1eddae77c63b421d0b7879a80569e4d51ed04950f800964351b6f78abfb6",
+       "children": [
+        {
+         "id": "0.1.2.2",
+         "node_type": "assignment",
+         "label": "type",
+         "position": {
+          "start_line": 5,
+          "start_col": 21,
+          "end_line": 5,
+          "end_col": 34
+         },
+         "structural_hash": "4acdf5a78d281c06831ca088a76f4f8e1992ff3bd7e07dac28fa06d6e1c08498",
+         "children": [
+          {
+           "id": "0.1.2.2.1",
+           "node_type": "type_expression",
+           "label": "string",
+           "position": {
+            "start_line": 5,
+            "start_col": 28,
+            "end_line": 5,
+            "end_col": 34
+           },
+           "structural_hash": "2e701af346c7bf0fc6d0ff00b4ba2bbbbcb28bf1cfd5d6b671d3458403596175",
+           "children": [],
+           "parent_type": "B.code"
+          }
+         ],
+         "parent_type": "B.code"
+        }
+       ],
+       "parent_type": "B"
+      }
+     ]
+    }
+   ]
+  },
+  "new_tree": {
+   "id": "0",
+   "node_type": "source_file",
+   "label": "model",
+   "position": {
+    "start_line": 0,
+    "start_col": 0,
+    "end_line": 7,
+    "end_col": 0
+   },
+   "structural_hash": "0224073aae0cd1c7be59c8915245e962acfb505e5863c332251fe49e9921e33c",
+   "children": [
+    {
+     "id": "0.0",
+     "node_type": "block",
+     "label": "A",
+     "position": {
+      "start_line": 0,
+      "start_col": 0,
+      "end_line": 2,
+      "end_col": 1
+     },
+     "structural_hash": "8277ea9c747057948d05d25a09589bc27e954008fb1eddaf94a3a93581619077",
+     "children": [
+      {
+       "id": "0.0.2",
+       "node_type": "block",
+       "label": "A.id",
+       "position": {
+        "start_line": 1,
+        "start_col": 2,
+        "end_line": 1,
+        "end_col": 32
+       },
+       "structural_hash": "027725f823968c3388f77312b5a3c7a6ac2a54ec429b6595538c09f36d88812e",
+       "children": [
+        {
+         "id": "0.0.2.2",
+         "node_type": "assignment",
+         "label": "type",
+         "position": {
+          "start_line": 1,
+          "start_col": 19,
+          "end_line": 1,
+          "end_col": 30
+         },
+         "structural_hash": "50378c2219c5248f9ba8511c6731a1a136fe2bac74fdc246b553e1f41565b135",
+         "children": [
+          {
+           "id": "0.0.2.2.1",
+           "node_type": "type_expression",
+           "label": "uuid",
+           "position": {
+            "start_line": 1,
+            "start_col": 26,
+            "end_line": 1,
+            "end_col": 30
+           },
+           "structural_hash": "cb76f59237feda2c16123e3465fb33fe90eeff5b98a3a1a96fe95cb84bc677a6",
+           "children": [],
+           "parent_type": "A.id"
+          }
+         ],
+         "parent_type": "A.id"
+        }
+       ],
+       "parent_type": "A"
+      }
+     ]
+    },
+    {
+     "id": "0.1",
+     "node_type": "block",
+     "label": "B",
+     "position": {
+      "start_line": 3,
+      "start_col": 0,
+      "end_line": 6,
+      "end_col": 1
+     },
+     "structural_hash": "a6d841ce8a595f5eccaefe9bfd3f983de95818960b4e87b6fd3fdd73daced3fc",
+     "children": [
+      {
+       "id": "0.1.2",
+       "node_type": "block",
+       "label": "B.code",
+       "position": {
+        "start_line": 4,
+        "start_col": 2,
+        "end_line": 4,
+        "end_col": 36
+       },
+       "structural_hash": "58bf1eddae77c63b421d0b7879a80569e4d51ed04950f800964351b6f78abfb6",
+       "children": [
+        {
+         "id": "0.1.2.2",
+         "node_type": "assignment",
+         "label": "type",
+         "position": {
+          "start_line": 4,
+          "start_col": 21,
+          "end_line": 4,
+          "end_col": 34
+         },
+         "structural_hash": "4acdf5a78d281c06831ca088a76f4f8e1992ff3bd7e07dac28fa06d6e1c08498",
+         "children": [
+          {
+           "id": "0.1.2.2.1",
+           "node_type": "type_expression",
+           "label": "string",
+           "position": {
+            "start_line": 4,
+            "start_col": 28,
+            "end_line": 4,
+            "end_col": 34
+           },
+           "structural_hash": "2e701af346c7bf0fc6d0ff00b4ba2bbbbcb28bf1cfd5d6b671d3458403596175",
+           "children": [],
+           "parent_type": "B.code"
+          }
+         ],
+         "parent_type": "B.code"
+        }
+       ],
+       "parent_type": "B"
+      },
+      {
+       "id": "0.1.3",
+       "node_type": "block",
+       "label": "B.note",
+       "position": {
+        "start_line": 5,
+        "start_col": 2,
+        "end_line": 5,
+        "end_col": 36
+       },
+       "structural_hash": "12659f207c3eda1c489429e12b80f6be695dbfb3e639846a32b1c85e54bc9661",
+       "children": [
+        {
+         "id": "0.1.3.2",
+         "node_type": "assignment",
+         "label": "type",
+         "position": {
+          "start_line": 5,
+          "start_col": 21,
+          "end_line": 5,
+          "end_col": 34
+         },
+         "structural_hash": "4acdf5a78d281c06831ca088a76f4f8e1992ff3bd7e07dac28fa06d6e1c08498",
+         "children": [
+          {
+           "id": "0.1.3.2.1",
+           "node_type": "type_expression",
+           "label": "string",
+           "position": {
+            "start_line": 5,
+            "start_col": 28,
+            "end_line": 5,
+            "end_col": 34
+           },
+           "structural_hash": "2e701af346c7bf0fc6d0ff00b4ba2bbbbcb28bf1cfd5d6b671d3458403596175",
+           "children": [],
+           "parent_type": "B.note"
+          }
+         ],
+         "parent_type": "B.note"
+        }
+       ],
+       "parent_type": "B"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "mfl_same_name_unrelated_body_stays_add_delete",
+  "issue": "#338",
+  "language": "mfl",
+  "old_source": "entity \"A\" {\n  attribute \"id\" { type = uuid }\n  attribute \"note\" { type = text }\n}\nentity \"B\" {\n  attribute \"code\" { type = string }\n}\n",
+  "new_source": "entity \"A\" {\n  attribute \"id\" { type = uuid }\n}\nentity \"B\" {\n  attribute \"code\" { type = string }\n  attribute \"note\" { nullable = false; default = \"x\" }\n}\n",
+  "old_tree": {
+   "id": "0",
+   "node_type": "source_file",
+   "label": "model",
+   "position": {
+    "start_line": 0,
+    "start_col": 0,
+    "end_line": 7,
+    "end_col": 0
+   },
+   "structural_hash": "0da85204a6deb502a0113160075943276d1cef705bf352ba5c7b30bf7edd1ad4",
+   "children": [
+    {
+     "id": "0.0",
+     "node_type": "block",
+     "label": "A",
+     "position": {
+      "start_line": 0,
+      "start_col": 0,
+      "end_line": 3,
+      "end_col": 1
+     },
+     "structural_hash": "6d4298b1e5f383719f670b8ac9a1ac6a201d86556c0279e458104d0f578e077d",
+     "children": [
+      {
+       "id": "0.0.2",
+       "node_type": "block",
+       "label": "A.id",
+       "position": {
+        "start_line": 1,
+        "start_col": 2,
+        "end_line": 1,
+        "end_col": 32
+       },
+       "structural_hash": "027725f823968c3388f77312b5a3c7a6ac2a54ec429b6595538c09f36d88812e",
+       "children": [
+        {
+         "id": "0.0.2.2",
+         "node_type": "assignment",
+         "label": "type",
+         "position": {
+          "start_line": 1,
+          "start_col": 19,
+          "end_line": 1,
+          "end_col": 30
+         },
+         "structural_hash": "50378c2219c5248f9ba8511c6731a1a136fe2bac74fdc246b553e1f41565b135",
+         "children": [
+          {
+           "id": "0.0.2.2.1",
+           "node_type": "type_expression",
+           "label": "uuid",
+           "position": {
+            "start_line": 1,
+            "start_col": 26,
+            "end_line": 1,
+            "end_col": 30
+           },
+           "structural_hash": "cb76f59237feda2c16123e3465fb33fe90eeff5b98a3a1a96fe95cb84bc677a6",
+           "children": [],
+           "parent_type": "A.id"
+          }
+         ],
+         "parent_type": "A.id"
+        }
+       ],
+       "parent_type": "A"
+      },
+      {
+       "id": "0.0.3",
+       "node_type": "block",
+       "label": "A.note",
+       "position": {
+        "start_line": 2,
+        "start_col": 2,
+        "end_line": 2,
+        "end_col": 34
+       },
+       "structural_hash": "25b7f4c6cced52cf1e2ec8006dfb5fb605ded47fbf8976eceda5cadf6545987e",
+       "children": [
+        {
+         "id": "0.0.3.2",
+         "node_type": "assignment",
+         "label": "type",
+         "position": {
+          "start_line": 2,
+          "start_col": 21,
+          "end_line": 2,
+          "end_col": 32
+         },
+         "structural_hash": "2308d4df1d3222b03651bd3513d97e58862f65003615ba64a3cf3f2db5395503",
+         "children": [
+          {
+           "id": "0.0.3.2.1",
+           "node_type": "type_expression",
+           "label": "text",
+           "position": {
+            "start_line": 2,
+            "start_col": 28,
+            "end_line": 2,
+            "end_col": 32
+           },
+           "structural_hash": "87ace725054a30547f39ecbfaf3dceb29716c4af776b5fc09f55427f8f484b23",
+           "children": [],
+           "parent_type": "A.note"
+          }
+         ],
+         "parent_type": "A.note"
+        }
+       ],
+       "parent_type": "A"
+      }
+     ]
+    },
+    {
+     "id": "0.1",
+     "node_type": "block",
+     "label": "B",
+     "position": {
+      "start_line": 4,
+      "start_col": 0,
+      "end_line": 6,
+      "end_col": 1
+     },
+     "structural_hash": "29dd5cd5c982dbc0ceb04b941573f7cec404fab7814e200e5cbb5051eca4092a",
+     "children": [
+      {
+       "id": "0.1.2",
+       "node_type": "block",
+       "label": "B.code",
+       "position": {
+        "start_line": 5,
+        "start_col": 2,
+        "end_line": 5,
+        "end_col": 36
+       },
+       "structural_hash": "58bf1eddae77c63b421d0b7879a80569e4d51ed04950f800964351b6f78abfb6",
+       "children": [
+        {
+         "id": "0.1.2.2",
+         "node_type": "assignment",
+         "label": "type",
+         "position": {
+          "start_line": 5,
+          "start_col": 21,
+          "end_line": 5,
+          "end_col": 34
+         },
+         "structural_hash": "4acdf5a78d281c06831ca088a76f4f8e1992ff3bd7e07dac28fa06d6e1c08498",
+         "children": [
+          {
+           "id": "0.1.2.2.1",
+           "node_type": "type_expression",
+           "label": "string",
+           "position": {
+            "start_line": 5,
+            "start_col": 28,
+            "end_line": 5,
+            "end_col": 34
+           },
+           "structural_hash": "2e701af346c7bf0fc6d0ff00b4ba2bbbbcb28bf1cfd5d6b671d3458403596175",
+           "children": [],
+           "parent_type": "B.code"
+          }
+         ],
+         "parent_type": "B.code"
+        }
+       ],
+       "parent_type": "B"
+      }
+     ]
+    }
+   ]
+  },
+  "new_tree": {
+   "id": "0",
+   "node_type": "source_file",
+   "label": "model",
+   "position": {
+    "start_line": 0,
+    "start_col": 0,
+    "end_line": 7,
+    "end_col": 0
+   },
+   "structural_hash": "a4c986cadfab0a0c7e7a7616d700fa012f6194a62b928e0c1d38bf5ee1156698",
+   "children": [
+    {
+     "id": "0.0",
+     "node_type": "block",
+     "label": "A",
+     "position": {
+      "start_line": 0,
+      "start_col": 0,
+      "end_line": 2,
+      "end_col": 1
+     },
+     "structural_hash": "8277ea9c747057948d05d25a09589bc27e954008fb1eddaf94a3a93581619077",
+     "children": [
+      {
+       "id": "0.0.2",
+       "node_type": "block",
+       "label": "A.id",
+       "position": {
+        "start_line": 1,
+        "start_col": 2,
+        "end_line": 1,
+        "end_col": 32
+       },
+       "structural_hash": "027725f823968c3388f77312b5a3c7a6ac2a54ec429b6595538c09f36d88812e",
+       "children": [
+        {
+         "id": "0.0.2.2",
+         "node_type": "assignment",
+         "label": "type",
+         "position": {
+          "start_line": 1,
+          "start_col": 19,
+          "end_line": 1,
+          "end_col": 30
+         },
+         "structural_hash": "50378c2219c5248f9ba8511c6731a1a136fe2bac74fdc246b553e1f41565b135",
+         "children": [
+          {
+           "id": "0.0.2.2.1",
+           "node_type": "type_expression",
+           "label": "uuid",
+           "position": {
+            "start_line": 1,
+            "start_col": 26,
+            "end_line": 1,
+            "end_col": 30
+           },
+           "structural_hash": "cb76f59237feda2c16123e3465fb33fe90eeff5b98a3a1a96fe95cb84bc677a6",
+           "children": [],
+           "parent_type": "A.id"
+          }
+         ],
+         "parent_type": "A.id"
+        }
+       ],
+       "parent_type": "A"
+      }
+     ]
+    },
+    {
+     "id": "0.1",
+     "node_type": "block",
+     "label": "B",
+     "position": {
+      "start_line": 3,
+      "start_col": 0,
+      "end_line": 6,
+      "end_col": 1
+     },
+     "structural_hash": "1dacc4d78dc6c864e0eb3412dd86e6c5df184341b888c1361dd71df1e472316f",
+     "children": [
+      {
+       "id": "0.1.2",
+       "node_type": "block",
+       "label": "B.code",
+       "position": {
+        "start_line": 4,
+        "start_col": 2,
+        "end_line": 4,
+        "end_col": 36
+       },
+       "structural_hash": "58bf1eddae77c63b421d0b7879a80569e4d51ed04950f800964351b6f78abfb6",
+       "children": [
+        {
+         "id": "0.1.2.2",
+         "node_type": "assignment",
+         "label": "type",
+         "position": {
+          "start_line": 4,
+          "start_col": 21,
+          "end_line": 4,
+          "end_col": 34
+         },
+         "structural_hash": "4acdf5a78d281c06831ca088a76f4f8e1992ff3bd7e07dac28fa06d6e1c08498",
+         "children": [
+          {
+           "id": "0.1.2.2.1",
+           "node_type": "type_expression",
+           "label": "string",
+           "position": {
+            "start_line": 4,
+            "start_col": 28,
+            "end_line": 4,
+            "end_col": 34
+           },
+           "structural_hash": "2e701af346c7bf0fc6d0ff00b4ba2bbbbcb28bf1cfd5d6b671d3458403596175",
+           "children": [],
+           "parent_type": "B.code"
+          }
+         ],
+         "parent_type": "B.code"
+        }
+       ],
+       "parent_type": "B"
+      },
+      {
+       "id": "0.1.3",
+       "node_type": "block",
+       "label": "B.note",
+       "position": {
+        "start_line": 5,
+        "start_col": 2,
+        "end_line": 5,
+        "end_col": 54
+       },
+       "structural_hash": "73eb1892cca734bc710e2f1c9ab06bc130e616c1e2116f44f3cd195061957acc",
+       "children": [
+        {
+         "id": "0.1.3.2",
+         "node_type": "assignment",
+         "label": "nullable",
+         "position": {
+          "start_line": 5,
+          "start_col": 21,
+          "end_line": 5,
+          "end_col": 38
+         },
+         "structural_hash": "9360b41bf32ee2aa9ea1aeb903d2fc17eee1686f477c00c36dbc4f8977870c7f",
+         "children": [
+          {
+           "id": "0.1.3.2.1",
+           "node_type": "boolean",
+           "label": "false",
+           "position": {
+            "start_line": 5,
+            "start_col": 32,
+            "end_line": 5,
+            "end_col": 37
+           },
+           "structural_hash": "55a7dd3fe08bf2241845e7ec2008893eaffc2c1594b28e7c251065df488b0c33",
+           "children": [],
+           "parent_type": "B.note"
+          }
+         ],
+         "parent_type": "B.note"
+        },
+        {
+         "id": "0.1.3.3",
+         "node_type": "assignment",
+         "label": "default",
+         "position": {
+          "start_line": 5,
+          "start_col": 39,
+          "end_line": 5,
+          "end_col": 52
+         },
+         "structural_hash": "5ac3535ac42fa12bdefeb69b2dd5f2d5ddcd32521df8a770a2fed1c8eb21d5c9",
+         "children": [
+          {
+           "id": "0.1.3.3.1",
+           "node_type": "string",
+           "label": "x",
+           "position": {
+            "start_line": 5,
+            "start_col": 49,
+            "end_line": 5,
+            "end_col": 52
+           },
+           "structural_hash": "3bf85b28021c122d798b48bdd2cefbde2d8034fad7995da39891c33ea7e16bfa",
+           "children": [],
+           "parent_type": "B.note"
+          }
+         ],
+         "parent_type": "B.note"
+        }
+       ],
+       "parent_type": "B"
+      }
+     ]
+    }
+   ]
+  }
  }
 ]

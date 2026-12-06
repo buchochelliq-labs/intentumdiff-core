@@ -179,3 +179,30 @@ fn block_attribute_rule_keeps_code_bodies_and_honours_declarations() {
     let declared = node("b", "block", "kernel.t.c", vec![declared_child]);
     assert_eq!(node_facts::derive_resource_facts(&declared).unwrap()["attribute_count"], 1);
 }
+
+#[test]
+fn mfl_block_moved_and_edited_reports_the_move_and_the_edit() {
+    // #338 case 4: move `note` from A to B AND change `type = text` -> `string`. The matcher
+    // leaves the blocks unpaired but pairs their content across them; the move used to vanish
+    // as container noise, leaving only the type edit.
+    let result = review("mfl_attribute_move_with_edit");
+    let rows = summary(&result);
+    assert!(rows.contains(&row("MOVE", "", "A.note", "B.note")), "the move must be reported: {result}");
+    assert!(
+        rows.iter().any(|(t, _, old, new)| t == "MODIFICATION" && old == "text" && new == "string"),
+        "the type edit must stay: {result}"
+    );
+    assert_eq!(rows.len(), 2, "no other changes: {result}");
+    assert_eq!(result["completeness"], completeness::COMPLETE, "{result}");
+}
+
+#[test]
+fn same_name_block_with_an_unrelated_body_is_not_promoted_to_a_move() {
+    // Control: nothing inside the old `note` relates to the new one, so there is no evidence of
+    // a move. It stays a deletion and an addition.
+    let result = review("mfl_same_name_unrelated_body_stays_add_delete");
+    let rows = summary(&result);
+    assert!(!rows.iter().any(|(t, _, _, _)| t == "MOVE"), "{result}");
+    assert!(rows.contains(&row("DELETION", "", "A.note", "")), "{result}");
+    assert!(rows.contains(&row("ADDITION", "", "", "B.note")), "{result}");
+}
