@@ -61,6 +61,9 @@ cargo build --release --target wasm32-wasip2     # from the repo root workspace
 
 Toolchain: Rust **1.93.0** (pinned in CI); `wasm32-wasip2` for components.
 
+Tools that consume `intentumdiff git --json` should code against the versioned output contract
+in [docs/CLI_JSON_SCHEMA.md](docs/CLI_JSON_SCHEMA.md).
+
 ## Provenance
 
 Migrated files-only (no history) from the IntentumDiff monorepo
