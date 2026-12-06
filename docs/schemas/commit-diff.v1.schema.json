@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/buchochelliq-labs/intentumdiff-core/docs/schemas/commit-diff.v1.schema.json",
+  "title": "IntentumDiff CommitDiff (intentumdiff git --json), contract v1",
+  "description": "Stable fields only. Every object may carry further fields; consumers must ignore fields they do not know. See docs/CLI_JSON_SCHEMA.md.",
+  "type": "object",
+  "required": ["old_ref", "new_ref", "file_diffs", "cross_file_changes", "guardrail_violations", "parse_errors"],
+  "properties": {
+    "old_ref": {"type": "string"},
+    "new_ref": {"type": "string"},
+    "file_diffs": {"type": "array", "items": {"$ref": "#/$defs/SemanticDiff"}},
+    "cross_file_changes": {"type": "array", "items": {"$ref": "#/$defs/CrossFileChange"}},
+    "guardrail_violations": {"type": "array", "items": {"$ref": "#/$defs/GuardrailViolation"}},
+    "parse_errors": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "SemanticDiff": {
+      "type": "object",
+      "required": ["old_filename", "new_filename", "language", "changes", "change_groups",
+                   "has_semantic_changes", "is_style_only", "is_fallback", "parse_errors",
+                   "guardrail_violations", "metadata"],
+      "properties": {
+        "old_filename": {"type": "string"},
+        "new_filename": {"type": "string"},
+        "language": {"type": "string"},
+        "changes": {"type": "array", "items": {"$ref": "#/$defs/Change"}},
+        "change_groups": {"type": "array", "items": {"$ref": "#/$defs/ChangeGroup"}},
+        "has_semantic_changes": {"type": "boolean"},
+        "is_style_only": {"type": "boolean"},
+        "is_fallback": {"type": "boolean"},
+        "parse_errors": {"type": "array", "items": {"type": "string"}},
+        "guardrail_violations": {"type": "array", "items": {"$ref": "#/$defs/GuardrailViolation"}},
+        "completeness": {"enum": ["complete", "equivalent", "incomplete"]},
+        "incomplete": {"type": ["object", "null"]},
+        "content_class": {"type": ["string", "null"]},
+        "staging_status": {"type": "string"},
+        "metadata": {"type": "object"}
+      }
+    },
+    "Change": {
+      "type": "object",
+      "required": ["change_type", "description", "confidence"],
+      "properties": {
+        "change_type": {"type": "string"},
+        "refactoring_kind": {"type": ["string", "null"]},
+        "description": {"type": "string"},
+        "confidence": {"type": "number"},
+        "text_diff": {"type": ["string", "null"]},
+        "old_node": {"$ref": "#/$defs/NodeOrNull"},
+        "new_node": {"$ref": "#/$defs/NodeOrNull"}
+      }
+    },
+    "NodeOrNull": {
+      "anyOf": [{"type": "null"}, {"$ref": "#/$defs/Node"}]
+    },
+    "Node": {
+      "type": "object",
+      "required": ["id", "node_type", "label", "position", "structural_hash", "children"],
+      "properties": {
+        "id": {"type": "string"},
+        "node_type": {"type": "string"},
+        "label": {"type": "string"},
+        "position": {"$ref": "#/$defs/Position"},
+        "structural_hash": {"type": "string"},
+        "children": {"type": "array", "items": {"$ref": "#/$defs/Node"}},
+        "parent_type": {"type": ["string", "null"]},
+        "facts": {"type": ["object", "null"]}
+      }
+    },
+    "Position": {
+      "type": "object",
+      "required": ["start_line", "start_col", "end_line", "end_col"],
+      "properties": {
+        "start_line": {"type": "integer"},
+        "start_col": {"type": "integer"},
+        "end_line": {"type": "integer"},
+        "end_col": {"type": "integer"}
+      }
+    },
+    "ChangeGroup": {
+      "type": "object",
+      "required": ["kind", "raw_change_indices"],
+      "properties": {
+        "kind": {"enum": ["MOVED_CODE", "REFACTORING", "MEANINGFUL_CHANGE", "IGNORED_STYLE", "NOISE_SUPPRESSED"]},
+        "raw_change_indices": {"type": "array", "items": {"type": "integer"}},
+        "old_labels": {"type": "array", "items": {"type": "string"}},
+        "new_labels": {"type": "array", "items": {"type": "string"}},
+        "old_node_ids": {"type": "array", "items": {"type": "string"}},
+        "new_node_ids": {"type": "array", "items": {"type": "string"}},
+        "confidence": {"type": "number"},
+        "rule_id": {"type": "string"},
+        "refactoring_kind": {"type": ["string", "null"]},
+        "metadata": {"type": "object"}
+      }
+    },
+    "CrossFileChange": {
+      "type": "object",
+      "required": ["change_type"],
+      "properties": {
+        "change_type": {"enum": ["MOVE_TO_MODULE", "SPLIT_MODULE", "CROSS_FILE_RENAME"]},
+        "symbol_name": {"type": "string"},
+        "old_file": {"type": "string"}
+      }
+    },
+    "GuardrailViolation": {
+      "type": "object",
+      "required": ["rule_id", "severity", "message", "file"],
+      "properties": {
+        "rule_id": {"type": "string"},
+        "severity": {"enum": ["important", "immutable"]},
+        "message": {"type": "string"},
+        "file": {"type": "string"},
+        "language": {"type": "string"},
+        "semantic_path": {"type": "string"}
+      }
+    }
+  }
+}
