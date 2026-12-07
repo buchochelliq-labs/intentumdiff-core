@@ -16,6 +16,7 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("ts") => ("typescript", "js_ts_parser.wasm", ".ts"),
         Some("py") => ("python", "python_parser.wasm", ".py"),
         Some("go") => ("go", "go_parser.wasm", ".go"),
+        Some("cpp") => ("cpp", "cpp_parser.wasm", ".cpp"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -201,4 +202,79 @@ fn python_read_of_an_outer_name_is_not_a_local_rename() {
     let new = "def f(x):\n    y = x\n    return maximum\n";
     let records = records(&review("code.py", old, new));
     assert!(records.iter().all(|record| !record.contains("RENAME_VARIABLE")), "{records:#?}");
+}
+
+// ------------------------------------------------- #317: nested Python binders, C/C++ locals
+
+fn controls_fixture(name: &str) -> String {
+    let path = format!(
+        "{}/../../tests/fixtures/external/admission/cases/controls/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{path}: {err}"))
+}
+
+fn assert_single_rename(records: &[String], old: &str, new: &str) {
+    assert!(has_rename(records, old, new), "{records:#?}");
+    assert!(
+        records.iter().all(|record| !record.starts_with("ADDITION ")
+            && !record.starts_with("DELETION ")
+            && !record.contains("Update identifier")),
+        "a local rename is one RENAME_VARIABLE, not add/delete/identifier edits: {records:#?}"
+    );
+}
+
+#[test]
+fn python_assignment_rename_inside_an_if_is_one_variable_rename() {
+    // The assignment is labelled by its target, so the matcher deleted and re-added it; the
+    // binder pair is recovered from the owner pair and the owner's add/delete goes with it.
+    let old = "def f(t):\n    if t:\n        d = t\n        return d\n";
+    let new = "def f(t):\n    if t:\n        g = t\n        return g\n";
+    assert_single_rename(&records(&review("code.py", old, new)), "d", "g");
+}
+
+#[test]
+fn humanevalpack_python_local_rename_is_one_variable_rename() {
+    let old = controls_fixture("python-local-rename-old.py");
+    let new = controls_fixture("python-local-rename-new.py");
+    assert_single_rename(&records(&review("fixture.py", &old, &new)), "distance", "gap");
+}
+
+#[test]
+fn cpp_init_declarator_rename_is_one_variable_rename() {
+    let old = "int f(int n){\n    int j = n;\n    return j;\n}\n";
+    let new = "int f(int n){\n    int k = n;\n    return k;\n}\n";
+    assert_single_rename(&records(&review("code.cpp", old, new)), "j", "k");
+}
+
+#[test]
+fn humanevalpack_cpp_local_rename_is_one_variable_rename() {
+    // `int i,j;`: a bare declarator under a `declaration`; the reads are in the
+    // `function_definition` body, whose parameters sit in its `function_declarator`.
+    let old = controls_fixture("cpp-local-rename-old.cpp");
+    let new = controls_fixture("cpp-local-rename-new.cpp");
+    assert_single_rename(&records(&review("fixture.cpp", &old, &new)), "j", "k");
+}
+
+#[test]
+fn identifier_edits_that_change_behaviour_are_not_renames() {
+    let cases = [
+        // The binder is renamed but its read is not.
+        ("a.py", "def f(t):\n    if t:\n        d = abs(t)\n        return d\n",
+                 "def f(t):\n    if t:\n        g = abs(t)\n        return d\n"),
+        // The new name is already bound in the scope (a swap, core #316).
+        ("b.py", "def f(t):\n    g = 1\n    if t:\n        d = abs(t)\n        return d + g\n",
+                 "def f(t):\n    g = 1\n    if t:\n        g = abs(t)\n        return g + g\n"),
+        ("c.cpp", "int f(int n){\n    int j = n;\n    return j;\n}\n",
+                  "int f(int n){\n    int k = n;\n    return j;\n}\n"),
+        // Two existing locals exchange roles.
+        ("d.cpp", "int f(int n){\n    int i,j;\n    j = n; i = 2;\n    return j;\n}\n",
+                  "int f(int n){\n    int i,j;\n    i = n; j = 2;\n    return i;\n}\n"),
+    ];
+    for (file, old, new) in cases {
+        let records = records(&review(file, old, new));
+        assert!(records.iter().all(|record| !record.contains("RENAME_VARIABLE")),
+            "{file}: {records:#?}");
+        assert!(!records.is_empty(), "{file}: the edit must still surface");
+    }
 }

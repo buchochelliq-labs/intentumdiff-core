@@ -227,3 +227,13 @@ A block whose label is a name (`resource aws_instance web`, MFL `kernel.users.em
 | HCL nested block moved between identical resources | `ingress { … }` from resource `a` to `b`, both `name = "same"` | ONE `MOVE ingress`. **If we see X then expect Y:** `MOVE body → body` means wrappers were matched across owners: they must pair with their owner's partner. Pin `hcl_nested_block_move_is_reported_without_body_noise`. |
 | Value reshaped | `type = text` → `type = varchar(512)` (leaf → node with `type_arguments`) | ONE `MODIFICATION` `text` → `varchar(512)`; NO `ADDITION type_arguments`. Pin `value_reshaped_from_leaf_to_container_is_one_modification`. |
 | Block facts | MFL `attribute "id" { type = uuid }` | `attribute_count: 1` (an `assignment` is a keyed binding inside a named block). A Python `block`'s assignments are NOT attributes. Pins `mfl_blocks_count_their_assignments_as_attributes`, `block_attribute_rule_keeps_code_bodies_and_honours_declarations`. |
+
+## Local variable renames (#317)
+
+A local binder renamed consistently with all its reads is ONE `REFACTORING` / `RENAME_VARIABLE`. Rules: `promote_same_id_identifier_renames_from_add_delete_drafts` and `local_binder_owner` in `draft_promotions.rs`; Rust pins in `reorder_rename_source_tests.rs` (real parser components).
+
+| Scenario | Input (old → new) | Expected |
+|---|---|---|
+| Python assignment in a nested block | `if t:\n d = t\n return d` → `g` | ONE `RENAME_VARIABLE d → g`; NO `DELETION/ADDITION assignment`. **If we see X then expect Y:** an `assignment` is labelled by its target, so the matcher deletes and re-adds it; a same-id, same-type owner pair that differs only in its binder name yields the binder pair, and the owner's add/delete goes with the promoted rename. Pins `python_assignment_rename_inside_an_if_is_one_variable_rename`, `humanevalpack_python_local_rename_is_one_variable_rename`. |
+| C/C++ local | `int j = n; return j;` → `k`; `int i,j;` → `int i,k;` with every `j` read renamed | ONE `RENAME_VARIABLE j → k`. Binder slots: an `init_declarator` name and a bare `identifier` declarator of a `declaration`. Scope: the `function_definition`, whose parameters sit in its `function_declarator`. Pins `cpp_init_declarator_rename_is_one_variable_rename`, `humanevalpack_cpp_local_rename_is_one_variable_rename`. |
+| Not a rename | binder renamed but a read kept; new name already bound (swap, #316); two locals exchange roles | NO `RENAME_VARIABLE`; the identifier edits stay reported. Pin `identifier_edits_that_change_behaviour_are_not_renames`. |
