@@ -44,7 +44,7 @@ python scripts/assess_languages.py \
   --fixtures tests/fixtures/language_assessment \
   --parsers build/benchmark-inputs \
   --native-library crates/rust-core-host/target/debug/libintentumdiff_rust_core.so \
-  --baseline docs/evidence/2026-11-08-merged-rc-language-baseline.json \
+  --baseline docs/evidence/2026-12-04-rc-language-baseline.json \
   --report build/language-assessment/results.json
 ```
 
@@ -56,10 +56,11 @@ explicit reviewed baseline rebase; removing a fixture cannot silently reduce
 coverage. Historical native and component hashes are recorded for comparison,
 but need not equal the candidate's hashes.
 
-The [reviewed merged-RC baseline](evidence/2026-11-08-merged-rc-language-baseline.md)
-protects 584 passing cases, including all 578 first-batch passes plus the Python
-literal-kind repair and five long-literal suffix repairs. The original
-559-pass diagnostic JSON and the first 578-pass baseline remain unchanged as
+The [reviewed 0.0.3 RC baseline](evidence/2026-12-04-rc-language-baseline.md)
+protects 682 passing cases. It includes all 584 passes of the
+[previous merged-RC baseline](evidence/2026-11-08-merged-rc-language-baseline.md)
+plus 98 repaired failures, and it records no failed probes. The original 559-pass
+diagnostic JSON and the 578- and 584-pass baselines remain unchanged as
 historical evidence. All 760 case identities and their expected verdicts are
 unchanged; later repair batches need their own reviewed baseline refresh.
 
