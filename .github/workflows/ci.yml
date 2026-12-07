@@ -124,6 +124,74 @@ jobs:
         env:
           INTENTUMDIFF_TEST_WASM_DIR: ${{ github.workspace }}/build/cli-wasm
 
+  cli_binaries:
+    # Downloadable native CLI binaries (#342). Desktop hosts (Metaforge's Tauri app)
+    # bundle the CLI as a sidecar; until now no platform binary was produced anywhere in the
+    # estate. Each artifact is named `intentumdiff-<target-triple>[.exe]`, the name Tauri's
+    # `externalBin` expects, with a SHA-256 beside it so intentumdiff-release can pin the
+    # bytes the same way it pins wheels and the VSIX. Push/dispatch only: three release
+    # builds per PR would cost more than they catch (the `cli` job already gates PRs).
+    name: CLI binary (${{ matrix.target }})
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            exe: ""
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            exe: ""
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: ".exe"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Rust 1.95.0
+        uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9 # stable
+        with:
+          toolchain: 1.95.0
+      - name: Cache Rust build artefacts
+        uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
+        with:
+          key: cli-binary-${{ matrix.target }}
+          workspaces: crates/cli
+      - name: Build the intentumdiff CLI
+        run: cargo build --locked --release
+        working-directory: crates/cli
+        env:
+          # docs/BUILDING.md: the Windows release build can crash rustc in one giant
+          # codegen unit; 16 units keeps memory bounded on every runner.
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      - name: Smoke-test and stage the binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="crates/cli/target/release/intentumdiff${{ matrix.exe }}"
+          "$bin" --version
+          "$bin" engine
+          mkdir -p dist
+          out="dist/intentumdiff-${{ matrix.target }}${{ matrix.exe }}"
+          cp "$bin" "$out"
+          if command -v sha256sum >/dev/null; then
+            (cd dist && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
+          else
+            (cd dist && shasum -a 256 "$(basename "$out")" > "$(basename "$out").sha256")
+          fi
+          cat dist/*.sha256
+      - name: Upload the binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: intentumdiff-cli-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
   wasmtime48_pinned:
     name: Production Wasmtime 48.0.7 locked security and Rust API gate
     runs-on: ubuntu-latest

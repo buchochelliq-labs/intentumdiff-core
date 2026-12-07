@@ -48,6 +48,34 @@ Exact body candidates use source spans as well as hashes: parser hashes can omit
 Insertion shifts use the established rename identity when distinguishing shifts from moves.
 See the [reproduction and CLI evidence](evidence/rename-body-edit/README.md).
 
+## Declarative block continuity
+
+In block-structured config and schema languages (HCL, MFL), a block's label is its identity: a
+Terraform address, a qualified column name such as `kernel.users.email`. A block counts as
+*declarative* only when its label is a name; an anonymous body (`block` labelled `block`, HCL
+`body`) belongs to whatever owns it. Rules: `crates/rust-core-host/src/declarative_blocks.rs`.
+
+- **Rename** ([#339](https://github.com/buchochelliq-labs/intentumdiff-core/issues/339)): a
+  block whose own name changed while its type, qualifying path and body did not is one
+  `REFACTORING` / `RENAME_SYMBOL`. That holds whether the matcher paired the two blocks or left
+  them as a deletion plus an addition. A body shared by several candidates is ambiguous and
+  stays unpaired, and a block whose body changed is never a rename.
+- **Move** ([#338](https://github.com/buchochelliq-labs/intentumdiff-core/issues/338)): a block
+  that keeps its name and body under a different parent is one `MOVE`, including when
+  path-qualified labels make its label change with the parent. A block moved *and* edited is a
+  `MOVE` plus its edits, when a paired change links its old and new content. A named block's
+  move is never discarded as `block` move noise.
+- **Wrapper ownership:** when two named blocks are matched, their anonymous wrappers are matched
+  to each other. They are never matched to an identical wrapper of another block, which used
+  to report no-op `body -> body` moves and hide the real edit.
+- **Reshaped values** ([#340](https://github.com/buchochelliq-labs/intentumdiff-core/issues/340)):
+  a leaf value replaced by a value with children (`text` -> `varchar(512)`) is one
+  modification. The new value's children are not separate additions.
+- **Attributes** ([#341](https://github.com/buchochelliq-labs/intentumdiff-core/issues/341)):
+  `attribute_count` counts the engine's keyed-pair vocabulary, nodes a parser marks
+  `facts.shape == "pair"`, and labelled single-value bindings inside a named block. See
+  [KEYED_PAIR_DECLARATION.md](KEYED_PAIR_DECLARATION.md).
+
 Python decorator composition is ordered. Reorder evidence includes stationary surviving
 decorators, so inserting another decorator cannot hide an existing swap. Inter-token spacing
 is ignored without ignoring quoted values. Ambiguous changed decorators remain explicit edits.

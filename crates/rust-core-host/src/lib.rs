@@ -1483,6 +1483,7 @@ fn augment_html_path_matching<'a>(
 // adf/databricks/dbt keys are NOT ported: those languages are already routed-green without them.
 
 mod callable_renames;
+mod declarative_blocks;
 
 mod keyed_data;
 use keyed_data::*;
@@ -1626,6 +1627,10 @@ fn finalize_review_impl(
     // identity before the edit script, so a puppet attribute value isn't cross-paired with
     // an unrelated class-parameter default. No-op for non-resource languages.
     let matching = augment_resource_profile_matching(&old_tree, &new_tree, matching, language);
+    // Wrapper ownership (#338/#339): a matched named block's anonymous `body` pairs with its
+    // partner's, never with an identical body of another block. Language-agnostic; a no-op
+    // for trees without named blocks.
+    let matching = declarative_blocks::augment_owned_wrapper_matching(&old_tree, &new_tree, matching);
     // Statement-profile matching (issue #57 asm/bash/delphi): re-pair keyed statements by identity
     // so an operand-value edit is a MODIFICATION, not DELETE+ADD. No-op for other languages.
     let matching = augment_statement_profile_matching(&old_tree, &new_tree, matching, language, Some((old_source, new_source)));
@@ -9585,6 +9590,8 @@ fn refine_candidate_drafts<'a>(
         opaque_payload::annotate(changes, old, new, language);
     }
     callable_renames::promote_rename_updates(changes, sources);
+    // #339: the declarative analogue: a relabelled block with an unchanged body.
+    declarative_blocks::promote_block_renames(changes);
     finalize_debug_probe("refine:input", changes);
     measure_value_optional(
         probe.as_deref_mut(),
@@ -9592,6 +9599,8 @@ fn refine_candidate_drafts<'a>(
         || promote_matched_parent_statement_updates_drafts(changes, matching),
     );
     finalize_debug_probe("refine:promote_matched_parent_updates", changes);
+    fold_reshaped_leaf_value_children_drafts(changes);
+    finalize_debug_probe("refine:fold_reshaped_leaf_value_children", changes);
     measure_value_optional(
         probe.as_deref_mut(),
         "rust_refine_promote_same_id_line_moves",
