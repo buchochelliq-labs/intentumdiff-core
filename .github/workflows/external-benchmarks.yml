@@ -69,7 +69,7 @@ jobs:
           crates/rust-core-host/target/debug/examples/external_benchmarks --fixtures tests/fixtures/external --parsers build/benchmark-inputs --report build/benchmarks/results.json
       - name: Guard all 760 language probes against reviewed baseline
         run: |
-          python scripts/assess_languages.py --fixtures tests/fixtures/language_assessment --parsers build/benchmark-inputs --native-library crates/rust-core-host/target/debug/libintentumdiff_rust_core.so --baseline docs/evidence/2026-11-08-merged-rc-language-baseline.json --report build/language-assessment/results.json
+          python scripts/assess_languages.py --fixtures tests/fixtures/language_assessment --parsers build/benchmark-inputs --native-library crates/rust-core-host/target/debug/libintentumdiff_rust_core.so --baseline docs/evidence/2026-12-04-rc-language-baseline.json --report build/language-assessment/results.json
       - name: Guard admitted schema-2 ledger cases against the reviewed baseline
         # About 5,050 C ABI reviews (first slice, #262, #265, #263 and #267). Fails on an invalid or
         # stale ledger, a stale #265/#263 fragment, stale #262/#267 code-module case bytes (the
