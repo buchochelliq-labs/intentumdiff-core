@@ -74,6 +74,8 @@ TIER_C_COMPONENTS = [
     "latex",
     # terraform-parser#4 repeated resource blocks are matched in order.
     "terraform",
+    # #317 C/C++ local variable renames (init_declarator / declaration binders).
+    "cpp",
 ]
 
 
