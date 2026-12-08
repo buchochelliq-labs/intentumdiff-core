@@ -112,24 +112,53 @@ pub(crate) fn promote_same_id_identifier_renames_from_add_delete_drafts<'a>(
 ) {
     let old_by_id = semantic_node_refs_by_id_with_root(old_tree);
     let new_by_id = semantic_node_refs_by_id_with_root(new_tree);
-    let deleted_by_id: HashMap<&str, &SemanticNode> = changes
+    let mut deleted_by_id: HashMap<&str, &SemanticNode> = changes
         .iter()
         .filter(|change| change.change_type == "DELETION")
         .filter_map(|change| change.old_node)
         .filter(|node| node.node_type == "identifier" && !node.label.is_empty())
         .map(|node| (node.id.as_str(), node))
         .collect();
+    let mut added: Vec<&'a SemanticNode> = changes
+        .iter()
+        .filter(|change| change.change_type == "ADDITION")
+        .filter_map(|change| change.new_node)
+        .filter(|node| node.node_type == "identifier" && !node.label.is_empty())
+        .collect();
+    // A binder owner (Python `assignment`, a declarator) that the matcher deleted and re-added
+    // because its label is its binder's name (core #317): when the pair keeps its id and type
+    // and differs only in that binder, its binder identifiers are a candidate pair like any
+    // other, and the owner's DELETION/ADDITION goes with them if they are promoted.
+    let mut owner_of_binder: HashMap<String, String> = HashMap::new();
+    let deleted_owners: HashMap<&str, &'a SemanticNode> = changes
+        .iter()
+        .filter(|change| change.change_type == "DELETION")
+        .filter_map(|change| change.old_node)
+        .map(|node| (node.id.as_str(), node))
+        .collect();
+    for new_owner in changes
+        .iter()
+        .filter(|change| change.change_type == "ADDITION")
+        .filter_map(|change| change.new_node)
+    {
+        let Some(old_owner) = deleted_owners.get(new_owner.id.as_str()) else {
+            continue;
+        };
+        let Some((old_binder, new_binder)) = renamed_owner_binder(old_owner, new_owner) else {
+            continue;
+        };
+        owner_of_binder.insert(old_binder.id.clone(), old_owner.id.clone());
+        deleted_by_id.entry(old_binder.id.as_str()).or_insert(old_binder);
+        if !added.iter().any(|node| node.id == new_binder.id) {
+            added.push(new_binder);
+        }
+    }
     if deleted_by_id.is_empty() {
         return;
     }
     let mut promoted_ids: HashSet<String> = HashSet::new();
     let mut promoted = Vec::new();
-    for new_node in changes
-        .iter()
-        .filter(|change| change.change_type == "ADDITION")
-        .filter_map(|change| change.new_node)
-        .filter(|node| node.node_type == "identifier" && !node.label.is_empty())
-    {
+    for new_node in added {
         let Some(old_node) = deleted_by_id.get(new_node.id.as_str()) else {
             continue;
         };
@@ -230,6 +259,9 @@ pub(crate) fn promote_same_id_identifier_renames_from_add_delete_drafts<'a>(
             continue;
         }
         promoted_ids.insert(old_node.id.clone());
+        if let Some(owner_id) = owner_of_binder.get(&old_node.id) {
+            promoted_ids.insert(owner_id.clone());
+        }
         promoted.push(ChangeDraft {
             change_type: "REFACTORING",
             old_node: Some(old_node),
@@ -259,6 +291,40 @@ pub(crate) fn promote_same_id_identifier_renames_from_add_delete_drafts<'a>(
     });
     changes.extend(promoted);
     suppress_modifications_covered_by_refactoring_ids(changes, &promoted_ids);
+}
+
+/// The binder identifiers of a deleted/re-added binder-owner pair that differs only in its
+/// binder's name: same id and type, the same number of children, child 0 an identifier with the
+/// same id on both sides and a different name, and every other child structurally identical.
+/// Only local binder owners qualify (see `local_binder_owner`'s slot-0 forms).
+fn renamed_owner_binder<'a>(
+    old_owner: &'a SemanticNode,
+    new_owner: &'a SemanticNode,
+) -> Option<(&'a SemanticNode, &'a SemanticNode)> {
+    if old_owner.node_type != new_owner.node_type
+        || !matches!(
+            old_owner.node_type.as_str(),
+            "assignment" | "augmented_assignment" | "variable_declarator" | "init_declarator"
+        )
+        || old_owner.children.len() != new_owner.children.len()
+    {
+        return None;
+    }
+    let (old_binder, new_binder) = (old_owner.children.first()?, new_owner.children.first()?);
+    let renamed = old_binder.node_type == "identifier"
+        && new_binder.node_type == "identifier"
+        && old_binder.id == new_binder.id
+        && !old_binder.label.is_empty()
+        && !new_binder.label.is_empty()
+        && old_binder.label != new_binder.label
+        && old_binder.children.is_empty()
+        && new_binder.children.is_empty();
+    let rest_identical = old_owner.children.iter().zip(&new_owner.children).skip(1)
+        .all(|(old_child, new_child)| {
+            old_child.node_type == new_child.node_type
+                && old_child.structural_hash == new_child.structural_hash
+        });
+    (renamed && rest_identical).then_some((old_binder, new_binder))
 }
 
 /// True when *call* is a declaration form headed by *target*: the call is named after the
@@ -317,7 +383,8 @@ fn renamed_binder_in_callable(
 /// The declaring node that binds the identifier *target_id*, when the identifier sits in a binder
 /// slot of a local declaration form: JS `variable_declarator` name; Python `assignment` /
 /// `augmented_assignment` target; JS `for_in_statement` and Python `for_statement` loop binder;
-/// Go `short_var_declaration` / `range_clause` left-hand names and `var_spec` names. A destructuring
+/// Go `short_var_declaration` / `range_clause` left-hand names and `var_spec` names; C/C++
+/// `init_declarator` names and bare `declaration` declarators. A destructuring
 /// container (`pattern_list`, `array_pattern`, Go's left `expression_list`, ...) in the binder slot
 /// binds each identifier inside it. Values, iterables and initializers are never binder slots.
 fn local_binder_owner<'a>(tree: &'a SemanticNode, target_id: &str) -> Option<&'a SemanticNode> {
@@ -329,6 +396,12 @@ fn local_binder_owner<'a>(tree: &'a SemanticNode, target_id: &str) -> Option<&'a
             // the value `expression_list` follow them.
             "var_spec" => owner.children.iter().take(index + 1)
                 .all(|child| child.node_type == "identifier"),
+            // C/C++ `int j = n;`: the declarator name leads the `init_declarator`.
+            "init_declarator" => index == 0,
+            // C/C++ `int i, j;`: a bare declarator is an `identifier` child of the
+            // `declaration` (the type is a `primitive_type` / `type_identifier`).
+            "declaration" => owner.children.get(index)
+                .is_some_and(|child| child.node_type == "identifier"),
             _ => false,
         }
     }
@@ -1010,25 +1083,33 @@ pub(crate) fn promote_corroborated_variable_renames<'a>(
 }
 
 fn enclosing_callable_id(tree: &SemanticNode, target_id: &str) -> Option<String> {
+    fn has_params(node: &SemanticNode) -> bool {
+        node.children.iter().any(|child| is_parameter_list_type(child.node_type.as_str()))
+    }
     fn visit(
         node: &SemanticNode,
         target_id: &str,
         nearest: Option<&str>,
+        parent_is_c_definition: bool,
     ) -> Option<String> {
+        // C/C++ `function_definition` holds its parameters in a `function_declarator` child.
+        // The definition, which also owns the body, is the scope; its declarator is not a
+        // second, narrower one (that would put the parameters and the body in different scopes).
+        let is_c_definition = node.children.iter()
+            .any(|child| child.node_type == "function_declarator" && has_params(child));
         let is_callable = !node.label.is_empty()
-            && node
-                .children
-                .iter()
-                .any(|child| is_parameter_list_type(child.node_type.as_str()));
+            && (is_c_definition
+                || (has_params(node)
+                    && !(parent_is_c_definition && node.node_type == "function_declarator")));
         let nearest = if is_callable { Some(node.id.as_str()) } else { nearest };
         if node.id == target_id {
             return nearest.map(str::to_owned);
         }
         node.children
             .iter()
-            .find_map(|child| visit(child, target_id, nearest))
+            .find_map(|child| visit(child, target_id, nearest, is_c_definition))
     }
-    visit(tree, target_id, None)
+    visit(tree, target_id, None, false)
 }
 
 /// True when replacing `old_label` by `new_label` at one identifier is a *reference swap*, not a
@@ -1069,8 +1150,13 @@ pub(crate) fn is_reference_swap_in_scope(
 /// (`is_parameter_list_type`: Python `parameters`, Go `parameter_list`, JS/TS
 /// `formal_parameters`, ...), in source order.
 pub(crate) fn parameter_identifier_nodes(node: &SemanticNode) -> Vec<&SemanticNode> {
+    // A C/C++ `function_definition` keeps its parameter list in its `function_declarator`.
+    let declarators = node.children.iter()
+        .filter(|child| child.node_type == "function_declarator")
+        .flat_map(|declarator| declarator.children.iter());
     node.children
         .iter()
+        .chain(declarators)
         .filter(|child| is_parameter_list_type(child.node_type.as_str()))
         .flat_map(|parameters| parameters.descendants())
         .filter(|descendant| descendant.node_type == "identifier")
