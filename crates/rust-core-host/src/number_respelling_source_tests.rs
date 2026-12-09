@@ -137,26 +137,33 @@ fn adf_source_label_component_respellings_are_equivalent_and_values_stay_meaning
     assert_meaningful(&diff, &["-0"]);
 }
 
-/// The registry-pinned ADF component (raw labels and raw hashes, before plugin-sdk #31/#36)
-/// keeps today's results: a respelling is not matched, so the rule never fires, and every
-/// real change is shown as before.
+/// The registry-pinned ADF component (raw labels and raw hashes, before plugin-sdk #31/#36).
+/// Its number leaves pair under their real parent (the matched `retry` / `defaultValue`
+/// pair), so it reaches the same results as the source-label component: a respelling is
+/// equivalent with the proof, a real change is one MODIFICATION, and a mixed edit shows
+/// only the real change with the respelling as evidence.
 #[test]
 #[cfg_attr(not(feature = "tier-c-wasm"), ignore = "needs staged parser wasm (set INTENTUMDIFF_TEST_WASM_DIR)")]
-fn pinned_adf_component_keeps_its_results() {
+fn pinned_adf_component_pairs_number_leaves() {
     let parsers = staged(&pinned("adf_parser.wasm"), "adf", "adf_parser.wasm");
     let base = pipeline("9", "1");
-    for (edited, labels) in [
-        (pipeline("9.0", "1"), &["9", "9.0"][..]),
-        (pipeline("10", "1"), &["9", "10"][..]),
-        (pipeline("9.0", "2"), &["9", "9.0", "1", "2"][..]),
-    ] {
-        let diff = review(&parsers, "adf", &base, &edited);
-        assert_meaningful(&diff, labels);
-        assert!(rule_groups(&diff).is_empty(), "{diff:#}");
-        let kinds: Vec<_> = diff["changes"].as_array().unwrap().iter()
-            .map(|c| c["change_type"].as_str().unwrap().to_owned()).collect();
-        assert!(kinds.iter().all(|k| k == "DELETION" || k == "ADDITION"), "{kinds:?}: {diff:#}");
-    }
+    assert_equivalent(&review(&parsers, "adf", &base, &pipeline("9.0", "1")), "9", "9.0");
+    let modification = |diff: &Value, old: &str, new: &str| {
+        let changes: Vec<_> = diff["changes"].as_array().unwrap().iter()
+            .map(|c| (c["change_type"].as_str().unwrap().to_owned(),
+                c["old_node"]["label"].as_str().unwrap_or_default().to_owned(),
+                c["new_node"]["label"].as_str().unwrap_or_default().to_owned()))
+            .collect();
+        assert_eq!(changes, vec![("MODIFICATION".to_owned(), old.to_owned(), new.to_owned())], "{diff:#}");
+    };
+    let diff = review(&parsers, "adf", &base, &pipeline("10", "1"));
+    assert_meaningful(&diff, &["9", "10"]);
+    assert!(rule_groups(&diff).is_empty(), "{diff:#}");
+    modification(&diff, "9", "10");
+    let diff = review(&parsers, "adf", &base, &pipeline("9.0", "2"));
+    assert_meaningful(&diff, &["1", "2"]);
+    assert_eq!(rule_groups(&diff).len(), 1, "{diff:#}");
+    modification(&diff, "1", "2");
     let unchanged = review(&parsers, "adf", &base, &base);
     assert_eq!(unchanged["completeness"], "complete");
     assert_eq!(unchanged["changes"], json!([]));

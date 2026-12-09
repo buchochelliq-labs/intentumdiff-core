@@ -631,6 +631,49 @@ fn renamed_function_keeps_behavioral_statement_order_changes() {
         assert_eq!(changes[0].new_node.unwrap().label, "os.path.basename(p)");
     }
     #[test]
+    fn matched_parent_promotion_uses_the_real_parent_not_the_id_prefix() {
+        // SCSS keeps a flattened wrapper's slot in child ids: the arguments of
+        // `include_statement` 0.7.1.0 are 0.7.1.0.1.x. An edited argument
+        // (`$width: 1px` -> `$width: 2px`) must still pair under its matched include.
+        let old_width = node("0.7.1.0.1.1", "argument", "$width: 1px", vec![]);
+        let new_width = node("0.7.1.0.1.1", "argument", "$width: 2px", vec![]);
+        let old_include = node(
+            "0.7.1.0",
+            "include_statement",
+            "B",
+            vec![node("0.7.1.0.1.0", "argument", "$opacity: 0.3", vec![]), old_width.clone()],
+        );
+        let new_include = node(
+            "0.7.1.0",
+            "include_statement",
+            "B",
+            vec![node("0.7.1.0.1.0", "argument", "$opacity: 0.3", vec![]), new_width.clone()],
+        );
+        let old_arg = &old_include.children[1];
+        let new_arg = &new_include.children[1];
+        let matching = vec![MatchPair { old_node: &old_include, new_node: &new_include }];
+        let draft = |change_type, old_node, new_node| ChangeDraft {
+            change_type,
+            old_node,
+            new_node,
+            old_index: None,
+            new_index: None,
+            confidence: 1.0,
+            description: String::new(),
+            refactoring_kind: None,
+            text_diff: None,
+        };
+        let mut changes =
+            vec![draft("DELETION", Some(old_arg), None), draft("ADDITION", None, Some(new_arg))];
+
+        promote_matched_parent_statement_updates_drafts(&mut changes, &matching);
+
+        assert_eq!(changes.len(), 1, "the edited argument is one change: {changes:?}");
+        assert_eq!(changes[0].change_type, "MODIFICATION");
+        assert_eq!(changes[0].old_node.unwrap().label, "$width: 1px");
+        assert_eq!(changes[0].new_node.unwrap().label, "$width: 2px");
+    }
+    #[test]
     fn genuine_entity_reorder_promotes_to_move_insertion_shift_stays_suppressed() {
         // Oracle scenario (issue #12): swapping two named functions is a genuine relocation —
         // one MOVE must surface (previously every same-identity reorder was suppressed, making
