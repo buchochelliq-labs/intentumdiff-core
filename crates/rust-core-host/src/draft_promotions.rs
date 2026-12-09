@@ -1969,7 +1969,24 @@ pub(crate) fn promote_matched_parent_statement_updates_drafts<'a>(
         .iter()
         .map(|pair| (pair.old_node.id.as_str(), pair.new_node.id.as_str()))
         .collect();
-    let parent_of = |id: &str| id.rsplit_once('.').map(|(prefix, _)| prefix.to_owned());
+    // A node's parent is the matched node that actually holds it as a child. The id prefix
+    // is only a fallback: parsers that flatten non-semantic wrappers keep the wrapper's slot
+    // in the id (an SCSS `argument` under `include_statement` 0.7.1.0 is 0.7.1.0.1.1), so
+    // trimming the id named a parent that is not in the tree and the edited argument stayed
+    // a DELETION plus an ADDITION.
+    let mut old_parent_of: HashMap<&str, &str> = HashMap::new();
+    let mut new_parent_of: HashMap<&str, &str> = HashMap::new();
+    for pair in matching {
+        for child in &pair.old_node.children {
+            old_parent_of.insert(child.id.as_str(), pair.old_node.id.as_str());
+        }
+        for child in &pair.new_node.children {
+            new_parent_of.insert(child.id.as_str(), pair.new_node.id.as_str());
+        }
+    }
+    let id_prefix = |id: &str| id.rsplit_once('.').map(|(prefix, _)| prefix.to_owned());
+    let old_parent = |id: &str| old_parent_of.get(id).map(|p| (*p).to_owned()).or_else(|| id_prefix(id));
+    let new_parent = |id: &str| new_parent_of.get(id).map(|p| (*p).to_owned()).or_else(|| id_prefix(id));
     // Identifier leaves are owned by the RENAME machinery (promote_same_id_identifier_renames
     // and friends produce REFACTORING RENAME_VARIABLE from their add/delete pairs); promoting
     // them here to bare MODIFICATIONs pre-empted rename detection and un-deduped renames.
@@ -1986,7 +2003,7 @@ pub(crate) fn promote_matched_parent_statement_updates_drafts<'a>(
                 {
                     continue;
                 }
-                let Some(parent) = parent_of(node.id.as_str()) else { continue };
+                let Some(parent) = old_parent(node.id.as_str()) else { continue };
                 deletions
                     .entry((parent, node.node_type.clone()))
                     .or_default()
@@ -1999,7 +2016,7 @@ pub(crate) fn promote_matched_parent_statement_updates_drafts<'a>(
                 {
                     continue;
                 }
-                let Some(parent) = parent_of(node.id.as_str()) else { continue };
+                let Some(parent) = new_parent(node.id.as_str()) else { continue };
                 additions
                     .entry((parent, node.node_type.clone()))
                     .or_default()
@@ -2039,7 +2056,7 @@ pub(crate) fn promote_matched_parent_statement_updates_drafts<'a>(
                 if is_named_entity_type(node.node_type.as_str()) {
                     continue;
                 }
-                if let Some(parent) = parent_of(node.id.as_str()) {
+                if let Some(parent) = old_parent(node.id.as_str()) {
                     deletions_by_parent.entry(parent).or_default().push(idx);
                 }
             }
@@ -2048,7 +2065,7 @@ pub(crate) fn promote_matched_parent_statement_updates_drafts<'a>(
                 if is_named_entity_type(node.node_type.as_str()) {
                     continue;
                 }
-                if let Some(parent) = parent_of(node.id.as_str()) {
+                if let Some(parent) = new_parent(node.id.as_str()) {
                     additions_by_parent.entry(parent).or_default().push(idx);
                 }
             }
