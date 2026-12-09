@@ -35940,7 +35940,8 @@
               "ADDITION",
               "DELETION",
               "MODIFICATION",
-              "MOVE"
+              "MOVE",
+              "REFACTORING"
             ],
             "evidence": "witnessed change: a reported edit must touch bytes 12..12 (old) / 12..13 (new)",
             "kind": "edit_region",

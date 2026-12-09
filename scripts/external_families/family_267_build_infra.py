@@ -28,6 +28,9 @@ WITNESSES = 'admission/witnesses/build-infra'
 ALL_TYPES = ('ADDITION', 'DELETION', 'MODIFICATION', 'REFACTORING', 'MOVE', 'REORDER')
 CODE_TYPES = ('ADDITION', 'DELETION', 'MODIFICATION', 'MOVE', 'REORDER')
 EDIT_TYPES = ['ADDITION', 'DELETION', 'MODIFICATION', 'MOVE']
+# A renamed block label is a rename of the block's name: REFACTORING (RENAME_SYMBOL) is a correct
+# report of it, alongside a MODIFICATION of the label text.
+LABEL_EDIT_TYPES = EDIT_TYPES + ['REFACTORING']
 
 WITNESS_NOTE = ('Executed by scripts/build_infra_witness.py with the reference tool named in the witness record, '
                 'against the exact case bytes. Reference outcomes are bounded evidence for the exercised inputs and '
@@ -742,7 +745,9 @@ def _expected(ctx, case, witness_record):
     if kind == 'changed':
         old_r, new_r = ctx.minimal_region(old, new)
         return {'classification': classification(True, False, False), 'alternatives': [],
-                'required': [{'kind': 'edit_region', 'change_types_any_of': EDIT_TYPES, 'old_range': old_r,
+                'required': [{'kind': 'edit_region',
+                              'change_types_any_of': LABEL_EDIT_TYPES if case['family'] == 'label' else EDIT_TYPES,
+                              'old_range': old_r,
                               'new_range': new_r, 'evidence': f'witnessed change: a reported edit must touch bytes '
                               f'{old_r["start_byte"]}..{old_r["end_byte"]} (old) / {new_r["start_byte"]}..'
                               f'{new_r["end_byte"]} (new)'}],
