@@ -1,23 +1,23 @@
 {
   "schema_version": 2,
-  "registry_commit": "80fb9df3680b033841a712bf7d0e7dc54bf45017",
+  "registry_commit": "df0b70f371fcc03b155e41071d2ba748e559a16e",
   "published_distribution": "intentumdiff-python==0.0.2b2",
   "components": {
     "cpp_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-cpp-parser",
-      "commit": "e0dcb684aa74f8faba2adf7419af7d181597037d",
-      "artifact_id": 13813998684,
+      "commit": "e11d8e25e6abf9d85c2e3432e2f3cc5f2761548a",
+      "artifact_id": 16262230866,
       "archive_member": "intentumdiff_cpp_parser.wasm",
-      "archive_sha256": "5632bd85faad02ba090f65d98534f29c564764e05a220f30a040f73e14bd4904",
-      "component_sha256": "a7e956d8c56212ebc6980d3ad6668a10f37ee9b6a0d332589d155330dcc8ab68"
+      "archive_sha256": "4f4d7664508aae5df1d21faf26492d0fb790a22ca28af34dfe87cd99fde68b90",
+      "component_sha256": "65ba744f1d7625f6962fa47754866b3235862a7399b55c34ae084d84d893fcad"
     },
     "js_ts_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-js-ts-parser",
-      "commit": "c3994ce01eb62bdbc7eb7cf99fdafe8ae2126559",
-      "artifact_id": 13814378033,
+      "commit": "677dedcd28f8594d0529784184a61286ca171730",
+      "artifact_id": 16263133493,
       "archive_member": "intentumdiff_js_ts_parser.wasm",
-      "archive_sha256": "71ff0f38693bd882a4567e40d4b4e55558c66318079167e28ccfb27922f17d9a",
-      "component_sha256": "9a60003b5ac5fdef7170648ccc97edc94ed7d6fb8473c3f76e4e74769958aa1e"
+      "archive_sha256": "4b2cd41e5f4d08373a5ca1ebefde08e3a57dac44ae9b5385ea19a50d96e9c2c5",
+      "component_sha256": "921f9c02f6789d60f1569c4122d8e83cb3345402617867fbf08ca8e05c08ef9d"
     },
     "json_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-json-parser",
@@ -37,27 +37,27 @@
     },
     "sql_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-sql-parser",
-      "commit": "7f9223059b421a73781395e31abcf4ed82b1aab6",
-      "artifact_id": 15792222769,
+      "commit": "fa10bb693b779e5c0fde906b6beaef4ffc048b60",
+      "artifact_id": 16263149775,
       "archive_member": "intentumdiff_sql_parser.wasm",
-      "archive_sha256": "9bd0cf095f98611c9d335c3c5c6d6756108624817b194891da61f3028020db1c",
-      "component_sha256": "96234302353c6155b28facd30d31d847fa2ca438c1cb4730c42b35a35dea9c12"
+      "archive_sha256": "a529305c2fc55ff2960e15c2e213638e364c77b76478a7daf7eeab9ae8f8abac",
+      "component_sha256": "a9442ffd36eac3f20e56a03bfd52ae11027255968468ea6ff03179b7ea3e5641"
     },
     "adf_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-adf-parser",
-      "commit": "cf3f269e13dd641df87770d83b5866f2be8864e8",
-      "artifact_id": 13637900428,
+      "commit": "92282e438f771cb9797b76f3d74dda019a59645c",
+      "artifact_id": 16264272616,
       "archive_member": "intentumdiff_adf_parser.wasm",
-      "archive_sha256": "bfffd6c7c8d504a3f90bd19b35c8f155b9a3623541f2cad2cbcb8562c1202b5b",
-      "component_sha256": "d1537ca40be16a9e191290ea0579b32180d360404e305f7265889dd59e00b375"
+      "archive_sha256": "be9d0a1823e67526110dcbd197cc61b4f8fe6c800bf59d278ce33009a89ee496",
+      "component_sha256": "63ebc37536f663da813415dde2b4c09a5638a7a65cfb21281fec72d0f43c6bd0"
     },
     "databricks_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-databricks-parser",
-      "commit": "86ed0e555410a3b385f51ac7bfa874bb89400292",
-      "artifact_id": 13813851578,
+      "commit": "aa8f0ea3a98b23d077c3e7389c32d2a310557a89",
+      "artifact_id": 16264396810,
       "archive_member": "intentumdiff_databricks_parser.wasm",
-      "archive_sha256": "6415c1d3a31f845fbdb1080e86e1a0d48f0bef965fd6b1ba5c5ac7ef97ff7487",
-      "component_sha256": "b1ba6fb8495682eea337944ffeb11cacc48523453332118685e9ec69637f8ee0"
+      "archive_sha256": "4d23eb6900eca6607f851528efab69ff04fb0af60cc685228a3277c9fa2a96fb",
+      "component_sha256": "f682d7ecee4bdd2e9ee4d0ab22246029ec6427335ecdc414d81fd78f61c21be6"
     },
     "abap_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-abap-parser",
@@ -69,51 +69,51 @@
     },
     "asciidoc_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-asciidoc-parser",
-      "commit": "1a25770ad9176fa446631ce68dc3c4a4dbae2763",
-      "artifact_id": 13811971923,
+      "commit": "1c3ada59be693a75f9bedf1eec8dc8c75f08d173",
+      "artifact_id": 16261036366,
       "archive_member": "intentumdiff_asciidoc_parser.wasm",
-      "archive_sha256": "13580382af49de24c1f17fbcea3d00b738495d27884b26820a35cb288e595c75",
-      "component_sha256": "9783beee87b16ced6c9a4afe058bc26213f1ca5d7b349cdbed1f1f941bcd991c"
+      "archive_sha256": "b4a1f7ede4992d5222b60bbc0d1b1c16dd949b8e4aeb2dcb503cde7c3518668e",
+      "component_sha256": "f0884cfe9f332553c67fe1a40c44c99280970cad78c0663fe08a9922e7badb79"
     },
     "asm_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-asm-parser",
-      "commit": "435ef64ddca545403dde31bde23b6c670ed6e950",
-      "artifact_id": 13815160199,
+      "commit": "d5acfd045d290ba7f3c47239981b5a808c23f1f5",
+      "artifact_id": 16260893334,
       "archive_member": "intentumdiff_asm_parser.wasm",
-      "archive_sha256": "bd30cab1335240e88f8c630af09b3bee6782e2be3514199b2d20a07f26bcaefd",
-      "component_sha256": "f9e8a59c642feb49dbdb20f4c3a26783e7ecc8d21b785061dc4f34742110ea8b"
+      "archive_sha256": "96223f3d189f945510e4c0ce493eceb244d332ead3eee18c36bbaa1c69b03948",
+      "component_sha256": "dae02ea8b653853a677cbaefee2e340df3776bcc4d26f454dd01df9b836d97ae"
     },
     "assemblyscript_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-assemblyscript-parser",
-      "commit": "1f3e4437361c4c382c2c8953cd1419e4c90e32e6",
-      "artifact_id": 13882993990,
+      "commit": "78182e78bf308cf34021e63e5821e0f117e7aeba",
+      "artifact_id": 16261260817,
       "archive_member": "intentumdiff_assemblyscript_parser.wasm",
-      "archive_sha256": "fb384d93e7114286842b80e1f6c231b70f857c6479cd374fa296d032b1674840",
-      "component_sha256": "f64dc8e2cdb85464a0ce65e8567cb3b45d8e39f5f88d1094ad44ec4202ddbfd6"
+      "archive_sha256": "c8d76e53bf117bdb27c81362c63ef92898d5493f9aa04336746c49fb619abdf5",
+      "component_sha256": "44567f48b5f00946e822845f0cd6d8881f9197a577fda56ea7002d99992fbfa2"
     },
     "astro_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-astro-parser",
-      "commit": "92dd44c36ecd994a78b624098a03172dbccffa4c",
-      "artifact_id": 15792495172,
+      "commit": "84b6c526424fbca73f2c82631674c8fec73322b7",
+      "artifact_id": 16260818694,
       "archive_member": "intentumdiff_astro_parser.wasm",
-      "archive_sha256": "a7a280b3920a7fbcc9d39811b1f456956a130479c65992cd8135611fb8745a9b",
-      "component_sha256": "4cc217fbde76775b1b36b0dbb73da7e4b18e4382d0fbe67ac9c903cd4328eb9c"
+      "archive_sha256": "3486c0b6edbef98dd7014007e2955c176d531db781eb1f170223300bb594916f",
+      "component_sha256": "a01ee3bb7381d20c221b9d46f515418b64a27afd99df0871a8f76c0c626c6840"
     },
     "bash_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-bash-parser",
-      "commit": "0e18bf3ab4c8d4695902caaa4bfc1e37d9d0d999",
-      "artifact_id": 13811004888,
+      "commit": "70466864eff673c1beef057155ed0585a0d79d60",
+      "artifact_id": 16260542733,
       "archive_member": "intentumdiff_bash_parser.wasm",
-      "archive_sha256": "65ea2b56740249db3184b116be0c0f0a3d1b47f56281927d77ebe35f7a422938",
-      "component_sha256": "44cd7c2a3afb26e02428b47de4bfec4f2a3ad704014edde02bfc53f8c8d97b54"
+      "archive_sha256": "2cac487dbf0b5b3d30524568e576b8ecf834097376617d09a7057eda0d9f5a68",
+      "component_sha256": "6b7959e3896b2b764faa9992e27d915a4064eab8e775ab6bca56f5f6e1b5d5c7"
     },
     "csharp_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-csharp-parser",
-      "commit": "89cbfa9cb213b671b11eb2496493cbd740634fec",
-      "artifact_id": 13815160894,
+      "commit": "69486fac2968b39f79883932520b2a4fd4517095",
+      "artifact_id": 16261901468,
       "archive_member": "intentumdiff_csharp_parser.wasm",
-      "archive_sha256": "fe4b472e592bdfa0c6d526659a286d1497f61f527de40759f2445c82575370d8",
-      "component_sha256": "e4edcbae1aae67a594ea598b455fd142d32f597ff35447bcecabcfaacbbd5db1"
+      "archive_sha256": "963df5e2b2023ba843b2a39602421e445cc1ffa78441f081c4713edf377f9554",
+      "component_sha256": "d511f1f809eba9b4c682cd00d25a2b61eabc11a334c16cc797e6d67fa8885550"
     },
     "dax_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-dax-parser",
@@ -133,11 +133,11 @@
     },
     "generic_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-generic-parser",
-      "commit": "bd6163be4fc6f99d8bef0367bf55be161838bf95",
-      "artifact_id": 13839307064,
+      "commit": "f99af18f0187c19aea118904397326f142e149de",
+      "artifact_id": 16264030602,
       "archive_member": "intentumdiff_generic_parser.wasm",
-      "archive_sha256": "53232b593a4a38c1bb093b8f00845a56e5d6e81a100a0ee9ab2219b4f76d696d",
-      "component_sha256": "c6f3c95dd28c45d73c109b38fc57b7265352d8241dec56b8002912e757ab212e"
+      "archive_sha256": "f234a21c2382df8e5b06f41578684dcc6b9ab1e90f2f0a5c9a192588caa36fa0",
+      "component_sha256": "5689e9bd8796558cf5825b450dbf87757720396062067523275aabe0c04f82ab"
     },
     "gitignore_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-gitignore-parser",
@@ -149,35 +149,35 @@
     },
     "graphql_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-graphql-parser",
-      "commit": "e55fbeceb6f7c36b6b3f665b0bc7eb3e10ebb351",
-      "artifact_id": 13843401950,
+      "commit": "15e753f59844f1991d5491da7fa67c2153132d3e",
+      "artifact_id": 16260808612,
       "archive_member": "intentumdiff_graphql_parser.wasm",
-      "archive_sha256": "9bfa8c361843ea90acc23eb25ff0b074620b8729a3f6d8595bff01a1906aaa9b",
-      "component_sha256": "97402e30df197d6c7db07f13ddb5a281b652a5addb913f064930734863ca5eff"
+      "archive_sha256": "1a268376bc37f279b1b5fcf247ed15e45c087ae6596f942f7fefd06fe73fac0f",
+      "component_sha256": "056df38fdeba827721ebfb74fe3491e8da3987d0994e666be0315055cbc1306a"
     },
     "groovy_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-groovy-parser",
-      "commit": "12756c11bfb6b8dc93ef338438a7ea6eccf37598",
-      "artifact_id": 13812531704,
+      "commit": "304b091b286ddf6958b37a5827a44c64e5fc27b7",
+      "artifact_id": 16260287705,
       "archive_member": "intentumdiff_groovy_parser.wasm",
-      "archive_sha256": "2680d78e3bcb64f6352e2eeae7ac81e789de63dc09ba91214f5620fb021594fd",
-      "component_sha256": "952fb82f10a59d9caa598eee5043679355a9ffb83a541a91bc0a723417bc8977"
+      "archive_sha256": "f6939411b8057c3439327e9c48ad349bfcf3fda21bd0b8a4aae8dcf31cda7c9a",
+      "component_sha256": "9141a812373d6a9796d687e525a48b9dc89ddeb2223b52edc265f4e6596bdcdb"
     },
     "kotlin_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-kotlin-parser",
-      "commit": "a5f940a611500cc73c0c4fab0e244fb10111be98",
-      "artifact_id": 13842209576,
+      "commit": "962041653b9698b4db965ac2414faa373c11c6f8",
+      "artifact_id": 16262022818,
       "archive_member": "intentumdiff_kotlin_parser.wasm",
-      "archive_sha256": "06c0143cbc31b70d9de42e1d0637e2180c2b35f9d69fb650136ff6eb58798c2b",
-      "component_sha256": "b51551d09ca6766700b7b655cb33f16dc96f83d3b3fe05ebcbf95b1e093d9d78"
+      "archive_sha256": "227f7fbd651bc70c78f9f9b2fec799524dc50f127a6b6af93793d9e171245242",
+      "component_sha256": "cf995848a59fa1f3253247bd03689cd231d0603d2751c123189cb79b3e0f5532"
     },
     "latex_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-latex-parser",
-      "commit": "650e421786a31eb8c519d1257a6a8b43522d0062",
-      "artifact_id": 15793091102,
+      "commit": "f56e7edda39e9c6b5a1d3892b37dd5f61816ca2c",
+      "artifact_id": 16260287697,
       "archive_member": "intentumdiff_latex_parser.wasm",
-      "archive_sha256": "79af7eabff459f47eec7c0f27841856a5d6c99c706ef1ccd82d0e0e2637129cb",
-      "component_sha256": "29314c5c92133db5ab7b34fbf6d075e0dad96383b3fc17b7d02b9a13f8c10521"
+      "archive_sha256": "b316e0d6117e3601e4639d1b3d6e5b062c6dcac56a0e07a78f1ee8f429820256",
+      "component_sha256": "f76b1d74b4e475e92aa3bb8bda910e0a8ff1bd86bb3de7a8131834c29ebe47f5"
     },
     "make_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-make-parser",
@@ -189,51 +189,51 @@
     },
     "mdx_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-mdx-parser",
-      "commit": "7c060e6b0be27decbf1d399287061dcc3d8c585c",
-      "artifact_id": 13882843042,
+      "commit": "9fbc9cb6a908d4b04e542007fe5e528e70e7bf00",
+      "artifact_id": 16260863452,
       "archive_member": "intentumdiff_mdx_parser.wasm",
-      "archive_sha256": "841ddd6639673b659c600d3f6854b925d44a31db32a755170d1f4e77d70f9dc0",
-      "component_sha256": "4292d879bacf19c355e101677bb9840417378a7e38846ea8f956452726c26933"
+      "archive_sha256": "9eddfd36ec66c95d00014727a8f1248c24a65b3ab9e7e894a09916f9b8ca0c87",
+      "component_sha256": "8283bbfd61049a7297eb6285f2b13ab85a77751bd45b5da8153a4f81a6358372"
     },
     "ocaml_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-ocaml-parser",
-      "commit": "eb5ed3b309af12ed1f0481898a0194b77a6c3880",
-      "artifact_id": 13882678012,
+      "commit": "101229ed163386b01d855fa9a57d245a862c7bae",
+      "artifact_id": 16261288652,
       "archive_member": "intentumdiff_ocaml_parser.wasm",
-      "archive_sha256": "79f9c101ce909a6dd672476b058b369f9ce0b8d9d6448e7606b742465ee9aa12",
-      "component_sha256": "8758918b170bc289de2ee94585103eed3039c069ee36818ec7e90569e719eb6e"
+      "archive_sha256": "908b9cb10f166c6a3cc928fba3cc27263e04889535336a799d84b4c3ee1b5643",
+      "component_sha256": "3f6d4c78da1543203a187d93905f5745b9197034a6df8f84cd3eb35e7894a22a"
     },
     "odin_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-odin-parser",
-      "commit": "35aa10e1288da64f27baa0b29b6e130e727c777a",
-      "artifact_id": 13882688120,
+      "commit": "dc4711383dd12051f29dc5ea6c2c33fc750af4ef",
+      "artifact_id": 16261921352,
       "archive_member": "intentumdiff_odin_parser.wasm",
-      "archive_sha256": "d23a6ec3ad8cd7f6707f1bbb92c29aa16a28ec989595d5f5610b1344e13cad98",
-      "component_sha256": "848e071669f9d7914789729bb34bd23be2f335968ab3c1f8d96fda973496da2d"
+      "archive_sha256": "0944243494668bc37041d60aec4f74f74eae531516e7a9bc9981300579251197",
+      "component_sha256": "2205a1ca00ce778da8ac098484143fc636655cd7068a46677ac6ba7c89101e3c"
     },
     "perl_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-perl-parser",
-      "commit": "add4bd4d632b5b9ed09b9f3c29c42dfed4bdf5a6",
-      "artifact_id": 13813458775,
+      "commit": "baf8af227efd2b45cd071ff172eecada4edf303b",
+      "artifact_id": 16262755357,
       "archive_member": "intentumdiff_perl_parser.wasm",
-      "archive_sha256": "ae722c15ec5fca4b278b494740ce9ab116d03a0dfecb889453ced660166b33dd",
-      "component_sha256": "43761c84a6d4d11efb7e17e67f6ae6b6abb0ef13acfd825037aa757bb9315987"
+      "archive_sha256": "2e4ff1c77118686f501e872e96d9b732c4ae2e8676fead361125aa669d46ade3",
+      "component_sha256": "8917f9bdac5a09cebce315c9d1807e4e73217b5dc243d305bc1ed77e75b11ba4"
     },
     "php_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-php-parser",
-      "commit": "85d81e0ba14a2c8e70738f5ea4443e56256d240f",
-      "artifact_id": 13882348667,
+      "commit": "ff0dfbadd96211f964fbaf22ee328d9ee9f2a0d9",
+      "artifact_id": 16262775291,
       "archive_member": "intentumdiff_php_parser.wasm",
-      "archive_sha256": "ac2b816a75e06acc245f6e50e10ee14aeeebedbf0f46fabb1c17ac1e2f9f0821",
-      "component_sha256": "e92c29a65d515a00eb82180100376a2e40a7f44e6e3ce0b9818f239145d36139"
+      "archive_sha256": "9451eece62d8b9a6a8f107bfc9d170245b09b757c0b52fa17ce677015ca7c70e",
+      "component_sha256": "fa72ff5c061a6b4ca2c4de27602a8e622dbbf8c674cf16584a58dfb2be7614d7"
     },
     "plsql_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-plsql-parser",
-      "commit": "5895fe82e59b94494c4cf5c0a12aa8b8aa56dd80",
-      "artifact_id": 13882069312,
+      "commit": "fd516d90b39200be9c248a020265bdd0ab12c796",
+      "artifact_id": 16262147311,
       "archive_member": "intentumdiff_plsql_parser.wasm",
-      "archive_sha256": "c2115d7719b12d77acd48280ece193d7c16274e55099e42c4a0379b4e74eccb4",
-      "component_sha256": "10dc73ba6e7289342b9c6cf57ff62bebbed1d979f81c7e6d60c5299168fc61f1"
+      "archive_sha256": "8c852228b3e4dcdb51512970827174d8f2b324aadb1134ef1d9de6f0af91f939",
+      "component_sha256": "b04f72942ca01612741ab9f53c2f1b2b5ba7e5b2bda3acd37e5b2144feb6752f"
     },
     "postscript_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-postscript-parser",
@@ -245,11 +245,11 @@
     },
     "powershell_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-powershell-parser",
-      "commit": "471e723524cebd247afad9d2d309a928ba34e98e",
-      "artifact_id": 13842214958,
+      "commit": "f6cecb44cfb379d816b964a4949a17166417b6bc",
+      "artifact_id": 16262851059,
       "archive_member": "intentumdiff_powershell_parser.wasm",
-      "archive_sha256": "e42f59a976abacb2356de583e9af8cb02746b75f601e90c10d38c849af4c2599",
-      "component_sha256": "b47cff15ae39f73f753c26babb7fabb393089c3dac1dc1d1ef43d1aba49e3ff0"
+      "archive_sha256": "2ecf50efbfb3329b0e66b8cf5f6504e04af471dee3bbcfd22c18181df15ad9bf",
+      "component_sha256": "e665b3299477156081b9e60c01a25879ed34e2aee4d53fe270d70b8b14842868"
     },
     "proto_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-proto-parser",
@@ -261,11 +261,11 @@
     },
     "python_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-python-parser",
-      "commit": "baba9a61b6918303954d9b305187e5249e7c4271",
-      "artifact_id": 13877075411,
+      "commit": "db5a17159ed2cfc1dab43ed1c6f376389aecae37",
+      "artifact_id": 16263093468,
       "archive_member": "intentumdiff_python_parser.wasm",
-      "archive_sha256": "32df173b31e75d6b7bcd1dc2ccdcc929cb15c6df5d66fdf00e558f3e14e9e4c7",
-      "component_sha256": "c968d83e7638b026e4d0d0867131fff143abe3520eb34bfc8453aee458a67e08"
+      "archive_sha256": "1e7f19b67fcd8fc03140612a761999234b408758a5b2d3fc2a7a123c51100b9f",
+      "component_sha256": "7c4cfa2feb1b8e94cf173991952d55d746eb6a926a64312cd0ec89730b53f559"
     },
     "qsharp_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-qsharp-parser",
@@ -277,19 +277,19 @@
     },
     "reasonml_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-reasonml-parser",
-      "commit": "0c7a98b4e0fc78fbf0c42d6eed4f4f6a4d63d7ad",
-      "artifact_id": 13876700931,
+      "commit": "f45ea94c2fd142878e94ca0bb43544505afca1a5",
+      "artifact_id": 16264770138,
       "archive_member": "intentumdiff_reasonml_parser.wasm",
-      "archive_sha256": "4fb86b4410c6a0da90b8e84de0f02a2892b3dbe6e038f34b0cbd652adbed4c8b",
-      "component_sha256": "ce435ffac08c7dfb8d0f966c07909ec36ebe9a0baef8bc37b24bebd4c8668f99"
+      "archive_sha256": "7a75286237bce357ed9ea2c12aedbe34e42712760d99dcea208dc9302dc6a5f8",
+      "component_sha256": "3182419dc95ce1b24d052d45ce7dbf3cf6c73e6b76b2b2895d7b5eabcce7f977"
     },
     "rust_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-rust-parser",
-      "commit": "973ce6ecf0ceed75f083825e69672a3d2a5ede6a",
-      "artifact_id": 13880079884,
+      "commit": "28c5ae39d351fe89f09482b94f920050dbaadab6",
+      "artifact_id": 16263427817,
       "archive_member": "intentumdiff_rust_parser.wasm",
-      "archive_sha256": "f17cf13997ebbd9191a1d08ab7792ac036512603c37bcbc946ea805cd41d22a2",
-      "component_sha256": "c1595c174ebb33d9186826c1763386772f992051a034bd6eb1daea7c7f331346"
+      "archive_sha256": "d04827be4d854e0f2919a552c02b23d50100ad52a0af3ab9a962367144543231",
+      "component_sha256": "2f12aa1c693e48eda369ed65de42eb31fbb765de773d51fffcc662c6dcc47576"
     },
     "sas_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-sas-parser",
@@ -301,51 +301,51 @@
     },
     "svelte_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-svelte-parser",
-      "commit": "15be2374809a13396d2e90e7b03a4c3e73faf3d2",
-      "artifact_id": 13881543066,
+      "commit": "b1086a6ccc6a3e838de23b1b6980cda69e0514f7",
+      "artifact_id": 16262709867,
       "archive_member": "intentumdiff_svelte_parser.wasm",
-      "archive_sha256": "e12a49ab52fdaa3eafab8dc18522d374d3010de27a55202fed4b027701889271",
-      "component_sha256": "b57c868589fdac8e85dfa6570c2e036a93f7bd9abd39bab8e69f56d0ffbc1716"
+      "archive_sha256": "0805f8f5f4d47c16e1d1633606363c4bf96cd30d0c9581e776976c5b6d8afbd1",
+      "component_sha256": "b46a480e1e12d3fafd8c6380e60d3fb8f3eb53342e70ecd2216f1ab7d79bfd26"
     },
     "swift_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-swift-parser",
-      "commit": "d5a3fadeb5fae7db1d9dc748f3391616824c66c9",
-      "artifact_id": 13842788215,
+      "commit": "24cbaddb3c300f86bf02cb57688ef366fa92132d",
+      "artifact_id": 16263870785,
       "archive_member": "intentumdiff_swift_parser.wasm",
-      "archive_sha256": "64c45cdcf37e3394f7e38181e7305dbb8d6cf89fb308c3204959132e45c51750",
-      "component_sha256": "19e4df40ba0f78e74cc8c70f2a94f19068c2656a576da3468a47789c977577ac"
+      "archive_sha256": "eabaceb5034bd8547fa9b347db936caa392966f96a1097eb1b858a671be1f484",
+      "component_sha256": "fb6f3c253c70f77ae2c188424432a09fcc3f0d1d50bbc80c5b01bcc50eb8c678"
     },
     "tsql_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-tsql-parser",
-      "commit": "c2ef6e74afe87698263235852006e63a0504e4bb",
-      "artifact_id": 15821908696,
+      "commit": "51c704bf08b03def8e386533064237351d6429f8",
+      "artifact_id": 16262364452,
       "archive_member": "intentumdiff_tsql_parser.wasm",
-      "archive_sha256": "66b79726d9ba02ffa48e2fb51799473f2dca01de83d74dad2d591f63f7bb4987",
-      "component_sha256": "633411b7b90767dba73ce83c10506ea2fbbc93ec1b1c8f125f63e379eb3480de"
+      "archive_sha256": "18ff971bddc407a59f6704ff3814eebd4f315d0ea6f518b0b30d4b5df5a93c18",
+      "component_sha256": "88428ca5f474fa498c4996e5b760989bb3e5bf039ee69fccb42379c686ff1d42"
     },
     "vbnet_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-vbnet-parser",
-      "commit": "c096b6185d586939b4e2da8c3ab0a60f0a6bb734",
-      "artifact_id": 13882427819,
+      "commit": "49fadfcfbba9582db7e2636077e0b84e0940d4b7",
+      "artifact_id": 16264466206,
       "archive_member": "intentumdiff_vbnet_parser.wasm",
-      "archive_sha256": "a2a57c67395d3674a6fa4eafbb60971307b7ccd40af1a695ec5a09d869200eb6",
-      "component_sha256": "cfef5c8fb40fd1fb7babce951f780fd26df413719458b00c3631910558134979"
+      "archive_sha256": "6bd4faa6e63e6d6f23b5a5315b5fba0a4dc03793e60c84cd53a1e93734657a7b",
+      "component_sha256": "09c4fcec534f01f9ca35c122c54b3a018ea8af417f9dff1aef93d56643145ea8"
     },
     "vue_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-vue-parser",
-      "commit": "ffa21628457ae21d38b0d4c81e5512a7a31559c0",
-      "artifact_id": 13881213364,
+      "commit": "b8f84aacb7e1597e9d827f22b6880ca261611fe1",
+      "artifact_id": 16264406127,
       "archive_member": "intentumdiff_vue_parser.wasm",
-      "archive_sha256": "3d922faf52229512d00cfb3889e91618b8516b2bb7dad4416c9c2dadb327372a",
-      "component_sha256": "9a39640832d10c178af880d747e335e0d8098b76c3c2a340895d56710b894097"
+      "archive_sha256": "78cce4807f0573f71089dd6159a6098c7eab89d6f59e65d2b32a30ad932300b5",
+      "component_sha256": "4a798d3f4a786d61bbd1144336b0fdc3ff65954f1156b5991918ce8a7bb55912"
     },
     "wat_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-wat-parser",
-      "commit": "44e87dd5ee1eaf7ff2ece77609fbea00496ac9fa",
-      "artifact_id": 13813029063,
+      "commit": "89202ee445a388f997126797c393ac3a31e80699",
+      "artifact_id": 16265125825,
       "archive_member": "intentumdiff_wat_parser.wasm",
-      "archive_sha256": "e7b8f8376ac112f4ea8a45365b173fb143d3d671e2c327f3ddcf95bf7a8a5d8f",
-      "component_sha256": "14410450f276a73f5ad3df983933e27cc862a5ddde82669b0cc54e8a48414d70"
+      "archive_sha256": "9d1230c16807f68ed63583a5514e340a56312fa29e602c52a156a1d2ca5ea990",
+      "component_sha256": "d6f85a35891ea08e03794e0f0da9c5e4e658d5ff9e57503e8971b75533829d74"
     },
     "cmake_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-cmake-parser",
