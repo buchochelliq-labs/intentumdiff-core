@@ -2,6 +2,10 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- Windows ARM64 admits the registry #28 PowerShell component (`e665b329…`, PowerShell
+  parser PR #10, plugin SDK v0.0.3-beta.1). That parser's CI compiled exactly those bytes on real
+  Windows ARM64 with fuel-metered Wasmtime 48.0.7 (run #48259031545). The PR #9 and PR #5
+  components stay admitted; every other PowerShell payload is still refused on that platform.
 - HTML text inside an element whose end tag was omitted (`<p>foo<p>bar`, `<li>a`,
   `<td>x<td>y`, `<option>a<option>b`, an element still open at end of input) is the element's
   `text` child, exactly as for the explicitly closed form; editing it is a `MODIFICATION` of
