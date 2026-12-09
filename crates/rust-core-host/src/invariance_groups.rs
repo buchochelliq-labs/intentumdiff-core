@@ -2365,3 +2365,83 @@ mod source_evidence_integrity_tests {
         assert_eq!(groups.len(), 1);
     }
 }
+
+/// Rule id recorded as `equivalence_proof` when a review's only delta is the quote
+/// spelling of plain string literals (`"text"` <-> `'text'`).
+pub(crate) const STRING_QUOTE_RESPELLING_RULE: &str = "core.string_literal.quote_respelling";
+
+/// Languages whose single- and double-quoted literals are both plain strings with the
+/// same value when the body holds no escape, interpolation or quote character.
+fn string_quote_proof_language(language: &str) -> bool {
+    matches!(language, "puppet" | "python" | "javascript" | "typescript" | "tsx"
+        | "ruby" | "php" | "perl")
+}
+
+/// The body of a one-line, unprefixed `'..'` or `"..."` literal that no quoting style can
+/// read differently: no backslash, interpolation sigil (`$`, `@`, `#`, `{`), backtick or
+/// quote character. Anything else declines, so the proof never needs a decoder.
+fn plain_quoted_body(raw: &str) -> Option<(char, &str)> {
+    let first = raw.chars().next()?;
+    if !matches!(first, '\'' | '"') || raw.len() < 2 || !raw.ends_with(first) {
+        return None;
+    }
+    let body = &raw[1..raw.len() - 1];
+    (!body.chars().any(|ch| matches!(ch, '\\' | '$' | '@' | '#' | '{' | '}' | '`' | '\'' | '"' | '\n' | '\r')))
+        .then_some((first, body))
+}
+
+/// Whether two sources differ ONLY by the quote spelling of plain string literals (at
+/// least one). Both trees must have identical shape and types, every respelled `string`
+/// node must hold the same plain body under the other quote, and every byte outside the
+/// literal spans must be identical, so nothing the tree omits is hidden by this proof.
+pub(crate) fn string_quote_respelling_equivalent(old_tree: &SemanticNode, new_tree: &SemanticNode,
+    old_source: &str, new_source: &str, language: &str) -> bool {
+    if !string_quote_proof_language(language) || old_source == new_source {
+        return false;
+    }
+    struct Walk<'s> { old: &'s str, new: &'s str, old_spans: Vec<(usize, usize)>,
+        new_spans: Vec<(usize, usize)>, respelled: usize }
+    fn walk(o: &SemanticNode, n: &SemanticNode, w: &mut Walk<'_>) -> bool {
+        if o.node_type != n.node_type || o.children.len() != n.children.len() {
+            return false;
+        }
+        if o.node_type == "string" {
+            if let (Some(a), Some(b)) = (source_slice(w.old, &o.position), source_slice(w.new, &n.position)) {
+                if a != b {
+                    match (plain_quoted_body(a), plain_quoted_body(b)) {
+                        (Some((qa, ba)), Some((qb, bb))) if qa != qb && ba == bb => {}
+                        _ => return false,
+                    }
+                    let (Some(sa), Some(sb)) = (rust_source_span_offsets(w.old, &o.position),
+                        rust_source_span_offsets(w.new, &n.position)) else { return false };
+                    w.old_spans.push(sa);
+                    w.new_spans.push(sb);
+                    w.respelled += 1;
+                    return true;
+                }
+            }
+        }
+        if o.children.is_empty() {
+            return o.label == n.label;
+        }
+        o.children.iter().zip(&n.children).all(|(a, b)| walk(a, b, w))
+    }
+    let mut w = Walk { old: old_source, new: new_source, old_spans: Vec::new(),
+        new_spans: Vec::new(), respelled: 0 };
+    if !walk(old_tree, new_tree, &mut w) || w.respelled == 0 {
+        return false;
+    }
+    fn outside<'s>(source: &'s str, spans: &mut [(usize, usize)]) -> Option<Vec<&'s str>> {
+        spans.sort_unstable();
+        let (mut pieces, mut at) = (Vec::new(), 0);
+        for &(start, end) in spans.iter() {
+            if start < at { return None; }
+            pieces.push(source.get(at..start)?);
+            at = end;
+        }
+        pieces.push(source.get(at..)?);
+        Some(pieces)
+    }
+    matches!((outside(old_source, &mut w.old_spans), outside(new_source, &mut w.new_spans)),
+        (Some(a), Some(b)) if a == b)
+}

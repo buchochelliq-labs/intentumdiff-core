@@ -2,6 +2,8 @@ mod source_fallback;
 #[cfg(test)]
 mod repeated_resource_blocks_source_tests;
 #[cfg(test)]
+mod string_quote_respelling_tests;
+#[cfg(test)]
 mod incomplete_input_source_tests;
 mod operator_tokens;
 mod atx_heading;
@@ -1756,6 +1758,17 @@ fn finalize_review_impl(
                 "rule_id": UNORDERED_MAPPING_RULE,
                 "metadata": {"index_space": "equivalence_proof", "reason":
                     "Only the order of members of an unordered mapping changed; keys and values are identical."},
+            }));
+        } else if string_quote_respelling_equivalent(&old_tree, &new_tree, old_source, new_source, language) {
+            // Only plain string literals changed quote spelling; every other byte is
+            // identical, so the review is `equivalent` by explicit proof.
+            finalization.is_style_only = false;
+            finalization.equivalence_proof = Some(STRING_QUOTE_RESPELLING_RULE);
+            finalization.change_groups.push(json!({
+                "kind": "NOISE_SUPPRESSED", "raw_change_indices": [], "confidence": 1.0,
+                "rule_id": STRING_QUOTE_RESPELLING_RULE,
+                "metadata": {"index_space": "equivalence_proof", "reason":
+                    "Only the quote spelling of plain string literals changed; their values and all other source bytes are identical."},
             }));
         } else {
             finalization.is_style_only = false;
