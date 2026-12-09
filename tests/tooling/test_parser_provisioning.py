@@ -116,5 +116,8 @@ def test_verified_mirror_avoids_expired_ci_artifacts(monkeypatch, tmp_path):
     def expired(*args):
         raise AssertionError('an independently verified byte mirror needs no expired artifact')
     monkeypatch.setitem(stage.__globals__, 'fetch_component', expired)
+    # The mirror path is for components the artifact lock does not carry. Clear the
+    # lock so this test does not depend on which real components are locked.
+    monkeypatch.setitem(stage.__globals__, 'LOCKED_COMPONENTS', {})
     stage()
     assert (tmp_path / 'out/go_parser.wasm').read_bytes() == payload
