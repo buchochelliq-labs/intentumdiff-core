@@ -60,3 +60,48 @@ Ratings: **good** (a reviewer would accept it as is), **fair** (correct but raw 
 | reasonml | fair | Same as ocaml: `value_body` should name the binding. |
 | ruby | fair | Concatenation -> interpolation is three changes (`binary('name')` update, string update, interpolation insert). Renames are correct. |
 | rust | poor | `n * n` -> `n.pow(2)` is `Update binary_expression('n') -> call_expression('call_expression')` plus two noise inserts (`field_expression`, `arguments`). |
+| sas | fair | Edited statements (`cats(...)`, `put`) are delete plus insert rather than updates. |
+| scala | poor | Each rename is reported three ways. Concatenation -> `s"..."` is `Update infix_expression('name') -> interpolated_string_expression(...)`. |
+| scss | good | Value updates, mixin/include inserts. `blue` -> `#2563eb` doesn't name `$primary`. |
+| sql | fair | Detailed and correct, but `Update from(...)` (whole clause text) duplicates the `relation` and `binary_expression` updates under it. |
+| squirrel | poor | `binary_expression('binary_expression')` fallback label. Each rename is reported three ways. |
+| svelte | good | All inserts reported. `assignment_statement('count')` repeats the content of the inserted function. |
+| swift | fair | Readable whole-statement updates. Concatenation -> `\(name)` is unnamed. |
+| toml | fair | `Update integer('8080') -> integer('9090')` doesn't name the key (`port`). |
+| tsql | poor | Wrong mapping: `Update select_item('id') -> select_item('u.id u.name u.email COUNT(o.id) AS order_count')` maps one item onto all four. It duplicates the `select_clause` update. |
+| tsx / typescript | fair | Identical correct output for both. `{ id: id }` -> `{ id }` is delete `pair` plus insert `shorthand_property_identifier`, although it's equivalent shorthand. |
+| vbnet | fair | Readable statement update. Concatenation -> `$"..."` is unnamed. |
+| vue | good | All inserts reported. Wrapping `<h1>` in `<div>` is an insert only. |
+| wast / wat | fair | Naming the parameters (`$a`, `$b`) is 6 raw changes (`signature`, `instruction('0')` -> `identifier('$a')`). It could be one "Name parameters" change. |
+| xml | fair | `Update text('1.0') -> text('2.0')` doesn't name the element (`version`). |
+| yaml | fair | `Update double_quote_scalar('1.0') -> double_quote_scalar('2.0')` doesn't name the key (`version`), and uses a raw term. |
+| zig | good | Function insert, string update, statement insert. |
+
+## Patterns (what to fix in core, by reach)
+
+1. **Unnamed common rewrites.**
+   - Concatenation -> interpolation in 15 languages: csharp, dart, delphi, elixir, groovy, kotlin, lua, php, python, r, ruby, scala, squirrel, swift, vbnet.
+   - Block -> expression body: dart, elixir, javascript (arrow), kotlin.
+   - Adding type annotations: groovy, php, python, typescript.
+   - Object shorthand: typescript.
+
+   Each is either a cross-type Update with a fallback label, or 2 to 4 raw changes.
+2. **One edit reported several times.**
+   - Renames are reported three ways in java, scala, squirrel and dart, twice in haskell, and as plain updates in elixir and groovy.
+   - Whole-clause updates repeat their sub-updates in sql, tsql, hcl and puppet.
+   - Elixir reports concatenation -> interpolation three times.
+3. **Value updates don't name what changed.** yaml, xml, toml, ocaml, reasonml and scss give the value without its key, element or binding. A reviewer wants "version: 1.0 -> 2.0".
+4. **Fallback labels and raw grammar terms.** For example `binary_operator('name')`, `parameters('parameters')`, `expression_statement('expression_statement')`, `call_expression('call_expression')` and `lexical_declaration('lexical_declaration')`, seen in cpp, elixir, javascript, php, python, rust and squirrel.
+5. **Wrong kind or wrong mapping.**
+   - r `multiply` is a `binary_operator`, clojure `defn` is a `list_lit` and elixir `def` is a `call`.
+   - tsql maps one select item onto four.
+   - odin reports an existing call as inserted, and go reports a spurious `Move int -> int`.
+6. **Wrapping is invisible.** html, astro and vue report the new wrapper element but not that existing content moved inside it.
+
+The domain-aware languages are good targets for the rest: adf, asciidoc, databricks, gitignore, latex.
+
+## Ratings
+
+Recorded as 74 languages (two rows cover two ids each).
+
+**good 26, fair 31, poor 17** (total 74).
