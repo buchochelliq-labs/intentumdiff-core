@@ -22,3 +22,22 @@ Ratings: **good** (a reviewer would accept it as is), **fair** (correct but raw 
 | databricks / databricks-workflow | good | Domain-aware (`task('transform (notebook_task)')`). The two language ids serve the identical example. |
 | dax | good | Measure insert, and a query update with its full text. |
 | delphi | fair | Readable whole-statement updates. Concatenation -> `Format(...)` is unnamed. |
+| dockerfile | fair | Good coverage of the multi-stage rewrite. Labels drop key detail: `copy_instruction('COPY /app/node_modules')` loses `--from=builder` and the destination, and `expose_instruction('EXPOSE')` has no port. |
+| elixir | poor | `binary_operator('binary_operator')` fallback label. Concatenation -> interpolation is reported three times. Renames are plain identifier updates. `do` block -> `do:` is a delete plus an insert. New `multiply` is `Insert -> call('multiply')`. |
+| generic | good | Line-level fallback, as intended for unknown languages. |
+| gitignore | good | "Adds an ignore rule for .env". Good target quality. |
+| go | fair | Renames are correct. Spurious `Move type_identifier('int') -> type_identifier('int')`. Inlining `result` is deletes plus inserts. |
+| gomod | good | Version update. |
+| graphql | good | Field insert. |
+| groovy | poor | Typing `greet`'s parameter is `Insert -> formal_parameters('(String name)')`. Renames are identifier updates. No "Change signature" for `greet`. |
+| haskell | poor | Each rename is reported twice (pattern and use) as variable updates. `++ "!"` is `Insert -> infix('name')`. |
+| hcl | fair | `template_literal` raw term. The instance_type change is reported twice: value update plus `attribute("instance_type") -> attribute("instance_type")`. |
+| html | fair | Wrapping existing elements in `<header>`/`<main>` is only two insertions. |
+| ini | good | Value update and setting insert. |
+| java | poor | Each of 4 renames is reported three ways (delete `formal_parameter`, insert `formal_parameter`, Rename): 12 changes for 4 renames. |
+| javascript | poor | Function -> arrow conversion is `Update function_declaration('greet') -> lexical_declaration('lexical_declaration')`, and the template-literal and `**` changes inside are hidden. `var` -> `const` is a delete plus an insert instead of one update. |
+| json | good | Value updates and pair inserts. |
+| kotlin | fair | Whole-statement text updates. Renames are inside a `signature` text update, not Rename. Block -> expression body is `return_statement -> expression_statement`. |
+| latex | good | "Change section title". |
+| lua | poor | Concatenation -> `string.format` is 4 raw changes, including `function_call('')` with an empty label. Renames are duplicated by `binary_expression` delete+insert. "Signature change" for adding `local` is acceptable. |
+| m | good | Step update, step insert, output update. |
