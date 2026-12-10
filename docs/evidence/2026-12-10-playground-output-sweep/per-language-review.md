@@ -102,6 +102,6 @@ The domain-aware languages are good targets for the rest: adf, asciidoc, databri
 
 ## Ratings
 
-Recorded as 74 languages (two rows cover two ids each).
+74 language ids. Three rows cover two ids each: databricks, tsx / typescript, wast / wat.
 
 **good 26, fair 31, poor 17** (total 74).
