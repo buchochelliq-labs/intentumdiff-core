@@ -41,3 +41,22 @@ Ratings: **good** (a reviewer would accept it as is), **fair** (correct but raw 
 | latex | good | "Change section title". |
 | lua | poor | Concatenation -> `string.format` is 4 raw changes, including `function_call('')` with an empty label. Renames are duplicated by `binary_expression` delete+insert. "Signature change" for adding `local` is acceptable. |
 | m | good | Step update, step insert, output update. |
+| make | good | Recipe update, rule insert. |
+| markdown | good | Paragraph update, section insert. |
+| mdx | fair | Edited paragraphs are delete plus insert rather than updates. Otherwise accurate. |
+| ocaml | fair | `Update value_body('41') -> value_body('42')`: should name the binding (`answer`). |
+| odin | fair | One-line reformat of `add` correctly treated as style. Spurious `Insert -> call_expression('add(3, 4)')`: that call already existed and only gained a `"add:"` argument. |
+| perl | fair | Whole-statement updates are readable. Renames are hidden inside an assignment text update, not reported as Rename. |
+| php | poor | 12 changes. Every added type is a separate `Insert -> primitive_type('int')`. `binary_expression('binary_expression')` fallback label. Concatenation -> `{$name}` is three changes. It should read "Add type declarations" plus "Use string interpolation". |
+| plsql | good | Declaration, call update, assignment and function inserts. |
+| po | good | msgstr update. |
+| postscript | fair | Font size `12` -> `14` is a delete plus an insert, not an update. |
+| powershell | fair | Inline params -> `param()` block is delete plus insert, with no name for the conversion. |
+| proto | good | `int32` -> `int64` and field insert. |
+| puppet | poor | The new class parameters are reported twice: `parameter_list` insert plus each `parameter` insert. `'Hello, World!'` -> `$message` is reported twice: string->variable update plus `attribute("message") -> attribute("message")`. |
+| python | poor | `binary_operator('name')`, `parameters('parameters')` and `assignment('assignment')` labels. Concatenation -> f-string is unnamed. Adding annotations is "Change signature", not "Add type annotations". `has_computation` flips on `greet`. Renames are correct. |
+| qsharp | good | Readable signature and statement updates. |
+| r | fair | Wrapping in `paste0(...)` is `Insert -> arguments(...)`. New `multiply` function is `Insert -> binary_operator('multiply')`: wrong kind. Renames are correct. |
+| reasonml | fair | Same as ocaml: `value_body` should name the binding. |
+| ruby | fair | Concatenation -> interpolation is three changes (`binary('name')` update, string update, interpolation insert). Renames are correct. |
+| rust | poor | `n * n` -> `n.pow(2)` is `Update binary_expression('n') -> call_expression('call_expression')` plus two noise inserts (`field_expression`, `arguments`). |
