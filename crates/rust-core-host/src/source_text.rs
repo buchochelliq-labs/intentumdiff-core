@@ -79,6 +79,12 @@ pub(crate) fn annotate_source_text_drafts(changes: &mut [ChangeDraft<'_>], old_s
                     }
                 }
             }
+            _ => {}
+        }
+        if change.change_type == "MODIFICATION" {
+            name_fallback_labels(change, old_source, &old_starts, new_source, &new_starts);
+        }
+        match change.change_type {
             "DELETION" | "ADDITION" => {
                 let (node, source, starts) = if change.change_type == "DELETION" {
                     (change.old_node, old_source, &old_starts)
@@ -98,5 +104,105 @@ pub(crate) fn annotate_source_text_drafts(changes: &mut [ChangeDraft<'_>], old_s
             }
             _ => {}
         }
+    }
+}
+
+/// Longest expression text that replaces a fallback label in a description.
+const MAX_INLINE_EXPR_CHARS: usize = 60;
+
+/// An expression node (no facts) whose label is not its own text: the parser fell back to the
+/// first identifier inside it (`binary_operator('name')` for `"Hello, " + name`), which reads
+/// as if only `name` changed. Returns the node's short source text to name it by instead.
+fn fallback_label_text(source: &str, starts: &[usize], node: &SemanticNode) -> Option<String> {
+    if node.facts.is_some() || node.label.is_empty() {
+        return None;
+    }
+    let text = node_text_full(source, starts, node)?;
+    (text != node.label && text.chars().count() <= MAX_INLINE_EXPR_CHARS).then_some(text)
+}
+
+/// Make a modification's description quote what each side's expression actually says when its
+/// label is only a fallback (#366 sweep: "Update binary_operator('name') -> string(...)").
+fn name_fallback_labels(
+    change: &mut ChangeDraft<'_>,
+    old_source: &str,
+    old_starts: &[usize],
+    new_source: &str,
+    new_starts: &[usize],
+) {
+    for (node, source, starts) in [(change.old_node, old_source, old_starts), (change.new_node, new_source, new_starts)] {
+        let Some(node) = node else { continue };
+        let Some(text) = fallback_label_text(source, starts, node) else { continue };
+        let generic = format!("{}('{}')", node.node_type, node.label.replace('\'', "\\'"));
+        if change.description.contains(&generic) {
+            let named = format!("{}('{}')", node.node_type, text.replace('\'', "\\'"));
+            change.description = change.description.replacen(&generic, &named, 1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::NodePosition;
+
+    fn expr(id: &str, node_type: &str, label: &str, end_col: u32) -> SemanticNode {
+        SemanticNode {
+            id: id.to_string(),
+            node_type: node_type.to_string(),
+            label: label.to_string(),
+            position: NodePosition { start_line: 0, start_col: 6, end_line: 0, end_col },
+            structural_hash: format!("h-{id}"),
+            children: Vec::new(),
+            parent_type: None,
+            type_info: None,
+            facts: None,
+        }
+    }
+
+    fn modification<'a>(old: &'a SemanticNode, new: &'a SemanticNode, description: &str) -> ChangeDraft<'a> {
+        ChangeDraft {
+            change_type: "MODIFICATION",
+            old_node: Some(old),
+            new_node: Some(new),
+            old_index: None,
+            new_index: None,
+            confidence: 0.9,
+            description: description.to_string(),
+            refactoring_kind: None,
+            text_diff: None,
+        }
+    }
+
+    #[test]
+    fn modification_names_fallback_labelled_expression_by_its_text() {
+        let old_src = "print(\"Hello, \" + name)\n";
+        let new_src = "print(f\"Hello, {name}\")\n";
+        let old = expr("o", "binary_operator", "name", 22);
+        let new = expr("n", "string", "f\"Hello, {name}\"", 22);
+        let mut changes =
+            [modification(&old, &new, "Update binary_operator('name') -> string('f\"Hello, {name}\"')")];
+        annotate_source_text_drafts(&mut changes, old_src, new_src);
+        assert_eq!(
+            changes[0].description,
+            "Update binary_operator('\"Hello, \" + name') -> string('f\"Hello, {name}\"')"
+        );
+    }
+
+    #[test]
+    fn modification_keeps_labels_of_definitions_and_long_expressions() {
+        let old_src = format!("print({})\n", "a".repeat(80));
+        let new_src = format!("print({})\n", "b".repeat(80));
+        let old = expr("o", "identifier", "x", 86);
+        let new = expr("n", "identifier", "y", 86);
+        let mut changes = [modification(&old, &new, "Update identifier('x') -> identifier('y')")];
+        annotate_source_text_drafts(&mut changes, &old_src, &new_src);
+        assert_eq!(changes[0].description, "Update identifier('x') -> identifier('y')");
+
+        let mut defn = expr("d", "function_definition", "f", 10);
+        defn.facts = Some(serde_json::json!({"has_computation": false}));
+        let mut changes = [modification(&defn, &defn, "Update function_definition('f') -> function_definition('f')")];
+        annotate_source_text_drafts(&mut changes, "x = def f():", "x = def f():");
+        assert_eq!(changes[0].description, "Update function_definition('f') -> function_definition('f')");
     }
 }
