@@ -1145,11 +1145,38 @@ pub(crate) fn place_argument_edits(
 }
 
 /// MetaForge dogfooding: widening `string(255)` to `string(320)` read `Update moved
-/// number('255') -> number('320')`. The edit script called it moved because its unmatched
-/// parent was first paired as a move, a pairing later dropped as noise. An update whose node
-/// stayed at one id and one position, with no reported move above it, did not move.
-pub(crate) fn unmove_same_place_updates(changes: &mut [ChangeDraft<'_>]) {
+/// number('255') -> number('320')`, and renaming a field while editing it added `Move
+/// assignment('type') -> assignment('type')` for a setting nobody touched. The edit script
+/// called these moved because their unmatched parent was first paired as a move, a pairing
+/// later dropped as noise. A node that stayed at one id on one line did not move: an unchanged
+/// one under a parent the review reports as continuing is not a change at all, and an update with no reported move above it is a plain update.
+/// The column is not compared, because a longer name earlier on the line shifts it.
+pub(crate) fn unmove_same_place_updates(changes: &mut Vec<ChangeDraft<'_>>) {
     const MOVED: &str = "Update moved ";
+    let same_place = |old: &SemanticNode, new: &SemanticNode| {
+        old.id == new.id && old.position.start_line == new.position.start_line
+    };
+    // Parents the review itself reports as continuing (updated or renamed in place). A move
+    // between two parents that were never paired is real even at an unchanged id (core#299).
+    let continuing: Vec<(String, String)> = changes
+        .iter()
+        .filter(|c| c.change_type != "MOVE")
+        .filter_map(|c| Some((c.old_node?.id.clone(), c.new_node?.id.clone())))
+        .collect();
+    changes.retain(|change| {
+        let (Some(old), Some(new)) = (change.old_node, change.new_node) else { return true };
+        let parent_continues = old.id.rsplit_once('.').zip(new.id.rsplit_once('.')).is_some_and(
+            |((old_parent, _), (new_parent, _))| {
+                continuing.iter().any(|(o, n)| o == old_parent && n == new_parent)
+            },
+        );
+        !(change.change_type == "MOVE"
+            && parent_continues
+            && same_place(old, new)
+            && old.node_type == new.node_type
+            && old.label == new.label
+            && old.structural_hash == new.structural_hash)
+    });
     let moved_ids: Vec<String> = changes
         .iter()
         .filter(|c| c.change_type == "MOVE")
@@ -1157,11 +1184,8 @@ pub(crate) fn unmove_same_place_updates(changes: &mut [ChangeDraft<'_>]) {
         .collect();
     for change in changes.iter_mut().filter(|c| c.change_type == "MODIFICATION" && c.description.starts_with(MOVED)) {
         let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
-        let same_place = old.id == new.id
-            && old.position.start_line == new.position.start_line
-            && old.position.start_col == new.position.start_col;
         let under_move = moved_ids.iter().any(|id| old.id == *id || old.id.starts_with(&format!("{id}.")));
-        if same_place && !under_move {
+        if same_place(old, new) && !under_move {
             change.description = format!("Update {}", &change.description[MOVED.len()..]);
         }
     }
@@ -1198,6 +1222,22 @@ mod place_tests {
         let mut changes = vec![draft("MODIFICATION", "Update moved number('255') -> number('320')", &old, &shifted)];
         unmove_same_place_updates(&mut changes);
         assert!(changes[0].description.starts_with("Update moved "));
+
+        // An untouched node reported as moved to where it already was is not a change.
+        let (kept_old, kept_new) = (node("0.1.5.0", "assignment", "type", 6), node("0.1.5.0", "assignment", "type", 6));
+        let (field_old, field_new) = (node("0.1.5", "block", "lead.title", 6), node("0.1.5", "block", "lead.job_title", 6));
+        let mut changes = vec![
+            draft("MODIFICATION", "Update block('lead.title') -> block('lead.job_title')", &field_old, &field_new),
+            draft("MOVE", "Move assignment('type') -> assignment('type')", &kept_old, &kept_new),
+        ];
+        unmove_same_place_updates(&mut changes);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].change_type, "MODIFICATION");
+
+        // Without a continuing parent the move stands: the parents were never paired.
+        let mut changes = vec![draft("MOVE", "Move assignment('type') -> assignment('type')", &kept_old, &kept_new)];
+        unmove_same_place_updates(&mut changes);
+        assert_eq!(changes.len(), 1);
 
         let (parent_old, parent_new) = (node("0.1.5", "block", "a", 6), node("0.2.5", "block", "a", 6));
         let mut changes = vec![

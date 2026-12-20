@@ -32,6 +32,18 @@ fn named_ancestor<'a>(node: &SemanticNode, by_id: &HashMap<&str, &'a SemanticNod
     None
 }
 
+/// ` in key('name')`, plus ` of block('owner')` when a named block declares the key: in a
+/// block-structured model every field has a `type` and a `label`, so the key alone does not say
+/// which field changed.
+fn key_context(key: &SemanticNode, by_id: &HashMap<&str, &SemanticNode>) -> String {
+    let mut context = format!(" in {}('{}')", key.node_type, key.label.replace('\'', "\\'"));
+    let owner = key.id.rsplit_once('.').and_then(|(parent, _)| by_id.get(parent).copied());
+    if let Some(block) = owner.filter(|block| crate::declarative_blocks::is_identity_block(block)) {
+        context.push_str(&format!(" of {}('{}')", block.node_type, block.label.replace('\'', "\\'")));
+    }
+    context
+}
+
 pub(crate) fn name_value_update_keys(
     changes: &mut [ChangeDraft<'_>],
     old_tree: &SemanticNode,
@@ -60,6 +72,19 @@ pub(crate) fn name_value_update_keys(
                 if !change.description.ends_with(&context) {
                     change.description.push_str(&context);
                 }
+            } else if node.children.is_empty() {
+                // A bare value added to or removed from a list (`columns = [.., "role"]`).
+                // A list is labelled with its length (`[3]`); that is a size, not a key.
+                let mut key = named_ancestor(node, by_id);
+                while let Some(list) = key.filter(|k| k.label.starts_with('[') && k.label.ends_with(']')) {
+                    key = named_ancestor(list, by_id);
+                }
+                if let Some(key) = key {
+                    let context = key_context(key, by_id);
+                    if !change.description.ends_with(&context) {
+                        change.description.push_str(&context);
+                    }
+                }
             }
             continue;
         }
@@ -67,23 +92,28 @@ pub(crate) fn name_value_update_keys(
             continue;
         }
         let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
-        if !old.children.is_empty() || !new.children.is_empty() {
+        // A named block's label is already its full path (`sales.lead.title`).
+        if crate::declarative_blocks::is_identity_block(old) || crate::declarative_blocks::is_identity_block(new) {
             continue;
         }
         let (Some(old_key), Some(new_key)) = (named_ancestor(old, &old_by_id), named_ancestor(new, &new_by_id)) else {
             continue;
         };
+        // A value with children (a list, a call) is named only when it is the key's own value;
+        // deeper containers are structure, reported by their own entries.
+        let direct = |node: &SemanticNode, key: &SemanticNode| {
+            node.id.rsplit_once('.').is_some_and(|(parent, _)| parent == key.id)
+        };
+        if (!old.children.is_empty() || !new.children.is_empty())
+            && !(direct(old, old_key) && direct(new, new_key))
+        {
+            continue;
+        }
         // A renamed key is its own change; only name a key both sides agree on.
         if old_key.node_type != new_key.node_type || old_key.label != new_key.label {
             continue;
         }
-        let mut context = format!(" in {}('{}')", old_key.node_type, old_key.label.replace('\'', "\\'"));
-        // In a block-structured model every field has a `type` and a `label`, so the key alone
-        // does not say which field changed. Name the declaring block too.
-        let owner = old_key.id.rsplit_once('.').and_then(|(parent, _)| old_by_id.get(parent).copied());
-        if let Some(block) = owner.filter(|block| crate::declarative_blocks::is_identity_block(block)) {
-            context.push_str(&format!(" of {}('{}')", block.node_type, block.label.replace('\'', "\\'")));
-        }
+        let context = key_context(old_key, &old_by_id);
         if !change.description.ends_with(&context) {
             change.description.push_str(&context);
         }
