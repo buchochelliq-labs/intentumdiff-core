@@ -1047,3 +1047,53 @@ pub(crate) fn pair_similar_sibling_replacements(
         }
     });
 }
+
+/// Playground sweep: CSS `background: blue` -> `background-color: #2563eb` read as `Delete
+/// declaration('background')` plus `Insert -> declaration('background-color')` in one rule and
+/// as an update in the next; PowerShell `function Greet($Name)` -> `param(...)` read as a
+/// deleted parameter list plus an inserted block. A deleted and an inserted node of one type at
+/// one position whose names extend one another are one update, and inline parameters replaced
+/// by a `param` block in the same function are one move.
+pub(crate) fn pair_renamed_slots(changes: &mut Vec<ChangeDraft<'_>>) {
+    let parent = |id: &str| id.rsplit_once('.').map(|(p, _)| p.to_owned());
+    let named = |n: &SemanticNode| format!("{}('{}')", n.node_type, n.label.replace('\'', "\\'"));
+    let mut pairs = Vec::new();
+    let mut used = std::collections::HashSet::new();
+    for (i, deletion) in changes.iter().enumerate() {
+        let Some(old) = deletion.old_node.filter(|_| deletion.change_type == "DELETION") else { continue };
+        let found: Vec<usize> = changes
+            .iter()
+            .enumerate()
+            .filter(|(j, c)| !used.contains(j) && c.change_type == "ADDITION")
+            .filter(|(_, c)| {
+                c.new_node.is_some_and(|new| {
+                    let extended = old.label.len() >= 3
+                        && new.label.len() >= 3
+                        && old.label != new.label
+                        && (new.label.starts_with(&old.label) || old.label.starts_with(&new.label));
+                    let same_slot = new.id == old.id
+                        && new.node_type == old.node_type
+                        && old.facts.is_none()
+                        && new.facts.is_none()
+                        && extended;
+                    let param_block = old.node_type == "function_parameter_declaration"
+                        && new.node_type == "param_block"
+                        && parent(&old.id).is_some_and(|p| new.id.starts_with(&format!("{p}.")));
+                    same_slot || param_block
+                })
+            })
+            .map(|(j, _)| j)
+            .collect();
+        if let [j] = found.as_slice() {
+            used.extend([i, *j]);
+            pairs.push((i, *j));
+        }
+    }
+    merge_pairs(changes, pairs, |old, new| {
+        if new.node_type == "param_block" {
+            format!("Move parameters into a param block: {} -> {}", named(old), named(new))
+        } else {
+            format!("Update {} -> {}", named(old), named(new))
+        }
+    });
+}

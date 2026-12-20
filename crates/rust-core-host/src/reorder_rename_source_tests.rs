@@ -451,6 +451,22 @@ fn similar_sibling_replacements_are_one_update() {
     assert!(!md.iter().any(|r| r.starts_with("DELETION")), "{md:?}");
 }
 
+/// Playground sweep: a renamed CSS property and PowerShell parameters moved into a `param`
+/// block read as a delete plus an insert; an inserted operator expression was named by the
+/// first identifier inside it.
+#[test]
+fn renamed_slots_and_inserted_expressions_are_named() {
+    let css = records(&review("a.css", ".b {\n  background: blue;\n  color: white;\n}\n",
+        ".b {\n  background-color: #2563eb;\n  color: white;\n}\n"));
+    assert!(css.iter().any(|r| r.contains("Update declaration('background') -> declaration('background-color')")), "{css:?}");
+    assert!(!css.iter().any(|r| r.starts_with("DELETION") || r.starts_with("ADDITION")), "{css:?}");
+
+    let hs = records(&review("a.hs", "greet :: String -> String\ngreet name = \"Hello, \" ++ name\n",
+        "greet :: String -> String\ngreet name = \"Hello, \" ++ name ++ \"!\"\n"));
+    assert!(!hs.iter().any(|r| r.contains("infix('name')")), "{hs:?}");
+    assert!(hs.iter().any(|r| r.contains("infix('name ++ \"!\"')")), "{hs:?}");
+}
+
 /// Playground sweep, pattern 6: wrapping existing content in a new element said only
 /// `Insert -> element('header')`; a replacement that re-houses content is not a wrap.
 #[test]

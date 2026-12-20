@@ -3,7 +3,7 @@
   "ok": true
  },
  "rename_entity": {
-  "xfail": "no paired change carries 'print_msg' -> 'print_msgRenamed'"
+  "ok": true
  },
  "duplicate_entity": {
   "ok": true

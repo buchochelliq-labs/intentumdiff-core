@@ -334,3 +334,24 @@ mod tests {
         assert_eq!(changes[0].description, "Update function_definition('f') -> function_definition('f')");
     }
 }
+
+/// Playground sweep: an inserted or deleted expression labelled by the first name inside it
+/// (`Insert -> infix('name')` for Haskell `name ++ "!"`, `conditional_expression('excited')`)
+/// reads as if that name were inserted. Operator expressions are named by their short text.
+/// Runs after definitions written as operator forms (R `name <- function`) are named.
+pub(crate) fn name_fallback_expression_insertions(changes: &mut [ChangeDraft<'_>], old_source: &str, new_source: &str) {
+    if old_source.is_empty() && new_source.is_empty() {
+        return;
+    }
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    for change in changes.iter_mut().filter(|c| matches!(c.change_type, "ADDITION" | "DELETION")) {
+        let node = change.old_node.or(change.new_node);
+        let operator = node.is_some_and(|n| {
+            crate::node_facts::is_computation_node_type(&n.node_type)
+                || matches!(n.node_type.as_str(), "infix" | "binary" | "infix_expression" | "additive_expression")
+        });
+        if operator {
+            name_fallback_labels(change, old_source, &old_starts, new_source, &new_starts);
+        }
+    }
+}

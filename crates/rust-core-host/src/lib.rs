@@ -9964,12 +9964,14 @@ fn finalize_python_review_drafts<'a>(
     definition_forms::drop_rename_only_replacements(changes, old_tree, old_source, new_source);
     definition_forms::pair_rekeyworded_declarations(changes);
     definition_forms::pair_similar_sibling_replacements(changes, old_tree, new_tree, old_source, new_source);
+    definition_forms::pair_renamed_slots(changes);
     // #300: say WHAT changed — bounded source text for statement modifications and the
     // deleted/added text of unlabelled nodes. Evidence only; runs after every decision.
     source_text::annotate_source_text_drafts(changes, old_source, new_source);
     source_text::suppress_changes_inside_quoted_expression_updates(changes, old_source, new_source, language);
     // Wording only: definitions written as ordinary forms and concatenation -> interpolation.
     definition_forms::name_definition_forms(changes, language);
+    source_text::name_fallback_expression_insertions(changes, old_source, new_source);
     definition_forms::name_interpolation_rewrites(changes, old_source, new_source);
     definition_forms::name_wrapping_insertions(changes, old_tree, new_tree);
     definition_forms::name_body_form_changes(changes, old_tree, new_tree, old_source, new_source);
