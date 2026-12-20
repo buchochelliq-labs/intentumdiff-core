@@ -24,6 +24,8 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("hs") => ("haskell", "haskell_parser.wasm", ".hs"),
         Some("ex") => ("elixir", "elixir_parser.wasm", ".ex"),
         Some("sql") => ("sql", "sql_parser.wasm", ".sql"),
+        Some("rs") => ("rust", "rust_parser.wasm", ".rs"),
+        Some("css") => ("css", "css_parser.wasm", ".css"),
         Some("yaml") => ("yaml", "yaml_parser.wasm", ".yaml"),
         Some("xml") => ("xml", "xml_parser.wasm", ".xml"),
         Some("toml") => ("toml", "toml_parser.wasm", ".toml"),
@@ -388,4 +390,38 @@ fn value_updates_name_their_key() {
             assert!(record.contains(" in "), "{file}: value update names no key: {records:#?}");
         }
     }
+}
+
+/// Playground sweep: a short expression rewrite was reported whole AND in pieces.
+#[test]
+fn quoted_expression_rewrite_is_not_repeated_in_pieces() {
+    let records = records_of("a.rs",
+        "fn square(n: i32) -> i32 {\n    n * n\n}\n",
+        "fn square(n: i32) -> i32 {\n    n.pow(2)\n}\n");
+    assert!(records.iter().any(|r| r.contains("binary_expression('n * n') -> call_expression('n.pow(2)')")), "{records:#?}");
+    assert!(!records.iter().any(|r| r.contains("field_expression") || r.contains("arguments(")), "{records:#?}");
+
+    // A description that names a property (not its text) does not absorb the value edit inside.
+    let records = records_of("a.css",
+        ".b {\n  background: darkblue;\n}\n",
+        ".b {\n  background-color: #1d4ed8;\n}\n");
+    assert!(records.iter().any(|r| r.contains("#1d4ed8")), "{records:#?}");
+}
+
+/// Local playground sweep (not CI): `INTENTUMDIFF_SWEEP_CASES=<cases.json>` runs every example through the
+/// native review with the staged manifest and writes one JSON line per case to `INTENTUMDIFF_SWEEP_OUT`.
+#[test]
+fn local_playground_sweep() {
+    let (Ok(cases), Ok(out)) = (std::env::var("INTENTUMDIFF_SWEEP_CASES"), std::env::var("INTENTUMDIFF_SWEEP_OUT")) else { return };
+    let dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").unwrap();
+    let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(cases).unwrap()).unwrap();
+    let mut lines = Vec::new();
+    for case in cases {
+        let raw = crate::live_server::live_diff_contents_impl(
+            env!("CARGO_MANIFEST_DIR"), case["filename"].as_str().unwrap(),
+            case["old"].as_str().unwrap(), case["new"].as_str().unwrap(), "{}", &dir);
+        let response: Value = raw.ok().and_then(|r| serde_json::from_str(&r).ok()).unwrap_or(Value::Null);
+        lines.push(json!({"language": case["language"], "diff": response.get("diff").cloned().unwrap_or(response)}).to_string());
+    }
+    std::fs::write(out, lines.join("\n")).unwrap();
 }

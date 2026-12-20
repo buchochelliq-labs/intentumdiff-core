@@ -151,6 +151,83 @@ fn name_fallback_labels(
     }
 }
 
+/// Playground sweep: a short expression rewrite was reported once whole (`Update
+/// binary_expression('n * n') -> call_expression('n.pow(2)')`) and again in pieces
+/// (`Insert -> field_expression('n')`, `Insert -> arguments('(2)')`). When an expression-level
+/// modification (no facts on either side) whose both texts fit in the description already shows
+/// the whole edit, the changes lying entirely inside it repeat it and are dropped. Nodes with
+/// facts (definitions, containers) are never hidden this way.
+pub(crate) fn suppress_changes_inside_quoted_expression_updates(
+    changes: &mut Vec<ChangeDraft<'_>>,
+    old_source: &str,
+    new_source: &str,
+    language: &str,
+) {
+    // SQL clauses have their own child-first reporting (`sql_profile`).
+    if (old_source.is_empty() && new_source.is_empty()) || matches!(language, "sql" | "tsql") {
+        return;
+    }
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    let short = |source: &str, starts: &[usize], node: &SemanticNode| {
+        node_text_full(source, starts, node).is_some_and(|text| text.chars().count() <= MAX_TEXT_CHARS)
+    };
+    // The description must literally show both whole texts, or it does not stand in for the
+    // edits inside (`declaration('background')` names a property, not its value).
+    let shown = |description: &str, source: &str, starts: &[usize], node: &SemanticNode| {
+        node_text_full(source, starts, node).is_some_and(|text| {
+            description.contains(&format!("('{}')", text.replace('\'', "\\'")))
+        })
+    };
+    let anchors: Vec<(&SemanticNode, &SemanticNode)> = changes
+        .iter()
+        .filter(|c| c.change_type == "MODIFICATION")
+        .filter_map(|c| Some((c.old_node?, c.new_node?, c.description.as_str())))
+        .filter(|(old, new, description)| {
+            old.facts.is_none()
+                && new.facts.is_none()
+                && !(old.children.is_empty() && new.children.is_empty())
+                && short(old_source, &old_starts, old)
+                && short(new_source, &new_starts, new)
+                && shown(description, old_source, &old_starts, old)
+                && shown(description, new_source, &new_starts, new)
+        })
+        .map(|(old, new, _)| (old, new))
+        .collect();
+    if anchors.is_empty() {
+        return;
+    }
+    let strictly_inside = |node: &SemanticNode, container: &SemanticNode| {
+        node.id.starts_with(&format!("{}.", container.id))
+    };
+    changes.retain(|change| {
+        // Refactorings (a rename inside a rewritten parameter list) carry their own intent.
+        if !matches!(change.change_type, "MODIFICATION" | "ADDITION" | "DELETION")
+            || (change.old_node.is_none() && change.new_node.is_none())
+        {
+            return true;
+        }
+        // Only generic node updates repeat the anchor; a named edit (`Reorder argument ...`)
+        // says something the quoted texts do not.
+        let generic = ["Update ", "Insert -> ", "Delete "];
+        if !generic.iter().any(|prefix| change.description.starts_with(prefix)) {
+            return true;
+        }
+        if change.old_node.is_some_and(|n| n.facts.is_some()) || change.new_node.is_some_and(|n| n.facts.is_some()) {
+            return true;
+        }
+        !anchors.iter().any(|(anchor_old, anchor_new)| {
+            // The anchor itself, and any change touching nodes outside it, stay.
+            if change.old_node.is_some_and(|n| n.id == anchor_old.id) && change.new_node.is_some_and(|n| n.id == anchor_new.id) {
+                return false;
+            }
+            change.old_node.map_or(true, |n| strictly_inside(n, anchor_old) || n.id == anchor_old.id)
+                && change.new_node.map_or(true, |n| strictly_inside(n, anchor_new) || n.id == anchor_new.id)
+                && (change.old_node.is_some_and(|n| strictly_inside(n, anchor_old))
+                    || change.new_node.is_some_and(|n| strictly_inside(n, anchor_new)))
+        })
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

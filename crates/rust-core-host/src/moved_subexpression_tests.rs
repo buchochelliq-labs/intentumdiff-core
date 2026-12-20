@@ -67,8 +67,19 @@ fn statement_modifications_carry_bounded_source_text() {
     let changes = diff["changes"].as_array().unwrap();
     let modification = changes.iter().find(|c| c["change_type"] == "MODIFICATION").unwrap_or_else(|| panic!("{diff:#}"));
     assert_eq!(modification["text_diff"], "start = page * per_page + 1 -> start = page * per_page", "{modification:#}");
+    // The quoted statement update shows the whole edit, so the removed `+ 1` wrapper is not
+    // repeated as a separate deletion (playground sweep).
+    assert_eq!(modification["description"],
+        "Update assignment('start = page * per_page + 1') -> assignment('start = page * per_page')", "{modification:#}");
+    assert_eq!(changes.len(), 1, "{diff:#}");
+
+    // A standalone deletion of an unlabelled node still names its text.
+    let diff = native(
+        &format!("def paginate(items, page, per_page):\n    start = page * per_page\n    print(start)\n{TAIL}"),
+        &format!("def paginate(items, page, per_page):\n    start = page * per_page\n{TAIL}"));
+    let changes = diff["changes"].as_array().unwrap();
     let deletion = changes.iter().find(|c| c["change_type"] == "DELETION").unwrap_or_else(|| panic!("{diff:#}"));
-    assert_eq!(deletion["description"], "Delete binary_operator('page * per_page + 1')", "{deletion:#}");
+    assert!(deletion["description"].as_str().unwrap().contains("print(start)"), "{deletion:#}");
 }
 
 #[test]

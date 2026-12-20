@@ -9963,6 +9963,7 @@ fn finalize_python_review_drafts<'a>(
     // #300: say WHAT changed — bounded source text for statement modifications and the
     // deleted/added text of unlabelled nodes. Evidence only; runs after every decision.
     source_text::annotate_source_text_drafts(changes, old_source, new_source);
+    source_text::suppress_changes_inside_quoted_expression_updates(changes, old_source, new_source, language);
     sort_candidate_drafts(changes);
 }
 
