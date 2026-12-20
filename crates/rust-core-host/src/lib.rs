@@ -9970,6 +9970,7 @@ fn finalize_python_review_drafts<'a>(
     source_text::annotate_source_text_drafts(changes, old_source, new_source);
     source_text::suppress_changes_inside_quoted_expression_updates(changes, old_source, new_source, language);
     // Wording only: definitions written as ordinary forms and concatenation -> interpolation.
+    definition_forms::unmove_same_place_updates(changes);
     definition_forms::name_definition_forms(changes, language);
     source_text::name_fallback_expression_insertions(changes, old_source, new_source);
     definition_forms::name_interpolation_rewrites(changes, old_source, new_source);

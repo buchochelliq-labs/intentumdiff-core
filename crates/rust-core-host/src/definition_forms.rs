@@ -1143,3 +1143,68 @@ pub(crate) fn place_argument_edits(
         }
     }
 }
+
+/// MetaForge dogfooding: widening `string(255)` to `string(320)` read `Update moved
+/// number('255') -> number('320')`. The edit script called it moved because its unmatched
+/// parent was first paired as a move, a pairing later dropped as noise. An update whose node
+/// stayed at one id and one position, with no reported move above it, did not move.
+pub(crate) fn unmove_same_place_updates(changes: &mut [ChangeDraft<'_>]) {
+    const MOVED: &str = "Update moved ";
+    let moved_ids: Vec<String> = changes
+        .iter()
+        .filter(|c| c.change_type == "MOVE")
+        .filter_map(|c| c.old_node.map(|n| n.id.clone()))
+        .collect();
+    for change in changes.iter_mut().filter(|c| c.change_type == "MODIFICATION" && c.description.starts_with(MOVED)) {
+        let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
+        let same_place = old.id == new.id
+            && old.position.start_line == new.position.start_line
+            && old.position.start_col == new.position.start_col;
+        let under_move = moved_ids.iter().any(|id| old.id == *id || old.id.starts_with(&format!("{id}.")));
+        if same_place && !under_move {
+            change.description = format!("Update {}", &change.description[MOVED.len()..]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+
+    fn node(id: &str, node_type: &str, label: &str, line: u32) -> SemanticNode {
+        SemanticNode {
+            id: id.into(), node_type: node_type.into(), label: label.into(),
+            position: crate::NodePosition { start_line: line, start_col: 4, end_line: line, end_col: 7 },
+            structural_hash: String::new(), children: vec![], parent_type: None, type_info: None, facts: None,
+        }
+    }
+
+    fn draft<'a>(change_type: &'static str, description: &str, old: &'a SemanticNode, new: &'a SemanticNode) -> ChangeDraft<'a> {
+        ChangeDraft {
+            change_type, old_node: Some(old), new_node: Some(new), old_index: None, new_index: None,
+            confidence: 1.0, description: description.into(), refactoring_kind: None, text_diff: None,
+        }
+    }
+
+    #[test]
+    fn an_update_in_place_is_not_called_moved() {
+        let (old, new) = (node("0.1.5.2.1.1.0", "number", "255", 6), node("0.1.5.2.1.1.0", "number", "320", 6));
+        let mut changes = vec![draft("MODIFICATION", "Update moved number('255') -> number('320')", &old, &new)];
+        unmove_same_place_updates(&mut changes);
+        assert_eq!(changes[0].description, "Update number('255') -> number('320')");
+
+        // A node that changed line, or sits under a reported move, keeps the wording.
+        let shifted = node("0.1.5.2.1.1.0", "number", "320", 9);
+        let mut changes = vec![draft("MODIFICATION", "Update moved number('255') -> number('320')", &old, &shifted)];
+        unmove_same_place_updates(&mut changes);
+        assert!(changes[0].description.starts_with("Update moved "));
+
+        let (parent_old, parent_new) = (node("0.1.5", "block", "a", 6), node("0.2.5", "block", "a", 6));
+        let mut changes = vec![
+            draft("MOVE", "Move block('a') -> block('a')", &parent_old, &parent_new),
+            draft("MODIFICATION", "Update moved number('255') -> number('320')", &old, &new),
+        ];
+        unmove_same_place_updates(&mut changes);
+        assert!(changes[1].description.starts_with("Update moved "));
+    }
+}
