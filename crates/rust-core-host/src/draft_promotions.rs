@@ -1082,6 +1082,10 @@ pub(crate) fn promote_corroborated_variable_renames<'a>(
     }
 }
 
+fn is_signature_holder(node_type: &str) -> bool {
+    matches!(node_type, "function_declarator" | "function_signature" | "method_signature")
+}
+
 fn enclosing_callable_id(tree: &SemanticNode, target_id: &str) -> Option<String> {
     fn has_params(node: &SemanticNode) -> bool {
         node.children.iter().any(|child| is_parameter_list_type(child.node_type.as_str()))
@@ -1092,15 +1096,17 @@ fn enclosing_callable_id(tree: &SemanticNode, target_id: &str) -> Option<String>
         nearest: Option<&str>,
         parent_is_c_definition: bool,
     ) -> Option<String> {
-        // C/C++ `function_definition` holds its parameters in a `function_declarator` child.
-        // The definition, which also owns the body, is the scope; its declarator is not a
-        // second, narrower one (that would put the parameters and the body in different scopes).
+        // C/C++ `function_definition` holds its parameters in a `function_declarator` child,
+        // and Dart's (wrapped) `function_definition` in a `function_signature` /
+        // `method_signature` child. The definition, which also owns the body, is the scope; its
+        // declarator/signature is not a second, narrower one (that would put the parameters and
+        // the body in different scopes).
         let is_c_definition = node.children.iter()
-            .any(|child| child.node_type == "function_declarator" && has_params(child));
+            .any(|child| is_signature_holder(child.node_type.as_str()) && has_params(child));
         let is_callable = !node.label.is_empty()
             && (is_c_definition
                 || (has_params(node)
-                    && !(parent_is_c_definition && node.node_type == "function_declarator")));
+                    && !(parent_is_c_definition && is_signature_holder(node.node_type.as_str()))));
         let nearest = if is_callable { Some(node.id.as_str()) } else { nearest };
         if node.id == target_id {
             return nearest.map(str::to_owned);
@@ -2382,10 +2388,19 @@ pub(crate) fn suppress_add_delete_noise_covered_by_signature_refactorings(change
             node.node_type.as_str(),
             "parameters" | "binary_operator" | "typed_parameter" | "default_parameter"
                 | "identifier" | "type"
+                // Java/Dart `formal_parameter`, Scala/Squirrel `parameter` (playground sweep:
+                // each renamed parameter was reported as delete + insert + rename).
+                | "formal_parameter" | "parameter"
         ) {
             return true;
         }
-        let labels = node_labels(Some(node));
+        // A `formal_parameter` / `parameter` is named by its own label; its subtree also holds
+        // the declared type (`Int`, `int`), which no rename covers and which is unchanged.
+        let labels = if matches!(node.node_type.as_str(), "formal_parameter" | "parameter") {
+            if node.label.is_empty() { Vec::new() } else { vec![node.label.clone()] }
+        } else {
+            node_labels(Some(node))
+        };
         // ALL labels must be covered — `any` swept a genuinely NEW entity whose subtree merely
         // shares one label with a rename (r: `multiply <- function(x, y) x * y` added while
         // `add`'s params were renamed a,b→x,y; the shared x/y erased the whole addition).

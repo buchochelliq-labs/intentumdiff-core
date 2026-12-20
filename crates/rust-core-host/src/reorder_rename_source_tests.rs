@@ -17,6 +17,10 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("py") => ("python", "python_parser.wasm", ".py"),
         Some("go") => ("go", "go_parser.wasm", ".go"),
         Some("cpp") => ("cpp", "cpp_parser.wasm", ".cpp"),
+        Some("java") => ("java", "java_parser.wasm", ".java"),
+        Some("scala") => ("scala", "scala_parser.wasm", ".scala"),
+        Some("dart") => ("dart", "dart_parser.wasm", ".dart"),
+        Some("nut") => ("squirrel", "squirrel_parser.wasm", ".nut"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -276,5 +280,27 @@ fn identifier_edits_that_change_behaviour_are_not_renames() {
         assert!(records.iter().all(|record| !record.contains("RENAME_VARIABLE")),
             "{file}: {records:#?}");
         assert!(!records.is_empty(), "{file}: the edit must still surface");
+    }
+}
+
+#[test]
+/// Playground sweep: Java/Dart `formal_parameter` and Scala/Squirrel `parameter` renames were each
+/// reported three times (delete + insert + rename), and Dart also repeated the body references as
+/// identifier updates because its params sit in a `function_signature` beside the body.
+fn parameter_renames_are_reported_once_per_parameter() {
+    for (file, old, new) in [
+        ("A.java", "class A {\n    public int add(int a, int b) {\n        return a + b;\n    }\n}\n",
+                   "class A {\n    public int add(int first, int second) {\n        return first + second;\n    }\n}\n"),
+        ("a.scala", "object A {\n  def add(a: Int, b: Int): Int = a + b\n}\n",
+                    "object A {\n  def add(x: Int, y: Int): Int = x + y\n}\n"),
+        ("a.dart", "int add(int a, int b) {\n  return a + b;\n}\n",
+                   "int add(int x, int y) {\n  return x + y;\n}\n"),
+        ("a.nut", "function add(a, b) {\n    return a + b;\n}\n",
+                  "function add(x, y) {\n    return x + y;\n}\n"),
+    ] {
+        let diff = review(file, old, new);
+        let records = records(&diff);
+        assert_eq!(records.len(), 2, "{file}: {records:#?}");
+        assert!(records.iter().all(|r| r.starts_with("REFACTORING RENAME_VARIABLE")), "{file}: {records:#?}");
     }
 }
