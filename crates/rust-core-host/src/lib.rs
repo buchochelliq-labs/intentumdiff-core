@@ -61,6 +61,7 @@ pub mod guardrail_policy;
 mod declaration_facts;
 mod source_text;
 mod value_context;
+mod definition_forms;
 pub mod content_class;
 pub mod completeness;
 mod repro_outline;
@@ -9964,6 +9965,9 @@ fn finalize_python_review_drafts<'a>(
     // deleted/added text of unlabelled nodes. Evidence only; runs after every decision.
     source_text::annotate_source_text_drafts(changes, old_source, new_source);
     source_text::suppress_changes_inside_quoted_expression_updates(changes, old_source, new_source, language);
+    // Wording only: definitions written as ordinary forms and concatenation -> interpolation.
+    definition_forms::name_definition_forms(changes, language);
+    definition_forms::name_interpolation_rewrites(changes, old_source, new_source);
     sort_candidate_drafts(changes);
 }
 

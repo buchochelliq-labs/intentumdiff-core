@@ -34,6 +34,8 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("scss") => ("scss", "scss_parser.wasm", ".scss"),
         Some("tf") => ("hcl", "terraform_parser.wasm", ".tf"),
         Some("pp") => ("puppet", "puppet_parser.wasm", ".pp"),
+        Some("clj") => ("clojure", "clojure_parser.wasm", ".clj"),
+        Some("r") => ("r", "r_parser.wasm", ".r"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -318,6 +320,40 @@ fn parameter_renames_are_reported_once_per_parameter() {
     }
 }
 
+/// Playground sweep: renaming Go parameters that share a type (`a, b int` -> `x, y int`) reported
+/// the untouched `int` as moved onto itself.
+#[test]
+fn unchanged_shared_parameter_type_is_not_moved() {
+    let diff = review(
+        "a.go",
+        "package main\n\nfunc add(a, b int) int {\n\treturn a + b\n}\n",
+        "package main\n\nfunc add(x, y int) int {\n\treturn x + y\n}\n",
+    );
+    let records = records(&diff);
+    assert!(!records.iter().any(|r| r.starts_with("MOVE")), "{records:?}");
+    assert_eq!(records.iter().filter(|r| r.contains("RENAME")).count(), 2, "{records:?}");
+}
+
+/// Playground sweep: definitions written as ordinary forms are described by their keyword,
+/// not their grammar node (`list_lit('multiply')`, `call('multiply')`, `binary_operator(...)`).
+#[test]
+fn definition_forms_are_described_by_their_keyword() {
+    for (file, old, new, expected) in [
+        ("a.clj", "(defn add [a b] (+ a b))\n",
+         "(defn add [a b] (+ a b))\n\n(defn multiply [a b] (* a b))\n", "Insert -> defn('multiply')"),
+        ("a.ex", "defmodule M do\n  def add(a, b), do: a + b\nend\n",
+         "defmodule M do\n  def add(a, b), do: a + b\n  def multiply(a, b), do: a * b\nend\n",
+         "Insert -> def('multiply')"),
+        ("a.r", "add <- function(a, b) a + b\n",
+         "add <- function(a, b) a + b\n\nmultiply <- function(a, b) a * b\n", "Insert -> function('multiply')"),
+    ] {
+        let records = records(&review(file, old, new));
+        assert!(records.iter().any(|r| r.ends_with(expected)), "{file}: {records:?}");
+        assert!(!records.iter().any(|r| r.contains("list_lit('multiply')")
+            || r.contains("call('multiply')") || r.contains("binary_operator('multiply')")), "{file}: {records:?}");
+    }
+}
+
 /// Playground sweep: Haskell (`variable` binders in `patterns`) and Elixir (parameters in the
 /// `def` head call's `arguments`) reported every parameter and every use as an identifier update.
 #[test]
@@ -424,4 +460,26 @@ fn local_playground_sweep() {
         lines.push(json!({"language": case["language"], "diff": response.get("diff").cloned().unwrap_or(response)}).to_string());
     }
     std::fs::write(out, lines.join("\n")).unwrap();
+}
+
+/// Local debugging aid (no-op unless env vars are set): write the old/new semantic trees of
+/// one source pair. INTENTUMDIFF_TREE_WASM names the component, INTENTUMDIFF_TREE_PAIR a JSON
+/// `{filename, language, old, new}` and INTENTUMDIFF_TREE_OUT the output file.
+#[test]
+fn local_tree_dump() {
+    let (Ok(wasm), Ok(pair), Ok(out)) = (
+        std::env::var("INTENTUMDIFF_TREE_WASM"),
+        std::env::var("INTENTUMDIFF_TREE_PAIR"),
+        std::env::var("INTENTUMDIFF_TREE_OUT"),
+    ) else {
+        return;
+    };
+    let case: Value = serde_json::from_str(&std::fs::read_to_string(pair).unwrap()).unwrap();
+    let name = case["filename"].as_str().unwrap();
+    let (old, new) = crate::run_python_wasm_process_pair(
+        &wasm, case["old"].as_str().unwrap(), "", name, case["new"].as_str().unwrap(), "", name,
+        u64::MAX / 4, 64 << 20, case["language"].as_str().unwrap(),
+    )
+    .unwrap();
+    std::fs::write(out, format!("{old}\n{new}")).unwrap();
 }

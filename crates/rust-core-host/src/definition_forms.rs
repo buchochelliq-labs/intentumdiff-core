@@ -1,0 +1,180 @@
+//! Definitions written as ordinary forms (playground output sweep, pattern 5): Clojure `(defn
+//! multiply ...)` is a `list_lit`, Elixir `def multiply(...)` a `call` and R `multiply <-
+//! function(...)` a `binary_operator`, so a new function read `Insert -> list_lit('multiply')`.
+//! Describe such a node by its defining keyword instead: `Insert -> defn('multiply')`. The node
+//! itself (type, id, hash) is unchanged; only the wording is.
+use crate::draft_promotions::elixir_def_head;
+use crate::{ChangeDraft, SemanticNode};
+
+/// The keyword that makes `node` a definition in `language`, if it is one.
+fn defining_keyword(node: &SemanticNode, language: &str) -> Option<String> {
+    match language {
+        "clojure" => {
+            if node.node_type != "list_lit" || node.label.is_empty() {
+                return None;
+            }
+            let head = node.children.iter().find(|child| child.node_type == "sym_lit")?;
+            matches!(
+                head.label.as_str(),
+                "defn" | "defn-" | "defmacro" | "defmulti" | "defmethod" | "defprotocol" | "defrecord"
+                    | "deftype"
+            )
+            .then(|| head.label.clone())
+        }
+        "elixir" => {
+            elixir_def_head(node)?;
+            node.children.first().map(|name| name.label.clone())
+        }
+        "r" => {
+            if node.node_type != "binary_operator" {
+                return None;
+            }
+            let assigns = node.children.iter().any(|child| {
+                child.node_type == "operator" && matches!(child.label.as_str(), "<-" | "<<-" | "=" | "->" | "->>")
+            });
+            let function = node.children.iter().any(|child| child.node_type == "function_definition");
+            (assigns && function).then(|| "function".to_string())
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn name_definition_forms(changes: &mut [ChangeDraft<'_>], language: &str) {
+    if !matches!(language, "clojure" | "elixir" | "r") {
+        return;
+    }
+    for change in changes.iter_mut() {
+        // The old side is the first occurrence in the description and the new side the last.
+        for (node, new_side) in [(change.old_node, false), (change.new_node, true)] {
+            let Some(node) = node else { continue };
+            let Some(keyword) = defining_keyword(node, language) else { continue };
+            let label = node.label.replace('\'', "\\'");
+            let generic = format!("{}('{label}')", node.node_type);
+            let at = if new_side {
+                change.description.rfind(&generic)
+            } else {
+                change.description.find(&generic)
+            };
+            if let Some(at) = at {
+                change
+                    .description
+                    .replace_range(at..at + generic.len(), &format!("{keyword}('{label}')"));
+            }
+        }
+    }
+}
+
+/// Playground sweep (fix plan step 3): `"Hello, " + name` -> `f"Hello, {name}!"` read as a
+/// bare node-type update in 15 languages. When the old side concatenates a string literal and
+/// the new side is one interpolated string that uses every name the old side joined, say so.
+/// The change stays a MODIFICATION: the text inside may differ (`!`), so no refactoring
+/// (behaviour-preserving) claim is made.
+pub(crate) fn name_interpolation_rewrites(changes: &mut [ChangeDraft<'_>], old_source: &str, new_source: &str) {
+    use crate::source_text::{line_starts, node_text_full};
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    for change in changes.iter_mut() {
+        if change.change_type != "MODIFICATION" || !change.description.starts_with("Update ") {
+            continue;
+        }
+        let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
+        let (Some(old_text), Some(new_text)) = (
+            node_text_full(old_source, &old_starts, old),
+            node_text_full(new_source, &new_starts, new),
+        ) else {
+            continue;
+        };
+        if is_concatenation(&old_text) && is_interpolation_of(&new_text, &old_text) {
+            change.description = format!(
+                "Replace string concatenation with interpolation: {}",
+                &change.description["Update ".len()..]
+            );
+        }
+    }
+}
+
+/// Split `text` outside string literals: the string literals and the code between them.
+fn split_strings(text: &str) -> (Vec<&str>, String) {
+    let (mut literals, mut code) = (Vec::new(), String::new());
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if matches!(c, '"' | '\'' | '`') {
+            let mut end = text.len();
+            let mut escaped = false;
+            for (j, d) in chars.by_ref() {
+                if escaped {
+                    escaped = false;
+                } else if d == '\\' {
+                    escaped = true;
+                } else if d == c {
+                    end = j + d.len_utf8();
+                    break;
+                }
+            }
+            literals.push(&text[i..end]);
+            code.push(' ');
+        } else {
+            code.push(c);
+        }
+    }
+    (literals, code)
+}
+
+const CONCAT_OPERATORS: &[&str] = &["++", "<>", "..", "||", "+", "&", "."];
+
+fn identifiers(code: &str) -> Vec<&str> {
+    code.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|w| w.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_'))
+        .collect()
+}
+
+fn is_concatenation(text: &str) -> bool {
+    let (literals, code) = split_strings(text);
+    !literals.is_empty()
+        && !identifiers(&code).is_empty()
+        && CONCAT_OPERATORS.iter().any(|op| code.contains(op))
+}
+
+/// One string literal (with an optional prefix such as `f`, `$`, `s`) holding an interpolation
+/// marker, and naming every identifier the concatenation joined.
+fn is_interpolation_of(new_text: &str, old_text: &str) -> bool {
+    let (literals, code) = split_strings(new_text);
+    let [literal] = literals.as_slice() else { return false };
+    let prefix = code.trim();
+    if !(prefix.is_empty() || prefix.len() <= 2 && prefix.chars().all(|c| c.is_ascii_alphabetic() || matches!(c, '$' | '@'))) {
+        return false;
+    }
+    let interpolates = literal.contains("${")
+        || literal.contains("#{")
+        || literal.contains('{') && !prefix.is_empty()
+        || literal.contains('$');
+    let (_, old_code) = split_strings(old_text);
+    interpolates && identifiers(&old_code).iter().all(|name| literal.contains(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concatenation_to_interpolation_is_recognised_across_languages() {
+        for (old, new) in [
+            ("\"Hello, \" + name", "f\"Hello, {name}!\""),
+            ("\"Hello, \" + name", "$\"Hello, {name}!\""),
+            ("\"Hello, \" + name", "s\"Hello, $name!\""),
+            ("\"Hello, \" <> name", "\"Hello, #{name}!\""),
+            ("'Hello, ' + name", "`Hello, ${name}!`"),
+            ("\"Hello, \" . $name", "\"Hello, $name!\""),
+        ] {
+            assert!(is_concatenation(old) && is_interpolation_of(new, old), "{old} -> {new}");
+        }
+    }
+
+    #[test]
+    fn other_rewrites_are_not_called_interpolation() {
+        // No string in the old side, a plain literal, a call around the string, a dropped name.
+        assert!(!is_concatenation("a + b"));
+        assert!(!is_interpolation_of("\"Hello, name\"", "\"Hello, \" + name"));
+        assert!(!is_interpolation_of("println(\"Hello, $name\")", "\"Hello, \" + name"));
+        assert!(!is_interpolation_of("f\"Hello, {user}\"", "\"Hello, \" + name"));
+    }
+}

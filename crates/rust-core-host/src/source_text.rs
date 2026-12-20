@@ -8,7 +8,7 @@ pub(crate) const MAX_TEXT_CHARS: usize = 120;
 /// Nodes spanning more source than this get no text at all.
 pub(crate) const MAX_SPAN_BYTES: usize = 4096;
 
-fn line_starts(source: &str) -> Vec<usize> {
+pub(crate) fn line_starts(source: &str) -> Vec<usize> {
     let mut starts = vec![0];
     starts.extend(source.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(i, _)| i + 1));
     starts
@@ -48,7 +48,7 @@ fn bounded_pair(old: &str, new: &str) -> Option<(String, String)> {
     Some((bound(old, skip), bound(new, skip)))
 }
 
-fn node_text_full(source: &str, starts: &[usize], node: &SemanticNode) -> Option<String> {
+pub(crate) fn node_text_full(source: &str, starts: &[usize], node: &SemanticNode) -> Option<String> {
     let at = |line: u32, col: u32| -> Option<usize> {
         let offset = starts.get(line as usize)? + col as usize;
         (offset <= source.len() && source.is_char_boundary(offset)).then_some(offset)

@@ -79,6 +79,8 @@ TIER_C_COMPONENTS = [
     # 0.0.3b5 review wording: one rename per parameter (Scala, Dart, Squirrel, Haskell),
     # SQL clause updates not repeated, value updates naming their key (OCaml, ReasonML).
     "scala", "dart", "squirrel", "haskell", "sql", "ocaml", "reasonml",
+    # Definitions written as ordinary forms (R `name <- function(...)`).
+    "r",
 ]
 
 
