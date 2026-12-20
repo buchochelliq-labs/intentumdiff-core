@@ -140,13 +140,18 @@ fn name_fallback_labels(
     new_source: &str,
     new_starts: &[usize],
 ) {
-    for (node, source, starts) in [(change.old_node, old_source, old_starts), (change.new_node, new_source, new_starts)] {
+    // The old side is the first occurrence and the new side the last, so when both sides
+    // share a fallback label but only one qualifies, the other side keeps its own label.
+    for (node, source, starts, new_side) in
+        [(change.old_node, old_source, old_starts, false), (change.new_node, new_source, new_starts, true)]
+    {
         let Some(node) = node else { continue };
         let Some(text) = fallback_label_text(source, starts, node) else { continue };
         let generic = format!("{}('{}')", node.node_type, node.label.replace('\'', "\\'"));
-        if change.description.contains(&generic) {
+        let at = if new_side { change.description.rfind(&generic) } else { change.description.find(&generic) };
+        if let Some(at) = at {
             let named = format!("{}('{}')", node.node_type, text.replace('\'', "\\'"));
-            change.description = change.description.replacen(&generic, &named, 1);
+            change.description.replace_range(at..at + generic.len(), &named);
         }
     }
 }
@@ -274,6 +279,29 @@ mod tests {
         assert_eq!(
             changes[0].description,
             "Update binary_operator('\"Hello, \" + name') -> string('f\"Hello, {name}\"')"
+        );
+    }
+
+    #[test]
+    fn shared_fallback_label_is_named_on_its_own_side_only() {
+        // Old side is too long to inline, new side fits: the old side keeps its label.
+        let old_src = format!("return {}\n", "x + ".repeat(20) + "x");
+        let new_src = "return 0\n".to_string();
+        let mut old = expr("o", "return_statement", "return_statement", 87);
+        old.position.start_col = 0;
+        old.children.push(expr("o.0", "identifier", "x", 8));
+        let mut new = expr("n", "return_statement", "return_statement", 8);
+        new.position.start_col = 0;
+        new.children.push(expr("n.0", "integer", "0", 8));
+        let mut changes = [modification(
+            &old,
+            &new,
+            "Update return_statement('return_statement') -> return_statement('return_statement')",
+        )];
+        annotate_source_text_drafts(&mut changes, &old_src, &new_src);
+        assert_eq!(
+            changes[0].description,
+            "Update return_statement('return_statement') -> return_statement('return 0')"
         );
     }
 
