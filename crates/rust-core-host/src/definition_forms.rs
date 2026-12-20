@@ -492,3 +492,125 @@ pub(crate) fn name_body_form_changes<'a>(
         });
     }
 }
+
+const FUNCTION_BODY_TYPES: &[&str] = &[
+    "block", "compound_statement", "statement_block", "function_body", "body", "do_block", "braced_expression",
+];
+
+/// A function's header text (everything before its body), whitespace collapsed and the
+/// body's opening `:` or `{` dropped.
+fn function_header(node: &SemanticNode, source: &str, starts: &[usize]) -> Option<(String, String)> {
+    use crate::source_text::node_text_full;
+    let body = node.children.iter().rev().find(|c| FUNCTION_BODY_TYPES.contains(&c.node_type.as_str()))?;
+    let text = node_text_full(source, starts, node)?;
+    let body_text = node_text_full(source, starts, body)?;
+    let at = text.rfind(body_text.as_str())?;
+    let header = text[..at].split_whitespace().collect::<Vec<_>>().join(" ");
+    let header = header.trim_end_matches([':', '{', ' ']).to_owned();
+    (!header.is_empty()).then_some((header, body.id.clone()))
+}
+
+fn collect_functions<'a>(node: &'a SemanticNode, out: &mut Vec<&'a SemanticNode>) {
+    if crate::draft_promotions::is_function_type(&node.node_type) {
+        out.push(node);
+    }
+    for child in &node.children {
+        collect_functions(child, out);
+    }
+}
+
+/// Playground sweep: Python reported `Change signature function_definition('add')` and, beside
+/// it, `Update parameters('(a, b)') -> parameters('(x: int, y: int)')`; PHP reported each typed
+/// parameter and `Insert -> primitive_type('void')` on its own. Say what the signature became,
+/// once: the header edits are folded into the signature change, or (two or more of them, no
+/// signature change) into one signature update. Renames stay reported on their own.
+pub(crate) fn describe_signature_changes<'a>(
+    changes: &mut Vec<ChangeDraft<'a>>,
+    old_tree: &'a SemanticNode,
+    new_tree: &'a SemanticNode,
+    old_source: &str,
+    new_source: &str,
+) {
+    use crate::source_text::line_starts;
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    let (mut old_fns, mut new_fns) = (Vec::new(), Vec::new());
+    collect_functions(old_tree, &mut old_fns);
+    collect_functions(new_tree, &mut new_fns);
+    let quote = |s: &str| s.replace('\'', "\\'");
+    let mut drop = std::collections::HashSet::new();
+    let mut additions = Vec::new();
+    for new_fn in new_fns {
+        let signature = changes.iter().position(|c| {
+            c.refactoring_kind == Some("CHANGE_SIGNATURE") && c.new_node.is_some_and(|n| n.id == new_fn.id)
+        });
+        let old_fn = match signature {
+            Some(i) => changes[i].old_node,
+            None => old_fns
+                .iter()
+                .copied()
+                .find(|o| o.id == new_fn.id && o.node_type == new_fn.node_type && o.label == new_fn.label),
+        };
+        let Some(old_fn) = old_fn else { continue };
+        let (Some((old_header, old_body)), Some((new_header, new_body))) = (
+            function_header(old_fn, old_source, &old_starts),
+            function_header(new_fn, new_source, &new_starts),
+        ) else {
+            continue;
+        };
+        if old_header == new_header {
+            continue;
+        }
+        let in_header = |n: &SemanticNode, function: &SemanticNode, body: &str| {
+            n.id.starts_with(&format!("{}.", function.id)) && n.id != body && !n.id.starts_with(&format!("{body}."))
+        };
+        let header_edits: Vec<usize> = changes
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| matches!(c.change_type, "MODIFICATION" | "ADDITION" | "DELETION") && c.refactoring_kind.is_none())
+            .filter(|(_, c)| {
+                c.old_node.is_some_and(|n| in_header(n, old_fn, &old_body))
+                    || c.new_node.is_some_and(|n| in_header(n, new_fn, &new_body))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let detail = format!("'{}' -> '{}'", quote(&old_header), quote(&new_header));
+        match signature {
+            Some(i) => {
+                if !changes[i].description.contains(" -> ") {
+                    changes[i].description = format!("{}: {detail}", changes[i].description);
+                }
+                drop.extend(header_edits);
+            }
+            None if header_edits.len() >= 2 => {
+                let confidence = header_edits.iter().map(|i| changes[*i].confidence).fold(1.0f64, f64::min);
+                drop.extend(header_edits);
+                additions.push(ChangeDraft {
+                    change_type: "MODIFICATION",
+                    old_node: Some(old_fn),
+                    new_node: Some(new_fn),
+                    old_index: None,
+                    new_index: None,
+                    confidence,
+                    description: format!(
+                        "Update signature {}('{}'): {detail}",
+                        new_fn.node_type,
+                        quote(&new_fn.label)
+                    ),
+                    refactoring_kind: None,
+                    text_diff: None,
+                });
+            }
+            None => {}
+        }
+    }
+    if drop.is_empty() && additions.is_empty() {
+        return;
+    }
+    let mut index = 0usize;
+    changes.retain(|_| {
+        let keep = !drop.contains(&index);
+        index += 1;
+        keep
+    });
+    changes.extend(additions);
+}

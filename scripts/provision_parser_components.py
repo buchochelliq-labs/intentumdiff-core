@@ -81,6 +81,8 @@ TIER_C_COMPONENTS = [
     "scala", "dart", "squirrel", "haskell", "sql", "ocaml", "reasonml",
     # Definitions written as ordinary forms (R `name <- function(...)`).
     "r",
+    # One signature description instead of loose typed-parameter and return-type edits.
+    "php",
 ]
 
 

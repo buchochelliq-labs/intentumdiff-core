@@ -38,6 +38,7 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("r") => ("r", "r_parser.wasm", ".r"),
         Some("html") => ("html", "html_parser.wasm", ".html"),
         Some("kt") => ("kotlin", "kotlin_parser.wasm", ".kt"),
+        Some("php") => ("php", "php_parser.wasm", ".php"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -377,6 +378,21 @@ fn block_body_to_expression_body_is_named() {
     let changed = records(&review("a.ex", "defmodule M do\n  def add(a, b) do\n    a + b\n  end\nend\n",
         "defmodule M do\n  def add(a, b), do: a * b\nend\n"));
     assert!(!changed.iter().any(|r| r.contains("Convert block body")), "{changed:?}");
+}
+
+/// Playground sweep: a signature change was reported twice (Python: `Change signature` plus a
+/// `parameters` update) or as loose parts (PHP: each typed parameter and the return type).
+#[test]
+fn signature_changes_say_what_the_signature_became() {
+    let python = records(&review("a.py", "def greet(name):\n    print(name)\n",
+        "def greet(name: str) -> None:\n    print(name)\n"));
+    assert_eq!(python, vec!["REFACTORING CHANGE_SIGNATURE Change signature function_definition('greet'): \
+        'def greet(name)' -> 'def greet(name: str) -> None'"], "{python:?}");
+
+    let php = records(&review("a.php", "<?php\nfunction greet($name) {\n    echo $name;\n}\n",
+        "<?php\nfunction greet(string $name): void {\n    echo $name;\n}\n"));
+    assert_eq!(php, vec!["MODIFICATION - Update signature function_definition('greet'): \
+        'function greet($name)' -> 'function greet(string $name): void'"], "{php:?}");
 }
 
 /// Playground sweep, pattern 6: wrapping existing content in a new element said only
