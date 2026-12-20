@@ -369,6 +369,12 @@ fn wrapping_existing_content_is_described_as_a_wrap() {
 
     let js = records(&review("a.js", "var PI = 3.14159;\n", "const PI = 3.14159;\n"));
     assert!(!js.iter().any(|r| r.contains("Wrap ")), "{js:?}");
+    // ...it is one declaration whose keyword changed, not a delete plus an insert.
+    assert_eq!(
+        js,
+        vec!["MODIFICATION - Update variable_declaration('var PI = 3.14159;') -> lexical_declaration('const PI = 3.14159;')"],
+        "{js:?}"
+    );
 }
 
 /// Playground sweep: Haskell (`variable` binders in `patterns`) and Elixir (parameters in the

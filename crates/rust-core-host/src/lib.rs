@@ -9961,6 +9961,7 @@ fn finalize_python_review_drafts<'a>(
     // not a proven rename or ignored formatting. Run after all suppression.
     probed!(changes, "preserve_clojure_ordered_parameter_permutations",
         preserve_clojure_ordered_parameter_permutations(changes, old_tree, new_tree, language));
+    definition_forms::pair_rekeyworded_declarations(changes);
     // #300: say WHAT changed — bounded source text for statement modifications and the
     // deleted/added text of unlabelled nodes. Evidence only; runs after every decision.
     source_text::annotate_source_text_drafts(changes, old_source, new_source);

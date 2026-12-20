@@ -243,3 +243,67 @@ pub(crate) fn name_wrapping_insertions(changes: &mut [ChangeDraft<'_>], old_tree
         change.description = format!("Wrap {} in {}", wrapped.join(", "), named(node));
     }
 }
+
+/// Playground sweep: `var PI = 3.14159;` -> `const PI = 3.14159;` read as `Delete
+/// variable_declaration` plus `Insert -> lexical_declaration`. A deleted and an inserted
+/// declaration under the same parent whose content (every child's structural hash) is identical
+/// differ only in their declaring keyword: report one update.
+pub(crate) fn pair_rekeyworded_declarations(changes: &mut Vec<ChangeDraft<'_>>) {
+    let parent = |id: &str| id.rsplit_once('.').map(|(p, _)| p.to_owned());
+    let content = |node: &SemanticNode| node.children.iter().map(|c| c.structural_hash.clone()).collect::<Vec<_>>();
+    let mut merged = Vec::new();
+    let mut used = std::collections::HashSet::new();
+    for (i, deletion) in changes.iter().enumerate() {
+        let Some(old) = deletion.old_node.filter(|_| deletion.change_type == "DELETION") else { continue };
+        if !old.node_type.ends_with("declaration") || old.children.is_empty() {
+            continue;
+        }
+        let candidates: Vec<usize> = changes
+            .iter()
+            .enumerate()
+            .filter(|(j, c)| {
+                !used.contains(j)
+                    && c.change_type == "ADDITION"
+                    && c.new_node.is_some_and(|new| {
+                        new.node_type.ends_with("declaration")
+                            && new.node_type != old.node_type
+                            && parent(&new.id) == parent(&old.id)
+                            && content(new) == content(old)
+                    })
+            })
+            .map(|(j, _)| j)
+            .collect();
+        // Only an unambiguous pair.
+        if let [j] = candidates.as_slice() {
+            used.insert(i);
+            used.insert(*j);
+            merged.push((i, *j));
+        }
+    }
+    if merged.is_empty() {
+        return;
+    }
+    let mut additions = Vec::new();
+    for (i, j) in &merged {
+        let (old, new) = (changes[*i].old_node.unwrap(), changes[*j].new_node.unwrap());
+        let named = |n: &SemanticNode| format!("{}('{}')", n.node_type, n.label.replace('\'', "\\'"));
+        additions.push(ChangeDraft {
+            change_type: "MODIFICATION",
+            old_node: Some(old),
+            new_node: Some(new),
+            old_index: None,
+            new_index: None,
+            confidence: changes[*i].confidence.min(changes[*j].confidence),
+            description: format!("Update {} -> {}", named(old), named(new)),
+            refactoring_kind: None,
+            text_diff: None,
+        });
+    }
+    let mut index = 0usize;
+    changes.retain(|_| {
+        let keep = !used.contains(&index);
+        index += 1;
+        keep
+    });
+    changes.extend(additions);
+}
