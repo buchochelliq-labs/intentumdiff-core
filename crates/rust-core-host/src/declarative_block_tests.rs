@@ -170,6 +170,10 @@ fn block_attribute_rule_keeps_code_bodies_and_honours_declarations() {
     // In a named block the same shape is a keyed binding.
     let named = node("b", "block", "kernel.t.c", vec![node("a", "assignment", "type", vec![value()])]);
     assert_eq!(node_facts::derive_resource_facts(&named).unwrap()["attribute_count"], 1);
+    // The live review keeps the `=` token in the tree; it is not a second value.
+    let with_operator = node("b", "block", "kernel.t.c", vec![node("a", "assignment", "type",
+        vec![node("o", "operator", "=", vec![]), value()])]);
+    assert_eq!(node_facts::derive_resource_facts(&with_operator).unwrap()["attribute_count"], 1);
     // A binding with two value children is not structurally a pair, unless the parser says so.
     let two = || vec![value(), node("w", "integer", "2", vec![])];
     let undeclared = node("b", "block", "kernel.t.c", vec![node("a", "property", "range", two())]);

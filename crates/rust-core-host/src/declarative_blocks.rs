@@ -47,7 +47,7 @@ pub(crate) fn declared_keyed_pair(node: &SemanticNode) -> bool {
 /// `pair`/`setting`/… for the mapping formats); a parser declaration
 /// ([`declared_keyed_pair`]); and structure. Structurally, inside an identity-labelled block a
 /// keyed binding is a non-block child labelled with its key that carries exactly one value
-/// child. That shape is grammar-independent (MFL `assignment`, other plugins' `property` or
+/// child (an `operator` token between them does not count). That shape is grammar-independent (MFL `assignment`, other plugins' `property` or
 /// `field`), and the identity-block guard keeps code bodies (`block` labelled `block`, whose
 /// `assignment` children are statements) out of it.
 pub(crate) fn is_block_attribute(block: &SemanticNode, child: &SemanticNode) -> bool {
@@ -58,7 +58,10 @@ pub(crate) fn is_block_attribute(block: &SemanticNode, child: &SemanticNode) -> 
     is_identity_block(block)
         && !node_facts::is_resource_block_node_type(t)
         && is_identity_labelled(child)
-        && child.children.len() == 1
+        // The `=` between key and value is not a value. Whether it is still in the tree
+        // depends on the entry point (the live review keeps operator tokens), and the fact
+        // must not.
+        && child.children.iter().filter(|c| c.node_type != "operator").count() == 1
 }
 
 /// Children of a block other than the name token(s) that merely restate its label. MFL and HCL
