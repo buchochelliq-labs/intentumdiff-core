@@ -9968,6 +9968,7 @@ fn finalize_python_review_drafts<'a>(
     // Wording only: definitions written as ordinary forms and concatenation -> interpolation.
     definition_forms::name_definition_forms(changes, language);
     definition_forms::name_interpolation_rewrites(changes, old_source, new_source);
+    definition_forms::name_wrapping_insertions(changes, old_tree, new_tree);
     sort_candidate_drafts(changes);
 }
 

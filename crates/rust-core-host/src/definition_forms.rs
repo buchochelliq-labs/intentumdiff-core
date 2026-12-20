@@ -178,3 +178,68 @@ mod tests {
         assert!(!is_interpolation_of("f\"Hello, {user}\"", "\"Hello, \" + name"));
     }
 }
+
+/// Playground sweep, pattern 6: wrapping existing content (`<h1>` moved into a new `<header>`)
+/// read `Insert -> element('header')`, hiding that nothing inside is new. When an inserted node's
+/// every child already existed (same structural hash, no more copies than before), describe it
+/// as `Wrap element('h1') in element('header')`.
+pub(crate) fn name_wrapping_insertions(changes: &mut [ChangeDraft<'_>], old_tree: &SemanticNode, new_tree: &SemanticNode) {
+    use std::collections::HashMap;
+    fn count<'a>(node: &'a SemanticNode, out: &mut HashMap<&'a str, usize>) {
+        *out.entry(node.structural_hash.as_str()).or_default() += 1;
+        node.children.iter().for_each(|child| count(child, out));
+    }
+    if !changes.iter().any(|c| c.change_type == "ADDITION") {
+        return;
+    }
+    let (mut old_hashes, mut new_hashes) = (HashMap::new(), HashMap::new());
+    count(old_tree, &mut old_hashes);
+    count(new_tree, &mut new_hashes);
+    let reported: Vec<&str> = changes.iter().filter_map(|c| c.new_node.map(|n| n.id.as_str())).collect();
+    // Content whose old container was deleted was re-housed by a replacement (`var` ->
+    // `const` keeps its declarator), not wrapped.
+    fn hashes<'a>(node: &'a SemanticNode, out: &mut std::collections::HashSet<&'a str>) {
+        out.insert(node.structural_hash.as_str());
+        node.children.iter().for_each(|child| hashes(child, out));
+    }
+    let mut deleted_hashes = std::collections::HashSet::new();
+    for deleted in changes.iter().filter(|c| c.change_type == "DELETION").filter_map(|c| c.old_node) {
+        deleted.children.iter().for_each(|child| hashes(child, &mut deleted_hashes));
+    }
+    let reported_inside = |id: &str| {
+        reported.iter().any(|r| r.len() > id.len() && r.starts_with(id) && r.as_bytes()[id.len()] == b'.' || *r == id)
+    };
+    for change in changes.iter_mut() {
+        if change.change_type != "ADDITION" || !change.description.starts_with("Insert -> ") {
+            continue;
+        }
+        let Some(node) = change.new_node else { continue };
+        if node.children.is_empty() || node.label.is_empty() {
+            continue;
+        }
+        let existed = |child: &SemanticNode| {
+            !child.structural_hash.is_empty()
+                && old_hashes.get(child.structural_hash.as_str()).copied().unwrap_or(0)
+                    >= new_hashes.get(child.structural_hash.as_str()).copied().unwrap_or(0)
+                && !reported_inside(&child.id)
+        };
+        // The container's own tags (`<header>`, `</header>`) are part of the wrapper.
+        let content: Vec<&SemanticNode> = node
+            .children
+            .iter()
+            .filter(|child| !(child.node_type.ends_with("_tag") && child.label == node.label))
+            .collect();
+        if content.is_empty()
+            || !content.iter().all(|child| existed(child))
+            || content.iter().any(|child| deleted_hashes.contains(child.structural_hash.as_str()))
+        {
+            continue;
+        }
+        let named = |n: &SemanticNode| format!("{}('{}')", n.node_type, n.label.replace('\'', "\\'"));
+        let mut wrapped: Vec<String> = content.iter().take(3).map(|n| named(n)).collect();
+        if content.len() > 3 {
+            wrapped.push(format!("{} more", content.len() - 3));
+        }
+        change.description = format!("Wrap {} in {}", wrapped.join(", "), named(node));
+    }
+}

@@ -36,6 +36,7 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("pp") => ("puppet", "puppet_parser.wasm", ".pp"),
         Some("clj") => ("clojure", "clojure_parser.wasm", ".clj"),
         Some("r") => ("r", "r_parser.wasm", ".r"),
+        Some("html") => ("html", "html_parser.wasm", ".html"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -352,6 +353,22 @@ fn definition_forms_are_described_by_their_keyword() {
         assert!(!records.iter().any(|r| r.contains("list_lit('multiply')")
             || r.contains("call('multiply')") || r.contains("binary_operator('multiply')")), "{file}: {records:?}");
     }
+}
+
+/// Playground sweep, pattern 6: wrapping existing content in a new element said only
+/// `Insert -> element('header')`; a replacement that re-houses content is not a wrap.
+#[test]
+fn wrapping_existing_content_is_described_as_a_wrap() {
+    let html = records(&review(
+        "a.html",
+        "<body>\n  <h1>Hello</h1>\n  <p>Welcome.</p>\n</body>\n",
+        "<body>\n  <header>\n    <h1>Hello</h1>\n  </header>\n  <p>Welcome.</p>\n</body>\n",
+    ));
+    assert!(html.iter().any(|r| r.ends_with("Wrap element('h1') in element('header')")), "{html:?}");
+    assert!(!html.iter().any(|r| r.contains("Insert -> element('header')")), "{html:?}");
+
+    let js = records(&review("a.js", "var PI = 3.14159;\n", "const PI = 3.14159;\n"));
+    assert!(!js.iter().any(|r| r.contains("Wrap ")), "{js:?}");
 }
 
 /// Playground sweep: Haskell (`variable` binders in `patterns`) and Elixir (parameters in the
