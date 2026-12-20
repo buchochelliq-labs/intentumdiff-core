@@ -195,6 +195,14 @@
       "archive_sha256": "9eddfd36ec66c95d00014727a8f1248c24a65b3ab9e7e894a09916f9b8ca0c87",
       "component_sha256": "8283bbfd61049a7297eb6285f2b13ab85a77751bd45b5da8153a4f81a6358372"
     },
+    "metaforge_parser.wasm": {
+      "repository": "buchochelliq-labs/intentumdiff-metaforge-parser",
+      "commit": "28073743b3146251cc717430066840351ff3547b",
+      "artifact_id": 16294884107,
+      "archive_member": "intentumdiff_metaforge_parser.wasm",
+      "archive_sha256": "eed797575b87b624345c10d6475107ba740bd5c4948f1bf7ac30a1e117964453",
+      "component_sha256": "9637c200fe96ff00079316e0caa0b0e4fe0553d871bb31381423c4e0aa443d33"
+    },
     "ocaml_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-ocaml-parser",
       "commit": "101229ed163386b01d855fa9a57d245a862c7bae",

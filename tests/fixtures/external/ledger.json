@@ -1,9 +1,9 @@
 {
   "inventory": {
     "path": "inventory.json",
-    "revision": "14119103c46f08cedc8b4313b1832c8daa511553",
-    "sha256": "37f27f7b6ea8c21b6f7af3f07a189d0c76d73ab8ea316f96eea20ef5559db4d7",
-    "url": "https://github.com/buchochelliq-labs/intentumdiff-python/blob/14119103c46f08cedc8b4313b1832c8daa511553/src/intentumdiff/wasm/parser_manifest.json"
+    "revision": "e98c5043a779e74f4a31c78c945a7882a82b9b36",
+    "sha256": "a98fb64ed3388c2154720a6367ce21d7523b4380e94cbc75fe5d9180e7c52303",
+    "url": "https://github.com/buchochelliq-labs/intentumdiff-python/blob/e98c5043a779e74f4a31c78c945a7882a82b9b36/src/intentumdiff/wasm/parser_manifest.json"
   },
   "languages": [
     {
@@ -525,6 +525,19 @@
       "language_id": "mdx",
       "reason": "Selected; import, immutable pin, licence review and independent oracle validation pending.",
       "source_url": "https://github.com/mdx-js/mdx/blob/main/packages/mdx/test/compile.js"
+    },
+    {
+      "admission_status": "blocked",
+      "component": "metaforge_parser.wasm",
+      "coverage": {
+        "change_understanding": "gap",
+        "parser_fidelity": "not_admitted",
+        "robustness": "not_admitted"
+      },
+      "evidence_class": "qualified external candidate; admission gap",
+      "language_id": "mfl",
+      "reason": "Added after #268 (MFL joined the inventory in intentumdiff-python #367). MFL is a first-party modelling language: no independently maintained external corpus exists, and the parser's own fixtures are not independent evidence. Blocked until an external oracle exists.",
+      "source_url": "https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/tree/28073743b3146251cc717430066840351ff3547b/tests/fixtures"
     },
     {
       "admission_status": "blocked",

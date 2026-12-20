@@ -305,7 +305,7 @@ pub fn validate_inventory(inventory: &Value, ledger: &Value, stage: &Value) -> R
         .ok_or("stage missing parsers")?;
     let entries = array(ledger, "languages")?;
     let expected_ids: BTreeSet<_> = expected.keys().map(String::as_str).collect();
-    if expected_ids.len() != 74
+    if expected_ids.len() != 75
         || unique(entries, "language_id")? != expected_ids
         || routed.keys().map(String::as_str).collect::<BTreeSet<_>>() != expected_ids
     {
@@ -352,7 +352,7 @@ mod admission_regressions {
     }
     #[test]
     fn invented_inventory_cannot_pass_mutually_consistent_ledger_and_stage() {
-        let parsers: serde_json::Map<_, _> = (0..74)
+        let parsers: serde_json::Map<_, _> = (0..75)
             .map(|i| {
                 (
                     format!("invented{i}"),
@@ -361,7 +361,7 @@ mod admission_regressions {
             })
             .collect();
         let stage = json!({"parsers":parsers,"extension_index":{}});
-        let entries: Vec<_> = (0..74)
+        let entries: Vec<_> = (0..75)
             .map(|i| json!({"language_id":format!("invented{i}"),"component":"missing.wasm"}))
             .collect();
         let ledger = json!({"languages":entries});

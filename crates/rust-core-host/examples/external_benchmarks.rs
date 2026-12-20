@@ -67,9 +67,9 @@ fn run() -> Result<bool> {
     unique(cases, "id")?;
     let language_ids = unique(languages, "language_id")?;
     unique(components, "component")?;
-    if language_ids.len() != 74 {
+    if language_ids.len() != 75 {
         return Err(format!(
-            "expected 74 ledger languages, got {}",
+            "expected 75 ledger languages, got {}",
             language_ids.len()
         ));
     }

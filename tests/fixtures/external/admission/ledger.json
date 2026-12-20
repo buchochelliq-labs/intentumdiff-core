@@ -565125,11 +565125,11 @@
   ],
   "inventory": {
     "path": "inventory.json",
-    "sha256": "37f27f7b6ea8c21b6f7af3f07a189d0c76d73ab8ea316f96eea20ef5559db4d7"
+    "sha256": "a98fb64ed3388c2154720a6367ce21d7523b4380e94cbc75fe5d9180e7c52303"
   },
   "language_selection": {
     "path": "ledger.json",
-    "sha256": "5dcf7d42aa6984c2283672739db82a669711a5a2a5977d6900ff151646fd7ffa"
+    "sha256": "0bde33717b0c24ae7c817c31ef3e9d29fbd3981f0154762a94c245e3db3177f8"
   },
   "schema_version": 2,
   "suites": [
