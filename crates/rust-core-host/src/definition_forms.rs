@@ -269,6 +269,59 @@ pub(crate) fn name_wrapping_insertions(changes: &mut [ChangeDraft<'_>], old_tree
     }
 }
 
+/// A declaration's source text split into its leading keyword (`var`, `let`, `const`, `val`)
+/// and the rest.
+fn declaring_keyword(text: &str) -> Option<(&str, &str)> {
+    let (word, rest) = text.split_once(char::is_whitespace)?;
+    let rest = rest.trim_start();
+    (!rest.is_empty() && !word.is_empty() && word.chars().all(|c| c.is_ascii_lowercase())).then_some((word, rest))
+}
+
+/// Playground sweep: two declaration rewrites read as bare node-type updates.
+/// - `var PI = 3.14;` -> `const PI = 3.14;`: two declarations whose text differs only in the
+///   leading keyword change that keyword.
+/// - `function greet(name) {...}` -> `const greet = (name) => ...`: a function declaration
+///   replaced by a variable declaration binding the same name to an arrow function is that
+///   conversion. The body may also change, so both stay MODIFICATIONs.
+pub(crate) fn name_declaration_form_changes(changes: &mut [ChangeDraft<'_>], old_source: &str, new_source: &str) {
+    use crate::source_text::{line_starts, node_text_full};
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    for change in changes.iter_mut() {
+        if change.change_type != "MODIFICATION" || !change.description.starts_with("Update ") {
+            continue;
+        }
+        let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
+        if old.node_type.ends_with("declaration") && new.node_type.ends_with("declaration") {
+            let old_text = node_text_full(old_source, &old_starts, old).unwrap_or_default();
+            let new_text = node_text_full(new_source, &new_starts, new).unwrap_or_default();
+            if let (Some((from, old_rest)), Some((to, new_rest))) =
+                (declaring_keyword(&old_text), declaring_keyword(&new_text))
+            {
+                if from != to && old_rest == new_rest {
+                    change.description = format!(
+                        "Change declaration keyword {from} -> {to}: {}",
+                        &change.description["Update ".len()..]
+                    );
+                    continue;
+                }
+            }
+        }
+        if old.node_type != "function_declaration" || !matches!(new.node_type.as_str(), "lexical_declaration" | "variable_declaration") {
+            continue;
+        }
+        let [declarator] = new.children.as_slice() else { continue };
+        let binds_arrow = declarator.node_type == "variable_declarator"
+            && declarator.label == old.label
+            && declarator.children.iter().any(|c| c.node_type == "arrow_function");
+        if binds_arrow {
+            change.description = format!(
+                "Convert function to arrow function: {}",
+                &change.description["Update ".len()..]
+            );
+        }
+    }
+}
+
 /// Playground sweep: `var PI = 3.14159;` -> `const PI = 3.14159;` read as `Delete
 /// variable_declaration` plus `Insert -> lexical_declaration`. A deleted and an inserted
 /// declaration under the same parent whose content (every child's structural hash) is identical
