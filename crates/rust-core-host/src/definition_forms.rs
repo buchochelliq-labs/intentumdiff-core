@@ -83,13 +83,24 @@ pub(crate) fn name_interpolation_rewrites(changes: &mut [ChangeDraft<'_>], old_s
         ) else {
             continue;
         };
-        if is_concatenation(&old_text) && is_interpolation_of(&new_text, &old_text) {
+        if is_concatenation(&old_text) && is_interpolation_of(&new_text, &old_text) && has_interpolation_node(new) {
             change.description = format!(
                 "Replace string concatenation with interpolation: {}",
                 &change.description["Update ".len()..]
             );
         }
     }
+}
+
+/// The parser's own evidence that the string interpolates: marker text alone (`"${name}"` in a
+/// Python plain string, escaped `{{name}}`) is not interpolation.
+fn has_interpolation_node(node: &SemanticNode) -> bool {
+    // A string node that holds an evaluated name (PHP `"{$name}"`: encapsed_string > variable_name).
+    let evaluates_name = node.node_type.contains("string")
+        && node.children.iter().any(|c| matches!(c.node_type.as_str(), "variable_name" | "identifier" | "simple_identifier"));
+    crate::node_facts::is_interpolation_node_type(&node.node_type)
+        || evaluates_name
+        || node.children.iter().any(has_interpolation_node)
 }
 
 /// Split `text` outside string literals: the string literals and the code between them.
@@ -167,6 +178,20 @@ mod tests {
         ] {
             assert!(is_concatenation(old) && is_interpolation_of(new, old), "{old} -> {new}");
         }
+    }
+
+    #[test]
+    fn interpolation_needs_the_parsers_evidence() {
+        let leaf = |t: &str, l: &str, children: Vec<SemanticNode>| SemanticNode {
+            id: "0".into(), node_type: t.into(), label: l.into(),
+            position: crate::NodePosition { start_line: 0, start_col: 0, end_line: 0, end_col: 1 },
+            structural_hash: String::new(), children, parent_type: None, type_info: None, facts: None,
+        };
+        // Python f-string with an interpolation child; PHP encapsed string holding a variable.
+        assert!(has_interpolation_node(&leaf("string", "f\"{name}\"", vec![leaf("interpolation", "name", vec![])])));
+        assert!(has_interpolation_node(&leaf("encapsed_string", "\"{$name}\"", vec![leaf("variable_name", "name", vec![])])));
+        // A plain string whose text merely looks like interpolation (Codex review on #363).
+        assert!(!has_interpolation_node(&leaf("string", "\"Hello, ${name}\"", vec![])));
     }
 
     #[test]
