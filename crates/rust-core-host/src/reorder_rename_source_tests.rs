@@ -40,6 +40,7 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("kt") => ("kotlin", "kotlin_parser.wasm", ".kt"),
         Some("php") => ("php", "php_parser.wasm", ".php"),
         Some("lua") => ("lua", "lua_parser.wasm", ".lua"),
+        Some("md") => ("markdown", "markdown_parser.wasm", ".md"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -428,6 +429,26 @@ fn renames_and_inlinings_are_reported_once() {
         "package main\n\nfunc main() {\n\tfmt.Println(add(3, 4))\n\tfmt.Println(sub(10, 3))\n}\n"));
     assert!(go.iter().any(|r| r.contains("Inline variable 'result': ")), "{go:?}");
     assert!(!go.iter().any(|r| r.starts_with("DELETION")), "{go:?}");
+}
+
+/// Playground sweep: an edited paragraph and a property written in shorthand read as a delete
+/// plus an insert.
+#[test]
+fn similar_sibling_replacements_are_one_update() {
+    let ts = records(&review("a.ts", "function f(id) {\n  return { id: id, name: \"A\" };\n}\n",
+        "function f(id) {\n  return { id, name: \"A\" };\n}\n"));
+    assert_eq!(ts.len(), 1, "{ts:?}");
+    assert!(ts[0].starts_with("MODIFICATION - Use shorthand property: pair('"), "{ts:?}");
+    // An interface inserted above shifts the function; the pair is still found.
+    let ts = records(&review("a.ts", "function f(id) {\n  return { id: id, name: \"A\" };\n}\n",
+        "interface U {\n  id: number;\n}\n\nfunction f(id) {\n  return { id, name: \"A\" };\n}\n"));
+    assert!(ts.iter().any(|r| r.starts_with("MODIFICATION - Use shorthand property: pair('")), "{ts:?}");
+    assert!(!ts.iter().any(|r| r.starts_with("DELETION")), "{ts:?}");
+
+    let md = records(&review("a.md", "# T\n\nWelcome to the docs.\n\n## I\n\nRun it.\n",
+        "# T\n\nWelcome to the docs. This guide helps you get up and running.\n\nNew here.\n\n## I\n\nRun it.\n"));
+    assert!(md.iter().any(|r| r.starts_with("MODIFICATION - Update paragraph('Welcome to the docs.')")), "{md:?}");
+    assert!(!md.iter().any(|r| r.starts_with("DELETION")), "{md:?}");
 }
 
 /// Playground sweep, pattern 6: wrapping existing content in a new element said only

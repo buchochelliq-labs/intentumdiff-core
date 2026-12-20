@@ -9963,6 +9963,7 @@ fn finalize_python_review_drafts<'a>(
         preserve_clojure_ordered_parameter_permutations(changes, old_tree, new_tree, language));
     definition_forms::drop_rename_only_replacements(changes, old_tree, old_source, new_source);
     definition_forms::pair_rekeyworded_declarations(changes);
+    definition_forms::pair_similar_sibling_replacements(changes, old_tree, new_tree, old_source, new_source);
     // #300: say WHAT changed — bounded source text for statement modifications and the
     // deleted/added text of unlabelled nodes. Evidence only; runs after every decision.
     source_text::annotate_source_text_drafts(changes, old_source, new_source);

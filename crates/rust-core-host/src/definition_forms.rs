@@ -874,3 +874,176 @@ pub(crate) fn name_inlined_variables<'a>(changes: &mut Vec<ChangeDraft<'a>>, old
     });
     changes.extend(additions);
 }
+
+fn merge_pairs<'a>(
+    changes: &mut Vec<ChangeDraft<'a>>,
+    pairs: Vec<(usize, usize)>,
+    describe: impl Fn(&SemanticNode, &SemanticNode) -> String,
+) {
+    if pairs.is_empty() {
+        return;
+    }
+    let mut additions = Vec::new();
+    let mut used = std::collections::HashSet::new();
+    for (i, j) in pairs {
+        let (old, new) = (changes[i].old_node.unwrap(), changes[j].new_node.unwrap());
+        used.extend([i, j]);
+        additions.push(ChangeDraft {
+            change_type: "MODIFICATION",
+            old_node: Some(old),
+            new_node: Some(new),
+            old_index: None,
+            new_index: None,
+            confidence: changes[i].confidence.min(changes[j].confidence),
+            description: describe(old, new),
+            refactoring_kind: None,
+            text_diff: None,
+        });
+    }
+    let mut index = 0usize;
+    changes.retain(|_| {
+        let keep = !used.contains(&index);
+        index += 1;
+        keep
+    });
+    changes.extend(additions);
+}
+
+fn longest_common_subsequence(a: &[String], b: &[String]) -> usize {
+    let mut row = vec![0usize; b.len() + 1];
+    for x in a {
+        let mut diagonal = 0;
+        for (j, y) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = if x == y { diagonal + 1 } else { above.max(row[j]) };
+            diagonal = above;
+        }
+    }
+    row[b.len()]
+}
+
+/// Playground sweep: `{ id: id }` -> `{ id }` read as `Delete pair('id')` plus `Insert ->
+/// shorthand_property_identifier('id')`; an edited paragraph or statement the matcher did not
+/// pair read as a delete plus an insert (MDX, PostScript, SAS). A deleted and an inserted
+/// sibling of one type whose texts mostly agree, each the other's only such candidate, are one
+/// update. Definitions (nodes with facts) are left to the matcher and rename detection.
+pub(crate) fn pair_similar_sibling_replacements(
+    changes: &mut Vec<ChangeDraft<'_>>,
+    old_tree: &SemanticNode,
+    new_tree: &SemanticNode,
+    old_source: &str,
+    new_source: &str,
+) {
+    use crate::source_text::{line_starts, node_text_full};
+    const MAX_CHARS: usize = 200;
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    let parent = |id: &str| id.rsplit_once('.').map(|(p, _)| p.to_owned());
+    // Same parent, or (an insertion above shifted it) parents of one type and label in
+    // functions of one name.
+    let same_place = |old: &SemanticNode, new: &SemanticNode| {
+        let (Some(old_parent), Some(new_parent)) = (parent(&old.id), parent(&new.id)) else { return false };
+        if old_parent == new_parent {
+            return true;
+        }
+        let (Some(a), Some(b)) = (node_with_id(old_tree, &old_parent), node_with_id(new_tree, &new_parent)) else {
+            return false;
+        };
+        let (scope_a, scope_b) = (enclosing_function(old_tree, &old.id), enclosing_function(new_tree, &new.id));
+        a.node_type == b.node_type
+            && a.label == b.label
+            && old_parent.matches('.').count() == new_parent.matches('.').count()
+            && scope_a.node_type == scope_b.node_type
+            && scope_a.label == scope_b.label
+    };
+    let named = |n: &SemanticNode| format!("{}('{}')", n.node_type, n.label.replace('\'', "\\'"));
+    let text = |source: &str, starts: &[usize], n: &SemanticNode| {
+        node_text_full(source, starts, n).filter(|t| t.chars().count() <= MAX_CHARS).map(|t| words(&t))
+    };
+    let deletions: Vec<(usize, &SemanticNode, Vec<String>)> = changes
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.change_type == "DELETION")
+        .filter_map(|(i, c)| c.old_node.and_then(|n| Some((i, n, text(old_source, &old_starts, n)?))))
+        .collect();
+    let insertions: Vec<(usize, &SemanticNode, Vec<String>)> = changes
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.change_type == "ADDITION")
+        .filter_map(|(i, c)| c.new_node.and_then(|n| Some((i, n, text(new_source, &new_starts, n)?))))
+        .collect();
+
+    // `key: key` -> `key`.
+    let mut shorthand = Vec::new();
+    for (i, old, old_words) in &deletions {
+        if let [key, colon, value] = old_words.as_slice() {
+            if colon == ":" && key == value {
+                let found: Vec<usize> = insertions
+                    .iter()
+                    .filter(|(_, new, new_words)| {
+                        new.node_type.starts_with("shorthand_property_identifier")
+                            && same_place(old, new)
+                            && new_words.as_slice() == [key.clone()]
+                    })
+                    .map(|(j, _, _)| *j)
+                    .collect();
+                if let [j] = found.as_slice() {
+                    shorthand.push((*i, *j));
+                }
+            }
+        }
+    }
+    let taken: std::collections::HashSet<usize> = shorthand.iter().flat_map(|(i, j)| [*i, *j]).collect();
+
+    let similar = |a: &[String], b: &[String]| {
+        let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+        if short.len() < 3 {
+            return false;
+        }
+        let contained = long.windows(short.len()).any(|w| w == short);
+        contained || longest_common_subsequence(a, b) * 10 >= long.len() * 7
+    };
+    let candidates = |old: &SemanticNode, old_words: &[String]| -> Vec<usize> {
+        insertions
+            .iter()
+            .filter(|(j, new, new_words)| {
+                !taken.contains(j)
+                    && new.facts.is_none()
+                    && new.node_type == old.node_type
+                    && same_place(old, new)
+                    && similar(old_words, new_words)
+            })
+            .map(|(j, _, _)| *j)
+            .collect()
+    };
+    let mut pairs = Vec::new();
+    for (i, old, old_words) in deletions.iter().filter(|(i, old, _)| !taken.contains(i) && old.facts.is_none()) {
+        let found = candidates(old, old_words);
+        let [j] = found.as_slice() else { continue };
+        // The insertion must not be an equally good update of another deletion.
+        let (_, new, new_words) = insertions.iter().find(|(k, _, _)| k == j).unwrap();
+        let rivals = deletions
+            .iter()
+            .filter(|(k, other, other_words)| {
+                !taken.contains(k)
+                    && other.facts.is_none()
+                    && other.node_type == new.node_type
+                    && same_place(other, new)
+                    && similar(other_words, new_words)
+            })
+            .count();
+        if rivals == 1 {
+            pairs.push((*i, *j));
+        }
+    }
+    let shorthand_count = shorthand.len();
+    shorthand.extend(pairs);
+    let shorthand_ids: std::collections::HashSet<String> =
+        shorthand[..shorthand_count].iter().filter_map(|(i, _)| changes[*i].old_node.map(|n| n.id.clone())).collect();
+    merge_pairs(changes, shorthand, |old, new| {
+        if shorthand_ids.contains(&old.id) && new.node_type.starts_with("shorthand_property_identifier") {
+            format!("Use shorthand property: {} -> {}", named(old), named(new))
+        } else {
+            format!("Update {} -> {}", named(old), named(new))
+        }
+    });
+}
