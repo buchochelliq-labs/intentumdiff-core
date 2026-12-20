@@ -39,6 +39,7 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("html") => ("html", "html_parser.wasm", ".html"),
         Some("kt") => ("kotlin", "kotlin_parser.wasm", ".kt"),
         Some("php") => ("php", "php_parser.wasm", ".php"),
+        Some("lua") => ("lua", "lua_parser.wasm", ".lua"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -393,6 +394,40 @@ fn signature_changes_say_what_the_signature_became() {
         "<?php\nfunction greet(string $name): void {\n    echo $name;\n}\n"));
     assert_eq!(php, vec!["MODIFICATION - Update signature function_definition('greet'): \
         'function greet($name)' -> 'function greet(string $name): void'"], "{php:?}");
+}
+
+/// Playground sweep: Lua repeated a rename as a delete plus insert and left a rewritten call
+/// unnamed and in pieces; Java repeated one rename line per method; Go read an inlined
+/// variable as two deletes and an insert.
+#[test]
+fn renames_and_inlinings_are_reported_once() {
+    let lua = records(&review("a.lua", "function add(a, b)\n    return a + b\nend\n",
+        "function add(x, y)\n    return x + y\nend\n"));
+    assert!(!lua.iter().any(|r| r.starts_with("DELETION") || r.starts_with("ADDITION")), "{lua:?}");
+    assert!(lua.iter().any(|r| r.ends_with("Rename variable 'a' -> 'x'")), "{lua:?}");
+
+    let call = records(&review("a.lua", "function greet(name)\n    print(\"Hello, \" .. name)\nend\n",
+        "function greet(name)\n    print(string.format(\"Hello, %s!\", name))\nend\n"));
+    assert_eq!(call, vec!["MODIFICATION - Update binary_expression('\"Hello, \" .. name') -> \
+        function_call('string.format(\"Hello, %s!\", name)')"], "{call:?}");
+
+    let java = records(&review("A.java",
+        "class C {\n  int add(int a, int b) { return a + b; }\n  int mul(int a, int b) { return a * b; }\n}\n",
+        "class C {\n  int add(int p, int q) { return p + q; }\n  int mul(int p, int q) { return p * q; }\n}\n"));
+    assert!(java.iter().any(|r| r.ends_with("Rename variable 'a' -> 'p' in method_declaration('add')")), "{java:?}");
+    assert!(java.iter().any(|r| r.ends_with("Rename variable 'a' -> 'p' in method_declaration('mul')")), "{java:?}");
+
+    let go = records(&review("a.go",
+        "package main\n\nfunc main() {\n\tresult := add(3, 4)\n\tfmt.Println(result)\n}\n",
+        "package main\n\nfunc main() {\n\tfmt.Println(add(3, 4))\n}\n"));
+    assert_eq!(go, vec!["MODIFICATION - Inline variable 'result': call_expression('fmt.Println(result)') -> \
+        call_expression('fmt.Println(add(3, 4))')"], "{go:?}");
+    // The same inlining beside an added statement arrives as two deletes and an insert.
+    let go = records(&review("a.go",
+        "package main\n\nfunc main() {\n\tresult := add(3, 4)\n\tfmt.Println(result)\n}\n",
+        "package main\n\nfunc main() {\n\tfmt.Println(add(3, 4))\n\tfmt.Println(sub(10, 3))\n}\n"));
+    assert!(go.iter().any(|r| r.contains("Inline variable 'result': ")), "{go:?}");
+    assert!(!go.iter().any(|r| r.starts_with("DELETION")), "{go:?}");
 }
 
 /// Playground sweep, pattern 6: wrapping existing content in a new element said only

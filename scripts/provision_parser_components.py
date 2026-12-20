@@ -83,6 +83,8 @@ TIER_C_COMPONENTS = [
     "r",
     # One signature description instead of loose typed-parameter and return-type edits.
     "php",
+    # A rename-only replacement and a rewritten call are each reported once.
+    "lua",
 ]
 
 

@@ -117,12 +117,14 @@ fn fallback_label_text(source: &str, starts: &[usize], node: &SemanticNode) -> O
     // A leaf's label IS its text; when they differ the parser normalised the label or spans a
     // whole source line (T-SQL `select_item('id')` at `SELECT id, name, email`), so the source
     // slice is not a better name. Fallback labels only arise on nodes with children.
-    if node.facts.is_some() || node.label.is_empty() || node.children.is_empty() {
+    if node.facts.is_some() || node.children.is_empty() {
         return None;
     }
     // A fallback label is the node type or a copy of a descendant's label (the first identifier
     // inside); any other label (`select_clause('id, name, email')`) is the parser's own name.
-    let is_fallback = node.label == node.node_type
+    // An empty label on a node with children names nothing at all (Lua `function_call('')`).
+    let is_fallback = node.label.is_empty()
+        || node.label == node.node_type
         || node.descendants().iter().any(|d| d.label == node.label);
     if !is_fallback {
         return None;

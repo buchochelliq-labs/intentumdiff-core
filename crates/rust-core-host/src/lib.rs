@@ -9961,6 +9961,7 @@ fn finalize_python_review_drafts<'a>(
     // not a proven rename or ignored formatting. Run after all suppression.
     probed!(changes, "preserve_clojure_ordered_parameter_permutations",
         preserve_clojure_ordered_parameter_permutations(changes, old_tree, new_tree, language));
+    definition_forms::drop_rename_only_replacements(changes, old_tree, old_source, new_source);
     definition_forms::pair_rekeyworded_declarations(changes);
     // #300: say WHAT changed — bounded source text for statement modifications and the
     // deleted/added text of unlabelled nodes. Evidence only; runs after every decision.
@@ -9972,6 +9973,8 @@ fn finalize_python_review_drafts<'a>(
     definition_forms::name_wrapping_insertions(changes, old_tree, new_tree);
     definition_forms::name_body_form_changes(changes, old_tree, new_tree, old_source, new_source);
     definition_forms::describe_signature_changes(changes, old_tree, new_tree, old_source, new_source);
+    definition_forms::name_inlined_variables(changes, old_source, new_source);
+    definition_forms::place_repeated_renames(changes, new_tree);
     sort_candidate_drafts(changes);
 }
 

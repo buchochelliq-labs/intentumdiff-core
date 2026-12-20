@@ -614,3 +614,263 @@ pub(crate) fn describe_signature_changes<'a>(
     });
     changes.extend(additions);
 }
+
+fn words(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    for c in text.chars() {
+        if c.is_alphanumeric() || c == '_' {
+            word.push(c);
+        } else {
+            if !word.is_empty() {
+                out.push(std::mem::take(&mut word));
+            }
+            if !c.is_whitespace() {
+                out.push(c.to_string());
+            }
+        }
+    }
+    if !word.is_empty() {
+        out.push(word);
+    }
+    out
+}
+
+fn enclosing_function<'a>(root: &'a SemanticNode, id: &str) -> &'a SemanticNode {
+    let mut scope = root;
+    let mut node = root;
+    while node.id != id {
+        let Some(child) = node.children.iter().find(|c| c.id == id || id.starts_with(&format!("{}.", c.id))) else {
+            break;
+        };
+        node = child;
+        if node.id != id && crate::draft_promotions::is_function_type(&node.node_type) {
+            scope = node;
+        }
+    }
+    scope
+}
+
+/// Playground sweep: after `a` -> `x` and `b` -> `y` were reported as renames, Lua's
+/// `return a + b` -> `return x + y` was still reported as `Delete binary_expression('a')` plus
+/// `Insert -> binary_expression('x')`. A deleted and an inserted node of one type in one place
+/// whose texts differ only by renames reported in the same function say nothing new.
+pub(crate) fn drop_rename_only_replacements(
+    changes: &mut Vec<ChangeDraft<'_>>,
+    old_tree: &SemanticNode,
+    old_source: &str,
+    new_source: &str,
+) {
+    use crate::source_text::{line_starts, node_text_full};
+    let renames: Vec<(&str, &str, &str)> = changes
+        .iter()
+        .filter(|c| matches!(c.refactoring_kind, Some("RENAME_VARIABLE" | "RENAME_SYMBOL")))
+        .filter_map(|c| Some((c.old_node?.id.as_str(), c.old_node?.label.as_str(), c.new_node?.label.as_str())))
+        .collect();
+    if renames.is_empty() {
+        return;
+    }
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    let mut drop = std::collections::HashSet::new();
+    for (i, deletion) in changes.iter().enumerate() {
+        let Some(old) = deletion.old_node.filter(|_| deletion.change_type == "DELETION") else { continue };
+        let Some(old_text) = node_text_full(old_source, &old_starts, old) else { continue };
+        let scope = enclosing_function(old_tree, &old.id);
+        let in_scope = |id: &str| id == scope.id || id.starts_with(&format!("{}.", scope.id));
+        let mut renamed = false;
+        let expected: Vec<String> = words(&old_text)
+            .into_iter()
+            .map(|word| match renames.iter().find(|(id, from, _)| *from == word && in_scope(id)) {
+                Some((_, _, to)) => {
+                    renamed = true;
+                    (*to).to_owned()
+                }
+                None => word,
+            })
+            .collect();
+        if !renamed {
+            continue;
+        }
+        let candidates: Vec<usize> = changes
+            .iter()
+            .enumerate()
+            .filter(|(j, c)| {
+                !drop.contains(j)
+                    && c.change_type == "ADDITION"
+                    && c.new_node.is_some_and(|new| {
+                        new.id == old.id
+                            && new.node_type == old.node_type
+                            && node_text_full(new_source, &new_starts, new).is_some_and(|t| words(&t) == expected)
+                    })
+            })
+            .map(|(j, _)| j)
+            .collect();
+        if let [j] = candidates.as_slice() {
+            drop.insert(i);
+            drop.insert(*j);
+        }
+    }
+    let mut index = 0usize;
+    changes.retain(|_| {
+        let keep = !drop.contains(&index);
+        index += 1;
+        keep
+    });
+}
+
+/// Playground sweep: the same parameter renamed in two methods read as the same line twice
+/// (`Rename variable 'a' -> 'first'`, twice). Repeated rename descriptions say where.
+pub(crate) fn place_repeated_renames(changes: &mut [ChangeDraft<'_>], new_tree: &SemanticNode) {
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for change in changes.iter().filter(|c| c.refactoring_kind == Some("RENAME_VARIABLE")) {
+        *counts.entry(change.description.clone()).or_default() += 1;
+    }
+    for change in changes.iter_mut().filter(|c| c.refactoring_kind == Some("RENAME_VARIABLE")) {
+        if counts.get(&change.description).copied().unwrap_or(0) < 2 {
+            continue;
+        }
+        let Some(new) = change.new_node else { continue };
+        let scope = enclosing_function(new_tree, &new.id);
+        if scope.id != new_tree.id && !scope.label.is_empty() {
+            change.description = format!("{} in {}('{}')", change.description, scope.node_type, scope.label.replace('\'', "\\'"));
+        }
+    }
+}
+
+/// Playground sweep: `result := add(3, 4)` / `fmt.Println(result)` -> `fmt.Println(add(3, 4))`
+/// read as two deletes and an insert. When a deleted single-name binding, a deleted statement
+/// using that name and an inserted statement that is the same statement with the bound
+/// expression in the name's place line up, report the inlining once.
+pub(crate) fn name_inlined_variables<'a>(changes: &mut Vec<ChangeDraft<'a>>, old_source: &str, new_source: &str) {
+    use crate::source_text::{line_starts, node_text_full};
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    let parent = |id: &str| id.rsplit_once('.').map(|(p, _)| p.to_owned());
+    let binding = |text: &str| -> Option<(String, Vec<String>)> {
+        let mut tokens = words(text.trim().trim_end_matches(';'));
+        if tokens.first().is_some_and(|t| matches!(t.as_str(), "var" | "let" | "const" | "val" | "local" | "final" | "auto")) {
+            tokens.remove(0);
+        }
+        let name = tokens.first()?.clone();
+        if !name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') {
+            return None;
+        }
+        let value = match tokens.get(1..)? {
+            [colon, equals, rest @ ..] if colon == ":" && equals == "=" => rest,
+            [equals, rest @ ..] if equals == "=" && rest.first().is_some_and(|t| t != "=") => rest,
+            _ => return None,
+        };
+        (!value.is_empty()).then(|| (name, value.to_vec()))
+    };
+    let mut drop = std::collections::HashSet::new();
+    let mut additions = Vec::new();
+    for (i, declaration) in changes.iter().enumerate() {
+        let Some(bound) = declaration.old_node.filter(|_| declaration.change_type == "DELETION") else { continue };
+        let Some((name, value)) = node_text_full(old_source, &old_starts, bound).and_then(|t| binding(&t)) else {
+            continue;
+        };
+        // The use was matched to its new self (it moved up a line): one draft holds both sides.
+        let inlined_in = |tokens: Vec<String>| -> Option<Vec<String>> {
+            (tokens.iter().filter(|t| **t == name).count() == 1)
+                .then(|| tokens.into_iter().flat_map(|t| if t == name { value.clone() } else { vec![t] }).collect())
+        };
+        let tokens_of = |source: &str, starts: &[usize], n: &SemanticNode| {
+            node_text_full(source, starts, n).map(|t| words(t.trim().trim_end_matches(';')))
+        };
+        let paired: Vec<usize> = changes
+            .iter()
+            .enumerate()
+            .filter(|(j, c)| {
+                *j != i
+                    && matches!(c.change_type, "MOVE" | "MODIFICATION")
+                    && c.old_node.zip(c.new_node).is_some_and(|(old, new)| {
+                        tokens_of(old_source, &old_starts, old).and_then(&inlined_in).is_some_and(|expected| {
+                            tokens_of(new_source, &new_starts, new).is_some_and(|actual| actual == expected)
+                        })
+                    })
+            })
+            .map(|(j, _)| j)
+            .collect();
+        if let [j] = paired.as_slice() {
+            if !drop.contains(&i) && !drop.contains(j) {
+                let (old, new) = (changes[*j].old_node.unwrap(), changes[*j].new_node.unwrap());
+                let text = |source: &str, starts: &[usize], n: &SemanticNode| {
+                    let t = node_text_full(source, starts, n).unwrap_or_default();
+                    format!("{}('{}')", n.node_type, t.split_whitespace().collect::<Vec<_>>().join(" ").replace('\'', "\\'"))
+                };
+                drop.extend([i, *j]);
+                additions.push(ChangeDraft {
+                    change_type: "MODIFICATION",
+                    old_node: Some(old),
+                    new_node: Some(new),
+                    old_index: None,
+                    new_index: None,
+                    confidence: declaration.confidence.min(changes[*j].confidence),
+                    description: format!(
+                        "Inline variable '{name}': {} -> {}",
+                        text(old_source, &old_starts, old),
+                        text(new_source, &new_starts, new)
+                    ),
+                    refactoring_kind: None,
+                    text_diff: None,
+                });
+            }
+            continue;
+        }
+        let mut found = Vec::new();
+        for (j, usage) in changes.iter().enumerate() {
+            let Some(used) = usage.old_node.filter(|n| usage.change_type == "DELETION" && j != i && parent(&n.id) == parent(&bound.id))
+            else {
+                continue;
+            };
+            let Some(tokens) = node_text_full(old_source, &old_starts, used).map(|t| words(t.trim().trim_end_matches(';'))) else {
+                continue;
+            };
+            if tokens.iter().filter(|t| **t == name).count() != 1 {
+                continue;
+            }
+            let inlined: Vec<String> =
+                tokens.into_iter().flat_map(|t| if t == name { value.clone() } else { vec![t] }).collect();
+            for (k, insertion) in changes.iter().enumerate() {
+                let Some(new) = insertion.new_node.filter(|_| insertion.change_type == "ADDITION") else { continue };
+                if node_text_full(new_source, &new_starts, new).is_some_and(|t| words(t.trim().trim_end_matches(';')) == inlined) {
+                    found.push((j, k, used, new));
+                }
+            }
+        }
+        if let [(j, k, used, new)] = found.as_slice() {
+            if drop.contains(&i) || drop.contains(j) || drop.contains(k) {
+                continue;
+            }
+            drop.extend([i, *j, *k]);
+            let text = |source: &str, starts: &[usize], n: &SemanticNode| {
+                let t = node_text_full(source, starts, n).unwrap_or_default();
+                format!("{}('{}')", n.node_type, t.split_whitespace().collect::<Vec<_>>().join(" ").replace('\'', "\\'"))
+            };
+            additions.push(ChangeDraft {
+                change_type: "MODIFICATION",
+                old_node: Some(*used),
+                new_node: Some(*new),
+                old_index: None,
+                new_index: None,
+                confidence: declaration.confidence.min(changes[*j].confidence).min(changes[*k].confidence),
+                description: format!(
+                    "Inline variable '{name}': {} -> {}",
+                    text(old_source, &old_starts, used),
+                    text(new_source, &new_starts, new)
+                ),
+                refactoring_kind: None,
+                text_diff: None,
+            });
+        }
+    }
+    if drop.is_empty() {
+        return;
+    }
+    let mut index = 0usize;
+    changes.retain(|_| {
+        let keep = !drop.contains(&index);
+        index += 1;
+        keep
+    });
+    changes.extend(additions);
+}
