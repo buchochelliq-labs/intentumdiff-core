@@ -115,12 +115,17 @@ fn call_parts(text: &str) -> Option<(&str, &str)> {
     (is_name && text.ends_with(')')).then(|| (callee, &text[open + 1..text.len() - 1]))
 }
 
-/// `string.format("Hello, %s!", name)`: a call whose first argument is a string with a format
-/// placeholder and whose other arguments use every name the concatenation joined.
+/// `string.format("Hello, %s!", name)`: a formatting call (`format`, `sprintf`, ...) whose first
+/// argument is a string with a format placeholder and whose other arguments use every name the
+/// concatenation joined. `string.gsub("%s", ...)` is not formatting.
 fn is_format_call_of(new_text: &str, old_text: &str) -> bool {
-    let Some((_, args)) = call_parts(new_text) else { return false };
+    let Some((callee, args)) = call_parts(new_text) else { return false };
+    let function = callee.rsplit(['.', ':']).next().unwrap_or(callee).to_ascii_lowercase();
+    if !(function.contains("format") || matches!(function.as_str(), "sprintf" | "printf" | "fprintf")) {
+        return false;
+    }
     let (literals, code) = split_strings(args);
-    let Some(template) = literals.first() else { return false };
+    let Some(template) = literals.first().filter(|t| args.trim_start().starts_with(**t)) else { return false };
     let placeholder = template.contains('%') || template.contains("{}") || template.contains("{0}");
     let (_, old_code) = split_strings(old_text);
     let used = identifiers(&code);
@@ -213,6 +218,27 @@ mod tests {
         ] {
             assert!(is_concatenation(old) && is_interpolation_of(new, old), "{old} -> {new}");
         }
+    }
+
+    #[test]
+    fn concatenation_to_a_format_call_is_recognised() {
+        for (old, new) in [
+            ("\"Hello, \" .. name", "string.format(\"Hello, %s!\", name)"),
+            ("\"Hello, \" + name + \"\\n\"", "format(\"Hello, %s!\\n\", name)"),
+            ("'Hello, ' + Name", "Format('Hello, %s!', [Name])"),
+        ] {
+            assert!(is_concatenation(old) && is_format_call_of(new, old), "{old} -> {new}");
+        }
+        for (old, new) in [
+            ("\"Hello, \" + name", "format(\"Hello, %s!\", other)"),
+            ("\"Hello, \" .. name", "string.gsub(\"Hello, %s\", name, \"\")"),
+            ("\"Hello, \" + name", "send(name, \"100% complete\")"),
+            ("\"Hello, \" + name", "format(name, \"%s\")"),
+        ] {
+            assert!(!is_format_call_of(new, old), "{old} -> {new}");
+        }
+        assert_eq!(call_parts("println(\"Hi, \" + name);"), Some(("println", "\"Hi, \" + name")));
+        assert_eq!(call_parts("\"(\" + name"), None);
     }
 
     #[test]
