@@ -1035,6 +1035,17 @@ use crate::*;
         let empty_fn = node("2", "function_declaration", "noop", vec![empty_body]);
         let facts3 = derive_node_facts(&empty_fn).expect("facts");
         assert!(facts3.get("has_computation").is_none());
+
+        // String interpolation computes like the concatenation it replaces: `"Hello, " + name`
+        // -> `f"Hello, {name}"` must not flip the fact to false (playground sweep).
+        let name = node("3.0.0.0.0.0", "identifier", "name", Vec::new());
+        let interp = node("3.0.0.0.0", "interpolation", "name", vec![name]);
+        let fstring = node("3.0.0.0", "string", "f\"Hello, {name}\"", vec![interp]);
+        let ret4 = node("3.0.0", "return_statement", "return_statement", vec![fstring]);
+        let body4 = node("3.0", "block", "block", vec![ret4]);
+        let greet = node("3", "function_definition", "greet", vec![body4]);
+        let facts4 = derive_node_facts(&greet).expect("facts");
+        assert_eq!(facts4["has_computation"], true);
     }
     #[test]
     fn statement_enrichment_recovers_bash_command_labels_and_rehashes() {
