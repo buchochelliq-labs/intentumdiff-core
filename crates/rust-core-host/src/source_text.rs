@@ -114,7 +114,17 @@ const MAX_INLINE_EXPR_CHARS: usize = 60;
 /// first identifier inside it (`binary_operator('name')` for `"Hello, " + name`), which reads
 /// as if only `name` changed. Returns the node's short source text to name it by instead.
 fn fallback_label_text(source: &str, starts: &[usize], node: &SemanticNode) -> Option<String> {
-    if node.facts.is_some() || node.label.is_empty() {
+    // A leaf's label IS its text; when they differ the parser normalised the label or spans a
+    // whole source line (T-SQL `select_item('id')` at `SELECT id, name, email`), so the source
+    // slice is not a better name. Fallback labels only arise on nodes with children.
+    if node.facts.is_some() || node.label.is_empty() || node.children.is_empty() {
+        return None;
+    }
+    // A fallback label is the node type or a copy of a descendant's label (the first identifier
+    // inside); any other label (`select_clause('id, name, email')`) is the parser's own name.
+    let is_fallback = node.label == node.node_type
+        || node.descendants().iter().any(|d| d.label == node.label);
+    if !is_fallback {
         return None;
     }
     let text = node_text_full(source, starts, node)?;
@@ -178,7 +188,8 @@ mod tests {
     fn modification_names_fallback_labelled_expression_by_its_text() {
         let old_src = "print(\"Hello, \" + name)\n";
         let new_src = "print(f\"Hello, {name}\")\n";
-        let old = expr("o", "binary_operator", "name", 22);
+        let mut old = expr("o", "binary_operator", "name", 22);
+        old.children.push(expr("o.0", "identifier", "name", 22));
         let new = expr("n", "string", "f\"Hello, {name}\"", 22);
         let mut changes =
             [modification(&old, &new, "Update binary_operator('name') -> string('f\"Hello, {name}\"')")];
@@ -187,6 +198,16 @@ mod tests {
             changes[0].description,
             "Update binary_operator('\"Hello, \" + name') -> string('f\"Hello, {name}\"')"
         );
+    }
+
+    #[test]
+    fn modification_keeps_normalised_leaf_labels() {
+        // T-SQL items/clauses are leaves positioned on their whole source line.
+        let old = expr("o", "where_clause", "active = 1", 22);
+        let new = expr("n", "where_clause", "u.active = 1", 22);
+        let mut changes = [modification(&old, &new, "Update where_clause('active = 1') -> where_clause('u.active = 1')")];
+        annotate_source_text_drafts(&mut changes, "WHERE active = 1;      \n", "WHERE u.active = 1;    \n");
+        assert_eq!(changes[0].description, "Update where_clause('active = 1') -> where_clause('u.active = 1')");
     }
 
     #[test]
