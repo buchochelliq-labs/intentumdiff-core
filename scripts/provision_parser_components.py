@@ -76,6 +76,9 @@ TIER_C_COMPONENTS = [
     "terraform",
     # #317 C/C++ local variable renames (init_declarator / declaration binders).
     "cpp",
+    # 0.0.3b5 review wording: one rename per parameter (Scala, Dart, Squirrel, Haskell),
+    # SQL clause updates not repeated, value updates naming their key (OCaml, ReasonML).
+    "scala", "dart", "squirrel", "haskell", "sql", "ocaml", "reasonml",
 ]
 
 
