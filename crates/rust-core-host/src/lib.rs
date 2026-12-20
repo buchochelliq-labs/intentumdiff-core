@@ -11022,6 +11022,8 @@ fn is_parameter_list_type(node_type: &str) -> bool {
             | "function_parameters"
             | "method_parameters"
             | "parameter_clause"
+            // Haskell `add a b = ...`: a function's argument patterns.
+            | "patterns"
     )
 }
 

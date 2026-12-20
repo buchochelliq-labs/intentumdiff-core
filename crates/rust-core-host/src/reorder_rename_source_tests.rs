@@ -21,6 +21,9 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("scala") => ("scala", "scala_parser.wasm", ".scala"),
         Some("dart") => ("dart", "dart_parser.wasm", ".dart"),
         Some("nut") => ("squirrel", "squirrel_parser.wasm", ".nut"),
+        Some("hs") => ("haskell", "haskell_parser.wasm", ".hs"),
+        Some("ex") => ("elixir", "elixir_parser.wasm", ".ex"),
+        Some("groovy") => ("groovy", "groovy_parser.wasm", ".groovy"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -303,4 +306,31 @@ fn parameter_renames_are_reported_once_per_parameter() {
         assert_eq!(records.len(), 2, "{file}: {records:#?}");
         assert!(records.iter().all(|r| r.starts_with("REFACTORING RENAME_VARIABLE")), "{file}: {records:#?}");
     }
+}
+
+/// Playground sweep: Haskell (`variable` binders in `patterns`) and Elixir (parameters in the
+/// `def` head call's `arguments`) reported every parameter and every use as an identifier update.
+#[test]
+fn haskell_and_elixir_parameter_renames_are_one_rename_per_parameter() {
+    for (file, old, new) in [
+        ("a.hs", "add a b = a + b\n", "add x y = x + y\n"),
+        ("a.ex", "defmodule M do\n  def add(a, b) do\n    a + b\n  end\nend\n",
+                 "defmodule M do\n  def add(x, y) do\n    x + y\n  end\nend\n"),
+    ] {
+        let records = records(&review(file, old, new));
+        assert_eq!(records, vec![
+            "REFACTORING RENAME_VARIABLE Rename variable 'a' -> 'x'".to_string(),
+            "REFACTORING RENAME_VARIABLE Rename variable 'b' -> 'y'".to_string(),
+        ], "{file}");
+    }
+}
+
+#[test]
+fn elixir_rename_does_not_absorb_a_changed_computation() {
+    let records = records(&review(
+        "a.ex",
+        "defmodule M do\n  def add(a, b) do\n    a + b\n  end\nend\n",
+        "defmodule M do\n  def add(x, y) do\n    x * y\n  end\nend\n",
+    ));
+    assert!(records.iter().any(|r| r.contains("operator('+') -> operator('*')")), "{records:#?}");
 }

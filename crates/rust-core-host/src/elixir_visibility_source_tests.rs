@@ -115,11 +115,12 @@ fn elixir_parameter_rename_is_not_hidden_by_the_declaration_form_gate() {
     assert_eq!(diff["has_semantic_changes"], true, "{diff:#}");
     assert_eq!(diff["is_style_only"], false, "{diff:#}");
     let changes = diff["changes"].as_array().expect("changes array");
-    // Both the binder and its body reference are still reported a -> b; the unchanged `def`
-    // keyword produces no change at all.
+    // The parameter rename is reported once (binder and body reference together); the
+    // unchanged `def` keyword produces no change at all.
     let renamed: Vec<_> = changes.iter().filter(|c|
         c["old_node"]["label"] == "a" && c["new_node"]["label"] == "b").collect();
-    assert_eq!(renamed.len(), 2, "{diff:#}");
+    assert_eq!(renamed.len(), 1, "{diff:#}");
+    assert_eq!(renamed[0]["refactoring_kind"], "RENAME_VARIABLE", "{diff:#}");
     assert!(changes.iter().all(|c| c["old_node"]["label"] != "def"
         && c["new_node"]["label"] != "def"), "{diff:#}");
 }
