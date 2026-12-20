@@ -17,9 +17,10 @@ scope. Compared case by case with the
   bounded explicit fallback, an allowed outcome for an incomplete input.
 - One status changed: `assemblyscript-incomplete` went from bounded incomplete
   observation to `invalid_result` ("review could not explain the source delta").
-  The same status is in the release-branch run at `86d72c0` (run 50648218087), so it
-  came in with the core #363 engine changes, not with this inventory change. It was
-  never a protected pass. It stays visible here and is tracked for a fix.
+  The same status is in every release-branch run since `bcdefeb` (core #346), whose
+  new reshaped-value fold removed the lost `1` and left only a same-label statement
+  update that a later pass drops. It was never a protected pass, so the gate allowed
+  it. It stays visible here; the fold is corrected in this PR.
 
 The run's totals are 688 passed, 0 failed, 1 invalid result, 41 bounded incomplete
 observations and 37 bounded explicit fallbacks.

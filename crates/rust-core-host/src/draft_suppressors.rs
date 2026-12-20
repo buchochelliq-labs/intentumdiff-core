@@ -1696,6 +1696,12 @@ pub(crate) fn fold_reshaped_leaf_value_children_drafts(changes: &mut Vec<ChangeD
             continue;
         }
         let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
+        // The folded children are reported only through this MODIFICATION, so it must carry a
+        // visible delta itself. A same-label one (a truncated `return 1;` -> `return`) can be
+        // suppressed later as redundant, which would leave the edit unreported.
+        if old.label == new.label && old.node_type == new.node_type {
+            continue;
+        }
         if old.children.is_empty() && !new.children.is_empty() {
             grown.push(format!("{}.", new.id));
         } else if new.children.is_empty() && !old.children.is_empty() {
