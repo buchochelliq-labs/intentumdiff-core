@@ -17,6 +17,23 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("py") => ("python", "python_parser.wasm", ".py"),
         Some("go") => ("go", "go_parser.wasm", ".go"),
         Some("cpp") => ("cpp", "cpp_parser.wasm", ".cpp"),
+        Some("java") => ("java", "java_parser.wasm", ".java"),
+        Some("scala") => ("scala", "scala_parser.wasm", ".scala"),
+        Some("dart") => ("dart", "dart_parser.wasm", ".dart"),
+        Some("nut") => ("squirrel", "squirrel_parser.wasm", ".nut"),
+        Some("hs") => ("haskell", "haskell_parser.wasm", ".hs"),
+        Some("ex") => ("elixir", "elixir_parser.wasm", ".ex"),
+        Some("sql") => ("sql", "sql_parser.wasm", ".sql"),
+        Some("rs") => ("rust", "rust_parser.wasm", ".rs"),
+        Some("css") => ("css", "css_parser.wasm", ".css"),
+        Some("yaml") => ("yaml", "yaml_parser.wasm", ".yaml"),
+        Some("xml") => ("xml", "xml_parser.wasm", ".xml"),
+        Some("toml") => ("toml", "toml_parser.wasm", ".toml"),
+        Some("ml") => ("ocaml", "ocaml_parser.wasm", ".ml"),
+        Some("re") => ("reasonml", "reasonml_parser.wasm", ".re"),
+        Some("scss") => ("scss", "scss_parser.wasm", ".scss"),
+        Some("tf") => ("hcl", "terraform_parser.wasm", ".tf"),
+        Some("pp") => ("puppet", "puppet_parser.wasm", ".pp"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -277,4 +294,134 @@ fn identifier_edits_that_change_behaviour_are_not_renames() {
             "{file}: {records:#?}");
         assert!(!records.is_empty(), "{file}: the edit must still surface");
     }
+}
+
+#[test]
+/// Playground sweep: Java/Dart `formal_parameter` and Scala/Squirrel `parameter` renames were each
+/// reported three times (delete + insert + rename), and Dart also repeated the body references as
+/// identifier updates because its params sit in a `function_signature` beside the body.
+fn parameter_renames_are_reported_once_per_parameter() {
+    for (file, old, new) in [
+        ("A.java", "class A {\n    public int add(int a, int b) {\n        return a + b;\n    }\n}\n",
+                   "class A {\n    public int add(int first, int second) {\n        return first + second;\n    }\n}\n"),
+        ("a.scala", "object A {\n  def add(a: Int, b: Int): Int = a + b\n}\n",
+                    "object A {\n  def add(x: Int, y: Int): Int = x + y\n}\n"),
+        ("a.dart", "int add(int a, int b) {\n  return a + b;\n}\n",
+                   "int add(int x, int y) {\n  return x + y;\n}\n"),
+        ("a.nut", "function add(a, b) {\n    return a + b;\n}\n",
+                  "function add(x, y) {\n    return x + y;\n}\n"),
+    ] {
+        let diff = review(file, old, new);
+        let records = records(&diff);
+        assert_eq!(records.len(), 2, "{file}: {records:#?}");
+        assert!(records.iter().all(|r| r.starts_with("REFACTORING RENAME_VARIABLE")), "{file}: {records:#?}");
+    }
+}
+
+/// Playground sweep: Haskell (`variable` binders in `patterns`) and Elixir (parameters in the
+/// `def` head call's `arguments`) reported every parameter and every use as an identifier update.
+#[test]
+fn haskell_and_elixir_parameter_renames_are_one_rename_per_parameter() {
+    for (file, old, new) in [
+        ("a.hs", "add a b = a + b\n", "add x y = x + y\n"),
+        ("a.ex", "defmodule M do\n  def add(a, b) do\n    a + b\n  end\nend\n",
+                 "defmodule M do\n  def add(x, y) do\n    x + y\n  end\nend\n"),
+    ] {
+        let records = records(&review(file, old, new));
+        assert_eq!(records, vec![
+            "REFACTORING RENAME_VARIABLE Rename variable 'a' -> 'x'".to_string(),
+            "REFACTORING RENAME_VARIABLE Rename variable 'b' -> 'y'".to_string(),
+        ], "{file}");
+    }
+}
+
+#[test]
+fn elixir_rename_does_not_absorb_a_changed_computation() {
+    let records = records(&review(
+        "a.ex",
+        "defmodule M do\n  def add(a, b) do\n    a + b\n  end\nend\n",
+        "defmodule M do\n  def add(x, y) do\n    x * y\n  end\nend\n",
+    ));
+    assert!(records.iter().any(|r| r.contains("operator('+') -> operator('*')")), "{records:#?}");
+}
+
+/// Playground sweep: a parent clause / keyed container repeated what its reported children say.
+#[test]
+fn sql_clause_and_keyed_container_updates_are_not_repeated() {
+    let records = records(&review("a.sql",
+        "SELECT id, name, email\nFROM users\nWHERE active = 1;\n",
+        "SELECT\n    u.id,\n    u.name,\n    u.email,\n    o.total AS order_total\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nWHERE u.active = 1\nORDER BY u.name;\n"));
+    assert!(!records.iter().any(|r| r.contains("Update from(")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("relation('users') -> relation('users u')")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("Insert -> join(")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("Insert -> order_by(")), "{records:#?}");
+
+    let records = records_of("a.tf",
+        "resource \"aws_instance\" \"web\" {\n  ami           = \"ami-123\"\n  instance_type = \"t2.micro\"\n}\n",
+        "resource \"aws_instance\" \"web\" {\n  ami           = \"ami-123\"\n  instance_type = \"t3.small\"\n}\n");
+    assert_eq!(records, vec!["MODIFICATION - Update attribute(\"instance_type\"): 't2.micro' -> 't3.small'".to_string()]);
+
+    let records = records_of("a.pp",
+        "class greeting {\n  notify { 'greeting':\n    message => 'Hello, World!',\n  }\n}\n",
+        "class greeting (\n  String $message = 'Hello, World!',\n) {\n  notify { 'greeting':\n    message => $message,\n  }\n}\n");
+    assert!(!records.iter().any(|r| r.contains("parameter_list")), "{records:#?}");
+    assert!(records.iter().any(|r| r.starts_with("MODIFICATION - Update attribute(\"message\"): 'Hello, World!' -> ")), "{records:#?}");
+    assert_eq!(records.len(), 2, "{records:#?}");
+}
+
+fn records_of(file: &str, old: &str, new: &str) -> Vec<String> {
+    records(&review(file, old, new))
+}
+
+/// Playground sweep: a changed value did not say which key it belongs to.
+#[test]
+fn value_updates_name_their_key() {
+    for (file, old, new) in [
+        ("a.yaml", "app:\n  version: \"1.0\"\n  host: localhost\n", "app:\n  version: \"2.0\"\n  host: 0.0.0.0\n"),
+        ("a.xml", "<config>\n  <version>1.0</version>\n  <host>localhost</host>\n</config>\n", "<config>\n  <version>2.0</version>\n  <host>0.0.0.0</host>\n</config>\n"),
+        ("a.toml", "[server]\nport = 8080\n", "[server]\nport = 9090\n"),
+        ("a.ml", "let answer = 41\n", "let answer = 42\n"),
+        ("a.re", "let greeting = \"old\";\n", "let greeting = \"new\";\n"),
+        ("a.scss", "$primary: blue;\n.button {\n  color: white;\n  padding: 10px;\n}\n", "$primary: #2563eb;\n.button {\n  color: $white;\n  padding: 8px 16px;\n}\n"),
+    ] {
+        let records = records(&review(file, old, new));
+        assert!(!records.is_empty(), "{file}");
+        for record in &records {
+            assert!(record.contains(" in "), "{file}: value update names no key: {records:#?}");
+        }
+    }
+}
+
+/// Playground sweep: a short expression rewrite was reported whole AND in pieces.
+#[test]
+fn quoted_expression_rewrite_is_not_repeated_in_pieces() {
+    let records = records_of("a.rs",
+        "fn square(n: i32) -> i32 {\n    n * n\n}\n",
+        "fn square(n: i32) -> i32 {\n    n.pow(2)\n}\n");
+    assert!(records.iter().any(|r| r.contains("binary_expression('n * n') -> call_expression('n.pow(2)')")), "{records:#?}");
+    assert!(!records.iter().any(|r| r.contains("field_expression") || r.contains("arguments(")), "{records:#?}");
+
+    // A description that names a property (not its text) does not absorb the value edit inside.
+    let records = records_of("a.css",
+        ".b {\n  background: darkblue;\n}\n",
+        ".b {\n  background-color: #1d4ed8;\n}\n");
+    assert!(records.iter().any(|r| r.contains("#1d4ed8")), "{records:#?}");
+}
+
+/// Local playground sweep (not CI): `INTENTUMDIFF_SWEEP_CASES=<cases.json>` runs every example through the
+/// native review with the staged manifest and writes one JSON line per case to `INTENTUMDIFF_SWEEP_OUT`.
+#[test]
+fn local_playground_sweep() {
+    let (Ok(cases), Ok(out)) = (std::env::var("INTENTUMDIFF_SWEEP_CASES"), std::env::var("INTENTUMDIFF_SWEEP_OUT")) else { return };
+    let dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").unwrap();
+    let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(cases).unwrap()).unwrap();
+    let mut lines = Vec::new();
+    for case in cases {
+        let raw = crate::live_server::live_diff_contents_impl(
+            env!("CARGO_MANIFEST_DIR"), case["filename"].as_str().unwrap(),
+            case["old"].as_str().unwrap(), case["new"].as_str().unwrap(), "{}", &dir);
+        let response: Value = raw.ok().and_then(|r| serde_json::from_str(&r).ok()).unwrap_or(Value::Null);
+        lines.push(json!({"language": case["language"], "diff": response.get("diff").cloned().unwrap_or(response)}).to_string());
+    }
+    std::fs::write(out, lines.join("\n")).unwrap();
 }

@@ -116,14 +116,14 @@ pub(crate) fn promote_same_id_identifier_renames_from_add_delete_drafts<'a>(
         .iter()
         .filter(|change| change.change_type == "DELETION")
         .filter_map(|change| change.old_node)
-        .filter(|node| node.node_type == "identifier" && !node.label.is_empty())
+        .filter(|node| is_identifier_like(node.node_type.as_str()) && !node.label.is_empty())
         .map(|node| (node.id.as_str(), node))
         .collect();
     let mut added: Vec<&'a SemanticNode> = changes
         .iter()
         .filter(|change| change.change_type == "ADDITION")
         .filter_map(|change| change.new_node)
-        .filter(|node| node.node_type == "identifier" && !node.label.is_empty())
+        .filter(|node| is_identifier_like(node.node_type.as_str()) && !node.label.is_empty())
         .collect();
     // A binder owner (Python `assignment`, a declarator) that the matcher deleted and re-added
     // because its label is its binder's name (core #317): when the pair keeps its id and type
@@ -364,13 +364,13 @@ fn renamed_binder_in_callable(
     let new_params: HashSet<&str> = parameter_identifier_nodes(new_callable).into_iter()
         .map(|param| param.id.as_str()).collect();
     old_callable.descendants().into_iter().any(|old_binder| {
-        old_binder.node_type == "identifier"
+        is_identifier_like(old_binder.node_type.as_str())
             && old_binder.id != old_read.id
             && old_binder.label == old_read.label
             && (old_params.contains(old_binder.id.as_str())
                 || local_binder_owner(old_tree, old_binder.id.as_str()).is_some())
             && new_by_id.get(old_binder.id.as_str()).is_some_and(|new_binder| {
-                new_binder.node_type == "identifier"
+                is_identifier_like(new_binder.node_type.as_str())
                     && new_binder.label == new_read.label
                     && (new_params.contains(new_binder.id.as_str())
                         || local_binder_owner(new_tree, new_binder.id.as_str()).is_some())
@@ -460,8 +460,32 @@ pub(crate) fn suppress_modifications_covered_by_refactoring_ids(
         let new_covered = change
             .new_node
             .is_some_and(|node| node_id_in_subtree(node, refactoring_ids));
-        !(old_covered || new_covered)
+        if !(old_covered || new_covered) {
+            return true;
+        }
+        // Covered only when the renames are the whole edit: an enclosing expression that also
+        // changed elsewhere (Elixir `a + b` -> `x * y`) keeps its modification, so the operator
+        // change is still reported beside the rename.
+        match (change.old_node, change.new_node) {
+            (Some(old), Some(new)) => !differs_only_at_ids(old, new, refactoring_ids),
+            _ => false,
+        }
     });
+}
+
+/// True when `old` and `new` have the same shape and every difference sits at a node whose
+/// (old-side) id is in `ids`.
+fn differs_only_at_ids(old: &SemanticNode, new: &SemanticNode, ids: &HashSet<String>) -> bool {
+    if ids.contains(old.id.as_str()) {
+        return true;
+    }
+    if old.node_type != new.node_type || old.children.len() != new.children.len() {
+        return false;
+    }
+    if old.children.is_empty() {
+        return old.label == new.label;
+    }
+    old.children.iter().zip(&new.children).all(|(o, n)| differs_only_at_ids(o, n, ids))
 }
 
 pub(crate) fn node_id_in_subtree(node: &SemanticNode, ids: &HashSet<String>) -> bool {
@@ -1082,6 +1106,32 @@ pub(crate) fn promote_corroborated_variable_renames<'a>(
     }
 }
 
+/// A binder or read token: `identifier` in most grammars, `variable` in Haskell.
+pub(crate) fn is_identifier_like(node_type: &str) -> bool {
+    matches!(node_type, "identifier" | "variable")
+}
+
+/// Elixir `def add(a, b) do ... end`: a `call` whose first child is the `def`-family macro name
+/// and whose `arguments` start with the head `call` (`add(a, b)`). Returns that head, whose own
+/// `arguments` are the parameters (Elixir has no parameter-list node).
+pub(crate) fn elixir_def_head(node: &SemanticNode) -> Option<&SemanticNode> {
+    if node.node_type != "call" {
+        return None;
+    }
+    let macro_name = node.children.first()?;
+    if macro_name.node_type != "identifier"
+        || !matches!(macro_name.label.as_str(), "def" | "defp" | "defmacro" | "defmacrop")
+    {
+        return None;
+    }
+    let arguments = node.children.get(1).filter(|child| child.node_type == "arguments")?;
+    arguments.children.first().filter(|head| head.node_type == "call")
+}
+
+fn is_signature_holder(node_type: &str) -> bool {
+    matches!(node_type, "function_declarator" | "function_signature" | "method_signature")
+}
+
 fn enclosing_callable_id(tree: &SemanticNode, target_id: &str) -> Option<String> {
     fn has_params(node: &SemanticNode) -> bool {
         node.children.iter().any(|child| is_parameter_list_type(child.node_type.as_str()))
@@ -1092,15 +1142,18 @@ fn enclosing_callable_id(tree: &SemanticNode, target_id: &str) -> Option<String>
         nearest: Option<&str>,
         parent_is_c_definition: bool,
     ) -> Option<String> {
-        // C/C++ `function_definition` holds its parameters in a `function_declarator` child.
-        // The definition, which also owns the body, is the scope; its declarator is not a
-        // second, narrower one (that would put the parameters and the body in different scopes).
+        // C/C++ `function_definition` holds its parameters in a `function_declarator` child,
+        // and Dart's (wrapped) `function_definition` in a `function_signature` /
+        // `method_signature` child. The definition, which also owns the body, is the scope; its
+        // declarator/signature is not a second, narrower one (that would put the parameters and
+        // the body in different scopes).
         let is_c_definition = node.children.iter()
-            .any(|child| child.node_type == "function_declarator" && has_params(child));
+            .any(|child| is_signature_holder(child.node_type.as_str()) && has_params(child));
         let is_callable = !node.label.is_empty()
             && (is_c_definition
+                || elixir_def_head(node).is_some()
                 || (has_params(node)
-                    && !(parent_is_c_definition && node.node_type == "function_declarator")));
+                    && !(parent_is_c_definition && is_signature_holder(node.node_type.as_str()))));
         let nearest = if is_callable { Some(node.id.as_str()) } else { nearest };
         if node.id == target_id {
             return nearest.map(str::to_owned);
@@ -1154,12 +1207,19 @@ pub(crate) fn parameter_identifier_nodes(node: &SemanticNode) -> Vec<&SemanticNo
     let declarators = node.children.iter()
         .filter(|child| child.node_type == "function_declarator")
         .flat_map(|declarator| declarator.children.iter());
+    // An Elixir `def` keeps its parameters in its head call's `arguments`.
+    let elixir_parameters = elixir_def_head(node)
+        .into_iter()
+        .flat_map(|head| head.children.iter())
+        .filter(|child| child.node_type == "arguments")
+        .flat_map(|arguments| arguments.descendants());
     node.children
         .iter()
         .chain(declarators)
         .filter(|child| is_parameter_list_type(child.node_type.as_str()))
         .flat_map(|parameters| parameters.descendants())
-        .filter(|descendant| descendant.node_type == "identifier")
+        .chain(elixir_parameters)
+        .filter(|descendant| is_identifier_like(descendant.node_type.as_str()))
         .filter(|descendant| !matches!(descendant.label.as_str(), "int" | "str" | "None"))
         .collect()
 }
@@ -2382,10 +2442,19 @@ pub(crate) fn suppress_add_delete_noise_covered_by_signature_refactorings(change
             node.node_type.as_str(),
             "parameters" | "binary_operator" | "typed_parameter" | "default_parameter"
                 | "identifier" | "type"
+                // Java/Dart `formal_parameter`, Scala/Squirrel `parameter` (playground sweep:
+                // each renamed parameter was reported as delete + insert + rename).
+                | "formal_parameter" | "parameter"
         ) {
             return true;
         }
-        let labels = node_labels(Some(node));
+        // A `formal_parameter` / `parameter` is named by its own label; its subtree also holds
+        // the declared type (`Int`, `int`), which no rename covers and which is unchanged.
+        let labels = if matches!(node.node_type.as_str(), "formal_parameter" | "parameter") {
+            if node.label.is_empty() { Vec::new() } else { vec![node.label.clone()] }
+        } else {
+            node_labels(Some(node))
+        };
         // ALL labels must be covered — `any` swept a genuinely NEW entity whose subtree merely
         // shares one label with a rename (r: `multiply <- function(x, y) x * y` added while
         // `add`'s params were renamed a,b→x,y; the shared x/y erased the whole addition).

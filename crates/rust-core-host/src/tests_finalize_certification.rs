@@ -345,7 +345,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Update return_statement('return_statement') -> return_statement('return_statement')"
+                "description": "Update return_statement('return 0') -> return_statement('return subtotal * 0.2')"
             },
             {
                 // The call site gained a new argument (`order.get("vip", False)`). Before the

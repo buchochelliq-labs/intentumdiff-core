@@ -60,6 +60,7 @@ pub mod host_utils;
 pub mod guardrail_policy;
 mod declaration_facts;
 mod source_text;
+mod value_context;
 pub mod content_class;
 pub mod completeness;
 mod repro_outline;
@@ -997,6 +998,68 @@ fn augment_resource_profile_changes_drafts<'a>(
     }
 
     changes.extend(additions);
+    fold_resource_profile_duplicates(changes);
+}
+
+/// Playground sweep (hcl, puppet): the keyed review container and the value inside it were both
+/// reported — `Update template_literal('t2.micro') -> template_literal('t3.small')` beside
+/// `Update attribute("instance_type") -> attribute("instance_type")` — so neither line said
+/// which key changed to what. When a same-key container modification is explained by exactly one
+/// inner modification, keep ONE line naming the key and both values. An inserted container
+/// whose every child is itself reported inserted (`parameter_list` beside each `parameter`)
+/// repeats them and is dropped.
+fn fold_resource_profile_duplicates(changes: &mut Vec<ChangeDraft<'_>>) {
+    let inside = |node: &SemanticNode, container: &SemanticNode| node.id.starts_with(&format!("{}.", container.id));
+    let mut drop = vec![false; changes.len()];
+    let mut renamed: Vec<(usize, String)> = Vec::new();
+    for (index, change) in changes.iter().enumerate() {
+        match (change.change_type, change.old_node, change.new_node) {
+            ("MODIFICATION", Some(old), Some(new)) if old.label == new.label && !old.children.is_empty() => {
+                let inner: Vec<usize> = changes.iter().enumerate()
+                    .filter(|(i, c)| *i != index && (c.old_node.is_some_and(|n| inside(n, old)) || c.new_node.is_some_and(|n| inside(n, new))))
+                    .map(|(i, _)| i)
+                    .collect();
+                let [only] = inner.as_slice() else { continue };
+                let child = &changes[*only];
+                let (Some(child_old), Some(child_new)) = (child.old_node, child.new_node) else { continue };
+                if child.change_type != "MODIFICATION" || drop[*only] {
+                    continue;
+                }
+                let pairs: HashSet<(&str, &str)> = [(child_old.id.as_str(), child_new.id.as_str())].into_iter().collect();
+                if !sql_profile::sql_children_explained(old, new, &pairs, &HashSet::new(), &HashSet::new(), 0) {
+                    continue;
+                }
+                drop[*only] = true;
+                let quoted = |label: &str| {
+                    let already = label.len() >= 2
+                        && ((label.starts_with('\'') && label.ends_with('\''))
+                            || (label.starts_with('"') && label.ends_with('"')));
+                    if already { label.to_string() } else { format!("'{label}'") }
+                };
+                renamed.push((index, format!(
+                    "Update {}({:?}): {} -> {}",
+                    old.node_type, old.label, quoted(&child_old.label), quoted(&child_new.label)
+                )));
+            }
+            ("ADDITION", None, Some(new)) if !new.children.is_empty() => {
+                let all_children_inserted = new.children.iter().all(|kid| changes.iter().any(|c|
+                    c.change_type == "ADDITION" && c.old_node.is_none() && c.new_node.is_some_and(|n| n.id == kid.id)));
+                if all_children_inserted {
+                    drop[index] = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    for (index, description) in renamed {
+        changes[index].description = description;
+    }
+    let mut index = 0;
+    changes.retain(|_| {
+        let keep = !drop[index];
+        index += 1;
+        keep
+    });
 }
 
 /// python resource_profiles._puppet_key.
@@ -1776,6 +1839,7 @@ fn finalize_review_impl(
         }
     }
 
+    value_context::name_value_update_keys(&mut drafts, &old_tree, &new_tree, language);
     let serialized = serialize_change_drafts(&drafts);
     let mut ignored_style_changes = finalization.ignored_style_changes;
     let mut change_groups = finalization.change_groups;
@@ -9899,6 +9963,7 @@ fn finalize_python_review_drafts<'a>(
     // #300: say WHAT changed — bounded source text for statement modifications and the
     // deleted/added text of unlabelled nodes. Evidence only; runs after every decision.
     source_text::annotate_source_text_drafts(changes, old_source, new_source);
+    source_text::suppress_changes_inside_quoted_expression_updates(changes, old_source, new_source, language);
     sort_candidate_drafts(changes);
 }
 
@@ -11022,6 +11087,8 @@ fn is_parameter_list_type(node_type: &str) -> bool {
             | "function_parameters"
             | "method_parameters"
             | "parameter_clause"
+            // Haskell `add a b = ...`: a function's argument patterns.
+            | "patterns"
     )
 }
 

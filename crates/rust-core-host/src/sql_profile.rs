@@ -620,5 +620,79 @@ pub(crate) fn augment_sql_query_changes_drafts<'a>(
         });
     }
     changes.extend(recovered);
+    suppress_sql_clause_modifications_explained_by_children(changes);
+}
+
+/// A clause MODIFICATION (`from('FROM users WHERE active = 1') -> from('FROM users u LEFT JOIN
+/// ... ORDER BY u.name')`) whose every difference is already reported inside it — child
+/// modifications, inserted/deleted clauses — repeats them as one opaque text update (playground
+/// sweep). Drop it when its old/new subtrees are explained by those reports; a parent with any
+/// unreported difference stays.
+fn suppress_sql_clause_modifications_explained_by_children(changes: &mut Vec<ChangeDraft<'_>>) {
+    let mut drop = vec![false; changes.len()];
+    for (index, change) in changes.iter().enumerate() {
+        if change.change_type != "MODIFICATION" {
+            continue;
+        }
+        let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
+        if old.children.is_empty() || new.children.is_empty() {
+            continue;
+        }
+        let others = changes.iter().enumerate().filter(|(i, _)| *i != index).map(|(_, c)| c);
+        let mut pairs = HashSet::new();
+        let (mut old_reported, mut new_reported) = (HashSet::new(), HashSet::new());
+        for other in others {
+            match (other.old_node, other.new_node) {
+                (Some(o), Some(n)) => {
+                    pairs.insert((o.id.as_str(), n.id.as_str()));
+                }
+                (Some(o), None) => {
+                    old_reported.insert(o.id.as_str());
+                }
+                (None, Some(n)) => {
+                    new_reported.insert(n.id.as_str());
+                }
+                _ => {}
+            }
+        }
+        let any_inside = pairs.iter().any(|(o, _)| o.starts_with(&format!("{}.", old.id)))
+            || old_reported.iter().any(|o| o.starts_with(&format!("{}.", old.id)))
+            || new_reported.iter().any(|n| n.starts_with(&format!("{}.", new.id)));
+        if any_inside && sql_children_explained(old, new, &pairs, &old_reported, &new_reported, 0) {
+            drop[index] = true;
+        }
+    }
+    let mut index = 0;
+    changes.retain(|_| {
+        let keep = !drop[index];
+        index += 1;
+        keep
+    });
+}
+
+pub(crate) fn sql_children_explained(
+    old: &SemanticNode,
+    new: &SemanticNode,
+    pairs: &HashSet<(&str, &str)>,
+    old_reported: &HashSet<&str>,
+    new_reported: &HashSet<&str>,
+    depth: usize,
+) -> bool {
+    if depth > 128 || old.node_type != new.node_type {
+        return false;
+    }
+    let old_kids: Vec<&SemanticNode> =
+        old.children.iter().filter(|c| !old_reported.contains(c.id.as_str())).collect();
+    let new_kids: Vec<&SemanticNode> =
+        new.children.iter().filter(|c| !new_reported.contains(c.id.as_str())).collect();
+    if old_kids.len() != new_kids.len() {
+        return false;
+    }
+    old_kids.iter().zip(&new_kids).all(|(o, n)| {
+        o.structural_hash == n.structural_hash
+            || pairs.contains(&(o.id.as_str(), n.id.as_str()))
+            || (!o.children.is_empty()
+                && sql_children_explained(o, n, pairs, old_reported, new_reported, depth + 1))
+    })
 }
 
