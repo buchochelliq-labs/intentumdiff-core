@@ -44,7 +44,7 @@ python scripts/assess_languages.py \
   --fixtures tests/fixtures/language_assessment \
   --parsers build/benchmark-inputs \
   --native-library crates/rust-core-host/target/debug/libintentumdiff_rust_core.so \
-  --baseline docs/evidence/2026-12-04-rc-language-baseline.json \
+  --baseline docs/evidence/2026-12-20-mfl-language-baseline.json \
   --report build/language-assessment/results.json
 ```
 
@@ -55,6 +55,10 @@ verdicts, including known failing cases. Changes to those inputs require an
 explicit reviewed baseline rebase; removing a fixture cannot silently reduce
 coverage. Historical native and component hashes are recorded for comparison,
 but need not equal the candidate's hashes.
+
+The [MetaForge baseline](evidence/2026-12-20-mfl-language-baseline.md) protects
+688 passing cases across 75 language IDs and 767 probes: the 682 passes below plus
+six MetaForge (`mfl`) passes.
 
 The [reviewed 0.0.3 RC baseline](evidence/2026-12-04-rc-language-baseline.md)
 protects 682 passing cases. It includes all 584 passes of the
@@ -68,7 +72,7 @@ Known baseline failures (including incomplete-input `invalid_result` findings)
 remain visible without failing the gate merely for persisting. Improvements
 are listed separately. Additional cases remain observations unless they expose
 execution failures. A successful gate means no protected passes regressed; it
-does not mean all 760 probes passed.
+does not mean all 767 probes passed.
 
 Reports and raw observations are written before a regression returns exit code
 1; `baseline_gate` records the count and details. Without `--baseline`, diagnostic
