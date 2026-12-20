@@ -23,7 +23,9 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("nut") => ("squirrel", "squirrel_parser.wasm", ".nut"),
         Some("hs") => ("haskell", "haskell_parser.wasm", ".hs"),
         Some("ex") => ("elixir", "elixir_parser.wasm", ".ex"),
-        Some("groovy") => ("groovy", "groovy_parser.wasm", ".groovy"),
+        Some("sql") => ("sql", "sql_parser.wasm", ".sql"),
+        Some("tf") => ("hcl", "terraform_parser.wasm", ".tf"),
+        Some("pp") => ("puppet", "puppet_parser.wasm", ".pp"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -333,4 +335,32 @@ fn elixir_rename_does_not_absorb_a_changed_computation() {
         "defmodule M do\n  def add(x, y) do\n    x * y\n  end\nend\n",
     ));
     assert!(records.iter().any(|r| r.contains("operator('+') -> operator('*')")), "{records:#?}");
+}
+
+/// Playground sweep: a parent clause / keyed container repeated what its reported children say.
+#[test]
+fn sql_clause_and_keyed_container_updates_are_not_repeated() {
+    let records = records(&review("a.sql",
+        "SELECT id, name, email\nFROM users\nWHERE active = 1;\n",
+        "SELECT\n    u.id,\n    u.name,\n    u.email,\n    o.total AS order_total\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nWHERE u.active = 1\nORDER BY u.name;\n"));
+    assert!(!records.iter().any(|r| r.contains("Update from(")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("relation('users') -> relation('users u')")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("Insert -> join(")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("Insert -> order_by(")), "{records:#?}");
+
+    let records = records_of("a.tf",
+        "resource \"aws_instance\" \"web\" {\n  ami           = \"ami-123\"\n  instance_type = \"t2.micro\"\n}\n",
+        "resource \"aws_instance\" \"web\" {\n  ami           = \"ami-123\"\n  instance_type = \"t3.small\"\n}\n");
+    assert_eq!(records, vec!["MODIFICATION - Update attribute(\"instance_type\"): 't2.micro' -> 't3.small'".to_string()]);
+
+    let records = records_of("a.pp",
+        "class greeting {\n  notify { 'greeting':\n    message => 'Hello, World!',\n  }\n}\n",
+        "class greeting (\n  String $message = 'Hello, World!',\n) {\n  notify { 'greeting':\n    message => $message,\n  }\n}\n");
+    assert!(!records.iter().any(|r| r.contains("parameter_list")), "{records:#?}");
+    assert!(records.iter().any(|r| r.starts_with("MODIFICATION - Update attribute(\"message\"): 'Hello, World!' -> ")), "{records:#?}");
+    assert_eq!(records.len(), 2, "{records:#?}");
+}
+
+fn records_of(file: &str, old: &str, new: &str) -> Vec<String> {
+    records(&review(file, old, new))
 }
