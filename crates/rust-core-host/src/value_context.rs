@@ -1,7 +1,8 @@
 //! Value updates that name their key (playground output sweep, pattern 3): in data, config and
 //! style languages a changed value is reported on its own value node — `Update
 //! double_quote_scalar('1.0') -> double_quote_scalar('2.0')` — which does not say WHICH key
-//! changed. Append the nearest named ancestor (`in block_mapping_pair('version')`).
+//! changed. Append the nearest named ancestor (`in block_mapping_pair('version')`), and for a
+//! binding declared in a named block, the block (`of block('sales.lead.email')`).
 use crate::{semantic_node_refs_by_id_with_root, ChangeDraft, SemanticNode};
 use std::collections::HashMap;
 
@@ -9,7 +10,7 @@ use std::collections::HashMap;
 fn keyed_value_language(language: &str) -> bool {
     matches!(
         language,
-        "yaml" | "xml" | "toml" | "json" | "ini" | "ocaml" | "reasonml" | "scss" | "css"
+        "yaml" | "xml" | "toml" | "json" | "ini" | "ocaml" | "reasonml" | "scss" | "css" | "mfl"
     )
 }
 
@@ -43,6 +44,25 @@ pub(crate) fn name_value_update_keys(
     let old_by_id = semantic_node_refs_by_id_with_root(old_tree);
     let new_by_id = semantic_node_refs_by_id_with_root(new_tree);
     for change in changes.iter_mut() {
+        // An added or removed binding names its key but not the block that declares it.
+        let lone = match change.change_type {
+            "ADDITION" => change.new_node.map(|node| (node, &new_by_id)),
+            "DELETION" => change.old_node.map(|node| (node, &old_by_id)),
+            _ => None,
+        };
+        if let Some((node, by_id)) = lone {
+            let owner = node.id.rsplit_once('.').and_then(|(parent, _)| by_id.get(parent).copied());
+            if let Some(block) = owner.filter(|block| {
+                crate::declarative_blocks::is_identity_block(block)
+                    && crate::declarative_blocks::is_block_attribute(block, node)
+            }) {
+                let context = format!(" in {}('{}')", block.node_type, block.label.replace('\'', "\\'"));
+                if !change.description.ends_with(&context) {
+                    change.description.push_str(&context);
+                }
+            }
+            continue;
+        }
         if change.change_type != "MODIFICATION" {
             continue;
         }
@@ -57,9 +77,70 @@ pub(crate) fn name_value_update_keys(
         if old_key.node_type != new_key.node_type || old_key.label != new_key.label {
             continue;
         }
-        let context = format!(" in {}('{}')", old_key.node_type, old_key.label.replace('\'', "\\'"));
+        let mut context = format!(" in {}('{}')", old_key.node_type, old_key.label.replace('\'', "\\'"));
+        // In a block-structured model every field has a `type` and a `label`, so the key alone
+        // does not say which field changed. Name the declaring block too.
+        let owner = old_key.id.rsplit_once('.').and_then(|(parent, _)| old_by_id.get(parent).copied());
+        if let Some(block) = owner.filter(|block| crate::declarative_blocks::is_identity_block(block)) {
+            context.push_str(&format!(" of {}('{}')", block.node_type, block.label.replace('\'', "\\'")));
+        }
         if !change.description.ends_with(&context) {
             change.description.push_str(&context);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(id: &str, node_type: &str, label: &str, children: Vec<SemanticNode>) -> SemanticNode {
+        SemanticNode {
+            id: id.into(), node_type: node_type.into(), label: label.into(),
+            position: crate::NodePosition { start_line: 0, start_col: 0, end_line: 0, end_col: 1 },
+            structural_hash: String::new(), children, parent_type: None, type_info: None, facts: None,
+        }
+    }
+
+    /// `crm_field "title" { type = <kind>; searchable = true }` inside a model, as the MetaForge
+    /// parser shapes it; `searchable` is present only when asked for.
+    fn model(kind: &str, searchable: bool) -> SemanticNode {
+        let binding = |id: &str, key: &str, value: SemanticNode| {
+            node(id, "assignment", key, vec![node(&format!("{id}.0"), "operator", "=", vec![]), value])
+        };
+        let mut fields = vec![binding("0.0.0", "type", node("0.0.0.1", "type_expression", kind, vec![]))];
+        if searchable {
+            fields.push(binding("0.0.1", "searchable", node("0.0.1.1", "boolean", "true", vec![])));
+        }
+        node("0", "source_file", "model", vec![node("0.0", "block", "sales.lead.title", fields)])
+    }
+
+    fn draft<'a>(change_type: &'static str, description: &str, old: Option<&'a SemanticNode>, new: Option<&'a SemanticNode>) -> ChangeDraft<'a> {
+        ChangeDraft {
+            change_type, old_node: old, new_node: new, old_index: None, new_index: None,
+            confidence: 1.0, description: description.into(), refactoring_kind: None, text_diff: None,
+        }
+    }
+
+    #[test]
+    fn a_model_value_update_names_its_key_and_field() {
+        let (old, new) = (model("text", false), model("long_text", true));
+        let old_value = &old.children[0].children[0].children[1];
+        let new_value = &new.children[0].children[0].children[1];
+        let added = &new.children[0].children[1];
+        let mut changes = vec![
+            draft("MODIFICATION", "Update type_expression('text') -> type_expression('long_text')", Some(old_value), Some(new_value)),
+            draft("ADDITION", "Insert -> assignment('searchable')", None, Some(added)),
+        ];
+        name_value_update_keys(&mut changes, &old, &new, "mfl");
+        assert_eq!(
+            changes[0].description,
+            "Update type_expression('text') -> type_expression('long_text') in assignment('type') of block('sales.lead.title')"
+        );
+        assert_eq!(changes[1].description, "Insert -> assignment('searchable') in block('sales.lead.title')");
+
+        // Applying the pass twice does not repeat the suffix.
+        name_value_update_keys(&mut changes, &old, &new, "mfl");
+        assert_eq!(changes[1].description, "Insert -> assignment('searchable') in block('sales.lead.title')");
     }
 }
