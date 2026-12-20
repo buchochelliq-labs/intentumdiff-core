@@ -126,7 +126,7 @@ def build(data_dir, inventory_path, root):
         cols=[s.strip() for s in line.split('|')[1:-1]]
         if len(cols)!=5 or cols[0] not in inventory['parsers']:continue
         url=re.search(r'\]\(([^)]+)\)',cols[1]); selected[cols[0]]=(url.group(1),cols[2],cols[4])
-    ledger={'schema_version':1,'languages':[],'inventory':{'path':'inventory.json','sha256':sha((root/'inventory.json').read_bytes()),'url':'https://github.com/buchochelliq-labs/intentumdiff-python/blob/14119103c46f08cedc8b4313b1832c8daa511553/src/intentumdiff/wasm/parser_manifest.json','revision':'14119103c46f08cedc8b4313b1832c8daa511553'}}
+    ledger={'schema_version':1,'languages':[],'inventory':{'path':'inventory.json','sha256':sha((root/'inventory.json').read_bytes()),'url':'https://github.com/buchochelliq-labs/intentumdiff-python/blob/e98c5043a779e74f4a31c78c945a7882a82b9b36/src/intentumdiff/wasm/parser_manifest.json','revision':'e98c5043a779e74f4a31c78c945a7882a82b9b36'}}
     for lang,parser in sorted(inventory['parsers'].items()):
         url,evidence,reason=selected[lang]
         ledger['languages'].append({'language_id':lang,'component':parser['wasm'],'source_url':url,'evidence_class':evidence,'admission_status':'pilot_identity_only' if lang in [v[0] for v in LANGUAGES.values()] else 'blocked','reason':reason+' Pilot repair semantic facts remain unadmitted.' if lang in [v[0] for v in LANGUAGES.values()] else reason,'coverage':{'change_understanding':'gap','parser_fidelity':'not_admitted','robustness':'not_admitted'}})

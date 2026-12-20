@@ -52,6 +52,7 @@
     ".md": "markdown",
     ".mdown": "markdown",
     ".mdx": "mdx",
+    ".mfl": "mfl",
     ".mjs": "javascript",
     ".mk": "make",
     ".mkd": "markdown",
@@ -416,6 +417,13 @@
       ],
       "plugin_id": "mdx",
       "wasm": "mdx_parser.wasm"
+    },
+    "mfl": {
+      "extensions": [
+        ".mfl"
+      ],
+      "plugin_id": "mfl",
+      "wasm": "metaforge_parser.wasm"
     },
     "ocaml": {
       "extensions": [

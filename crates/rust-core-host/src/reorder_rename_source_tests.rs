@@ -42,6 +42,7 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("lua") => ("lua", "lua_parser.wasm", ".lua"),
         Some("md") => ("markdown", "markdown_parser.wasm", ".md"),
         Some("c") => ("c", "cpp_parser.wasm", ".c"),
+        Some("as") => ("assemblyscript", "assemblyscript_parser.wasm", ".as"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -619,6 +620,20 @@ fn swapped_named_blocks_are_a_move() {
         ["MOVE - Move block('resource aws_s3_bucket data') from sibling 1 to 0"],
         "{diff}"
     );
+}
+
+/// A truncated statement (`return 1;` -> `return`) loses its value. The lost value used to be
+/// folded into the statement's same-label modification, which was then dropped as redundant,
+/// leaving an incomplete review with nothing reported.
+#[test]
+fn a_value_lost_from_a_same_label_statement_is_reported() {
+    let diff = review(
+        "probe.as",
+        "export function answer(): i32 { return 1; }\n",
+        "export function answer(: i32 { return\n",
+    );
+    assert!(!records(&diff).is_empty(), "{diff}");
+    assert_ne!(diff["completeness"], "incomplete", "{diff}");
 }
 
 /// Local debugging aid (no-op unless env vars are set): write the old/new semantic trees of

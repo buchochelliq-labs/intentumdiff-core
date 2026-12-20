@@ -24,7 +24,8 @@
     "gomod",
     "hcl",
     "make",
-    "puppet"
+    "puppet",
+    "mfl"
   ],
   "cases": [
     {
@@ -6048,6 +6049,181 @@
         "buchochelliq-labs/intentumdiff-core#267",
         "buchochelliq-labs/intentumdiff-core#268"
       ]
+    },
+    {
+      "id": "data_config.mfl.meaningful_1_value",
+      "language_id": "mfl",
+      "filename": "model.mfl",
+      "category": "value",
+      "old": "version = \"1.0\"\n\nentity \"Customer\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"email\" { type = string(255)  nullable = false }\n  attribute \"credit_limit\" { type = decimal(12, 2)  default = 0 }\n}\n\nentity \"Order\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"customer_id\" { type = uuid  ref = entity.Customer.attribute.id }\n  attribute \"total\" { type = decimal(12, 2) }\n}\n",
+      "new": "version = \"1.0\"\n\nentity \"Customer\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"email\" { type = string(320)  nullable = false }\n  attribute \"credit_limit\" { type = decimal(12, 2)  default = 0 }\n}\n\nentity \"Order\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"customer_id\" { type = uuid  ref = entity.Customer.attribute.id }\n  attribute \"total\" { type = decimal(12, 2) }\n}\n",
+      "expected": {
+        "has_semantic_changes": true,
+        "is_style_only": false,
+        "changes_empty": false
+      },
+      "oracle": {
+        "basis": "The email attribute type widens from string(255) to string(320). Source: https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "behavior": "changed",
+        "limitations": "MFL (Metaforge Modelling Language) declarative model: blocks are identified by their dot-qualified name, assignments by their key, and comments are trivia. MFL is first-party, so the oracle is the language definition in the pinned parser repository (README review model and tree-sitter-mfl grammar), not an independent external suite. These are supplementary source-judged probes, not upstream execution gold."
+      },
+      "provenance": {
+        "class": "handwritten_regression",
+        "url": "https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "revision": "assessment-2026-12-20",
+        "license": "MIT (authored under repository license)"
+      },
+      "related_issues": []
+    },
+    {
+      "id": "data_config.mfl.meaningful_2_declaration",
+      "language_id": "mfl",
+      "filename": "model.mfl",
+      "category": "declaration",
+      "old": "version = \"1.0\"\n\nentity \"Customer\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"email\" { type = string(255)  nullable = false }\n  attribute \"credit_limit\" { type = decimal(12, 2)  default = 0 }\n}\n\nentity \"Order\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"customer_id\" { type = uuid  ref = entity.Customer.attribute.id }\n  attribute \"total\" { type = decimal(12, 2) }\n}\n",
+      "new": "version = \"1.0\"\n\nentity \"Customer\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"email\" { type = string(255)  nullable = false }\n  attribute \"credit_cap\" { type = decimal(12, 2)  default = 0 }\n}\n\nentity \"Order\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"customer_id\" { type = uuid  ref = entity.Customer.attribute.id }\n  attribute \"total\" { type = decimal(12, 2) }\n}\n",
+      "expected": {
+        "has_semantic_changes": true,
+        "is_style_only": false,
+        "changes_empty": false
+      },
+      "oracle": {
+        "basis": "The block identified as Customer.credit_limit is renamed to Customer.credit_cap; a block's name is its identity. Source: https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "behavior": "changed",
+        "limitations": "MFL (Metaforge Modelling Language) declarative model: blocks are identified by their dot-qualified name, assignments by their key, and comments are trivia. MFL is first-party, so the oracle is the language definition in the pinned parser repository (README review model and tree-sitter-mfl grammar), not an independent external suite. These are supplementary source-judged probes, not upstream execution gold."
+      },
+      "provenance": {
+        "class": "handwritten_regression",
+        "url": "https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "revision": "assessment-2026-12-20",
+        "license": "MIT (authored under repository license)"
+      },
+      "related_issues": []
+    },
+    {
+      "id": "data_config.mfl.meaningful_3_body",
+      "language_id": "mfl",
+      "filename": "model.mfl",
+      "category": "body",
+      "old": "version = \"1.0\"\n\nentity \"Customer\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"email\" { type = string(255)  nullable = false }\n  attribute \"credit_limit\" { type = decimal(12, 2)  default = 0 }\n}\n\nentity \"Order\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"customer_id\" { type = uuid  ref = entity.Customer.attribute.id }\n  attribute \"total\" { type = decimal(12, 2) }\n}\n",
+      "new": "version = \"1.0\"\n\nentity \"Customer\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"email\" { type = string(255)  nullable = false }\n  attribute \"credit_limit\" { type = decimal(12, 2)  default = 0 }\n}\n\nentity \"Order\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"customer_id\" { type = uuid  ref = entity.Customer.attribute.id }\n  attribute \"total\" { type = decimal(12, 2) }\n  attribute \"currency\" { type = string(3) }\n}\n",
+      "expected": {
+        "has_semantic_changes": true,
+        "is_style_only": false,
+        "changes_empty": false
+      },
+      "oracle": {
+        "basis": "A new currency attribute block is declared in the Order entity. Source: https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "behavior": "changed",
+        "limitations": "MFL (Metaforge Modelling Language) declarative model: blocks are identified by their dot-qualified name, assignments by their key, and comments are trivia. MFL is first-party, so the oracle is the language definition in the pinned parser repository (README review model and tree-sitter-mfl grammar), not an independent external suite. These are supplementary source-judged probes, not upstream execution gold."
+      },
+      "provenance": {
+        "class": "handwritten_regression",
+        "url": "https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "revision": "assessment-2026-12-20",
+        "license": "MIT (authored under repository license)"
+      },
+      "related_issues": []
+    },
+    {
+      "id": "data_config.mfl.identity",
+      "language_id": "mfl",
+      "filename": "model.mfl",
+      "category": "identity",
+      "old": "version = \"1.0\"\n\nentity \"Customer\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"email\" { type = string(255)  nullable = false }\n  attribute \"credit_limit\" { type = decimal(12, 2)  default = 0 }\n}\n\nentity \"Order\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"customer_id\" { type = uuid  ref = entity.Customer.attribute.id }\n  attribute \"total\" { type = decimal(12, 2) }\n}\n",
+      "new": "version = \"1.0\"\n\nentity \"Customer\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"email\" { type = string(255)  nullable = false }\n  attribute \"credit_limit\" { type = decimal(12, 2)  default = 0 }\n}\n\nentity \"Order\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"customer_id\" { type = uuid  ref = entity.Customer.attribute.id }\n  attribute \"total\" { type = decimal(12, 2) }\n}\n",
+      "expected": {
+        "has_semantic_changes": false,
+        "is_style_only": null,
+        "changes_empty": true
+      },
+      "oracle": {
+        "basis": "Identical source bytes preserve the same declared model. Source: https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "behavior": "preserved",
+        "limitations": "MFL (Metaforge Modelling Language) declarative model: blocks are identified by their dot-qualified name, assignments by their key, and comments are trivia. MFL is first-party, so the oracle is the language definition in the pinned parser repository (README review model and tree-sitter-mfl grammar), not an independent external suite. These are supplementary source-judged probes, not upstream execution gold."
+      },
+      "provenance": {
+        "class": "handwritten_regression",
+        "url": "https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "revision": "assessment-2026-12-20",
+        "license": "MIT (authored under repository license)"
+      },
+      "related_issues": []
+    },
+    {
+      "id": "data_config.mfl.safe_preservation",
+      "language_id": "mfl",
+      "filename": "model.mfl",
+      "category": "preservation",
+      "old": "version = \"1.0\"\n\nentity \"Customer\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"email\" { type = string(255)  nullable = false }\n  attribute \"credit_limit\" { type = decimal(12, 2)  default = 0 }\n}\n\nentity \"Order\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"customer_id\" { type = uuid  ref = entity.Customer.attribute.id }\n  attribute \"total\" { type = decimal(12, 2) }\n}\n",
+      "new": "// ordinary assessment comment\nversion = \"1.0\"\n\nentity \"Customer\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"email\" { type = string(255)  nullable = false }\n  attribute \"credit_limit\" { type = decimal(12, 2)  default = 0 }\n}\n\nentity \"Order\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"customer_id\" { type = uuid  ref = entity.Customer.attribute.id }\n  attribute \"total\" { type = decimal(12, 2) }\n}\n",
+      "expected": {
+        "has_semantic_changes": false,
+        "is_style_only": null,
+        "changes_empty": null
+      },
+      "oracle": {
+        "basis": "A standalone line comment is trivia and declares no block or assignment. Source: https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "behavior": "preserved",
+        "limitations": "MFL (Metaforge Modelling Language) declarative model: blocks are identified by their dot-qualified name, assignments by their key, and comments are trivia. MFL is first-party, so the oracle is the language definition in the pinned parser repository (README review model and tree-sitter-mfl grammar), not an independent external suite. These are supplementary source-judged probes, not upstream execution gold."
+      },
+      "provenance": {
+        "class": "handwritten_regression",
+        "url": "https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "revision": "assessment-2026-12-20",
+        "license": "MIT (authored under repository license)"
+      },
+      "related_issues": []
+    },
+    {
+      "id": "data_config.mfl.incomplete",
+      "language_id": "mfl",
+      "filename": "model.mfl",
+      "category": "incomplete",
+      "old": "version = \"1.0\"\n\nentity \"Customer\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"email\" { type = string(255)  nullable = false }\n  attribute \"credit_limit\" { type = decimal(12, 2)  default = 0 }\n}\n\nentity \"Order\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"customer_id\" { type = uuid  ref = entity.Customer.attribute.id }\n  attribute \"total\" { type = decimal(12, 2) }\n}\n",
+      "new": "version = \"1.0\"\n\nentity \"Customer\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"email\" { type = string(255)  nullable = false }\n  attribute \"credit_limit\" { type = decimal(12, 2)  default = 0 }\n}\n\nentity \"Order\" {\n  tier = logical\n  attribute \"id\" { type = uuid  primary_key = true }\n  attribute \"custo",
+      "expected": {
+        "has_semantic_changes": null,
+        "is_style_only": null,
+        "changes_empty": null
+      },
+      "oracle": {
+        "basis": "A partial-source/boundary input only requires explicit, bounded handling and valid source references; it can remain valid in some grammars and no rejection or semantic verdict is prescribed.",
+        "behavior": "unknown",
+        "limitations": "MFL (Metaforge Modelling Language) declarative model: blocks are identified by their dot-qualified name, assignments by their key, and comments are trivia. MFL is first-party, so the oracle is the language definition in the pinned parser repository (README review model and tree-sitter-mfl grammar), not an independent external suite. These are supplementary source-judged probes, not upstream execution gold."
+      },
+      "provenance": {
+        "class": "handwritten_regression",
+        "url": "https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "revision": "assessment-2026-12-20",
+        "license": "MIT (authored under repository license)"
+      },
+      "related_issues": []
+    },
+    {
+      "id": "data_config.mfl.unicode_value",
+      "language_id": "mfl",
+      "filename": "model.mfl",
+      "category": "unicode",
+      "old": "entity \"Label\" {\n  description = \"λ\"\n}\n",
+      "new": "entity \"Label\" {\n  description = \"μ\"\n}\n",
+      "expected": {
+        "has_semantic_changes": true,
+        "is_style_only": false,
+        "changes_empty": false
+      },
+      "oracle": {
+        "basis": "The description string value changes to a distinct Unicode character. Source: https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "behavior": "changed",
+        "limitations": "MFL (Metaforge Modelling Language) declarative model: blocks are identified by their dot-qualified name, assignments by their key, and comments are trivia. MFL is first-party, so the oracle is the language definition in the pinned parser repository (README review model and tree-sitter-mfl grammar), not an independent external suite. These are supplementary source-judged probes, not upstream execution gold."
+      },
+      "provenance": {
+        "class": "handwritten_regression",
+        "url": "https://github.com/buchochelliq-labs/intentumdiff-metaforge-parser/blob/28073743b3146251cc717430066840351ff3547b/README.md",
+        "revision": "assessment-2026-12-20",
+        "license": "MIT (authored under repository license)"
+      },
+      "related_issues": []
     }
   ]
 }

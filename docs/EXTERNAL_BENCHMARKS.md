@@ -4,7 +4,7 @@ This tranche adds independent source evidence and fixes C/C++ character-literal
 projection. It does not certify the whole release. Work targets
 `release/v0.0.3-rc`; `main` and published packages remain release baselines.
 
-The ledger accounts for all 74 routed language IDs. The executable pilot contains
+The ledger accounts for all 75 routed language IDs. The executable pilot contains
 the first twelve HumanEvalPack tasks in Python, JavaScript, Java, Go, C++ and Rust,
 plus identity, formatting, rename and focused character-literal controls. See the
 [fixture README](../tests/fixtures/external/README.md) for immutable source hashes,
