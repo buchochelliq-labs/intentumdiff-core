@@ -34,6 +34,14 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("scss") => ("scss", "scss_parser.wasm", ".scss"),
         Some("tf") => ("hcl", "terraform_parser.wasm", ".tf"),
         Some("pp") => ("puppet", "puppet_parser.wasm", ".pp"),
+        Some("clj") => ("clojure", "clojure_parser.wasm", ".clj"),
+        Some("r") => ("r", "r_parser.wasm", ".r"),
+        Some("html") => ("html", "html_parser.wasm", ".html"),
+        Some("kt") => ("kotlin", "kotlin_parser.wasm", ".kt"),
+        Some("php") => ("php", "php_parser.wasm", ".php"),
+        Some("lua") => ("lua", "lua_parser.wasm", ".lua"),
+        Some("md") => ("markdown", "markdown_parser.wasm", ".md"),
+        Some("c") => ("c", "cpp_parser.wasm", ".c"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -318,6 +326,177 @@ fn parameter_renames_are_reported_once_per_parameter() {
     }
 }
 
+/// Playground sweep: renaming Go parameters that share a type (`a, b int` -> `x, y int`) reported
+/// the untouched `int` as moved onto itself.
+#[test]
+fn unchanged_shared_parameter_type_is_not_moved() {
+    let diff = review(
+        "a.go",
+        "package main\n\nfunc add(a, b int) int {\n\treturn a + b\n}\n",
+        "package main\n\nfunc add(x, y int) int {\n\treturn x + y\n}\n",
+    );
+    let records = records(&diff);
+    assert!(!records.iter().any(|r| r.starts_with("MOVE")), "{records:?}");
+    assert_eq!(records.iter().filter(|r| r.contains("RENAME")).count(), 2, "{records:?}");
+}
+
+/// Playground sweep: definitions written as ordinary forms are described by their keyword,
+/// not their grammar node (`list_lit('multiply')`, `call('multiply')`, `binary_operator(...)`).
+#[test]
+fn definition_forms_are_described_by_their_keyword() {
+    for (file, old, new, expected) in [
+        ("a.clj", "(defn add [a b] (+ a b))\n",
+         "(defn add [a b] (+ a b))\n\n(defn multiply [a b] (* a b))\n", "Insert -> defn('multiply')"),
+        ("a.ex", "defmodule M do\n  def add(a, b), do: a + b\nend\n",
+         "defmodule M do\n  def add(a, b), do: a + b\n  def multiply(a, b), do: a * b\nend\n",
+         "Insert -> def('multiply')"),
+        ("a.r", "add <- function(a, b) a + b\n",
+         "add <- function(a, b) a + b\n\nmultiply <- function(a, b) a * b\n", "Insert -> function('multiply')"),
+    ] {
+        let records = records(&review(file, old, new));
+        assert!(records.iter().any(|r| r.ends_with(expected)), "{file}: {records:?}");
+        assert!(!records.iter().any(|r| r.contains("list_lit('multiply')")
+            || r.contains("call('multiply')") || r.contains("binary_operator('multiply')")), "{file}: {records:?}");
+    }
+}
+
+/// Playground sweep: a block body rewritten as an expression body (`do ... end` -> `do:`,
+/// dropped braces, `{ return a + b }` -> `= a + b`) read as unrelated deletes and inserts.
+#[test]
+fn block_body_to_expression_body_is_named() {
+    for (file, old, new, expected) in [
+        ("a.ex", "defmodule M do\n  def add(a, b) do\n    a + b\n  end\nend\n",
+         "defmodule M do\n  def add(x, y), do: x + y\nend\n",
+         "Convert block body to expression body: do_block('do a + b end') -> keywords('do: x + y')"),
+        ("a.r", "add <- function(a, b) {\n  a + b\n}\n", "add <- function(x, y) x + y\n",
+         "Convert block body to expression body: braced_expression('{ a + b }') -> binary_operator('x + y')"),
+        ("a.kt", "fun add(a: Int, b: Int): Int {\n    return a + b\n}\n", "fun add(x: Int, y: Int): Int = x + y\n",
+         "Convert block body to expression body: return_statement('return a + b') -> expression_statement('x + y')"),
+    ] {
+        let records = records(&review(file, old, new));
+        assert!(records.iter().any(|r| r.ends_with(expected)), "{file}: {records:?}");
+        assert!(!records.iter().any(|r| r.starts_with("DELETION") || r.starts_with("ADDITION")), "{file}: {records:?}");
+    }
+    // A body whose expression changed is not a change of form.
+    let changed = records(&review("a.ex", "defmodule M do\n  def add(a, b) do\n    a + b\n  end\nend\n",
+        "defmodule M do\n  def add(a, b), do: a * b\nend\n"));
+    assert!(!changed.iter().any(|r| r.contains("Convert block body")), "{changed:?}");
+}
+
+/// Playground sweep: a signature change was reported twice (Python: `Change signature` plus a
+/// `parameters` update) or as loose parts (PHP: each typed parameter and the return type).
+#[test]
+fn signature_changes_say_what_the_signature_became() {
+    let python = records(&review("a.py", "def greet(name):\n    print(name)\n",
+        "def greet(name: str) -> None:\n    print(name)\n"));
+    assert_eq!(python, vec!["REFACTORING CHANGE_SIGNATURE Change signature function_definition('greet'): \
+        'def greet(name)' -> 'def greet(name: str) -> None'"], "{python:?}");
+
+    // A parameter added outright, and the argument added at its call site.
+    let c = records(&review("a.c", "void greet(const char *name) {\n    puts(name);\n}\n\nint main(void) {\n    greet(\"W\");\n    return 0;\n}\n",
+        "void greet(const char *name, bool excited) {\n    puts(name);\n}\n\nint main(void) {\n    greet(\"W\", true);\n    return 0;\n}\n"));
+    assert!(c.iter().any(|r| r.ends_with("Update signature function_definition('greet'): \
+        'void greet(const char *name)' -> 'void greet(const char *name, bool excited)'")), "{c:?}");
+    assert!(c.iter().any(|r| r.ends_with("Insert -> true('true') in call_expression('greet(\"W\", true)')")), "{c:?}");
+
+    let php = records(&review("a.php", "<?php\nfunction greet($name) {\n    echo $name;\n}\n",
+        "<?php\nfunction greet(string $name): void {\n    echo $name;\n}\n"));
+    assert_eq!(php, vec!["MODIFICATION - Update signature function_definition('greet'): \
+        'function greet($name)' -> 'function greet(string $name): void'"], "{php:?}");
+}
+
+/// Playground sweep: Lua repeated a rename as a delete plus insert and left a rewritten call
+/// unnamed and in pieces; Java repeated one rename line per method; Go read an inlined
+/// variable as two deletes and an insert.
+#[test]
+fn renames_and_inlinings_are_reported_once() {
+    let lua = records(&review("a.lua", "function add(a, b)\n    return a + b\nend\n",
+        "function add(x, y)\n    return x + y\nend\n"));
+    assert!(!lua.iter().any(|r| r.starts_with("DELETION") || r.starts_with("ADDITION")), "{lua:?}");
+    assert!(lua.iter().any(|r| r.ends_with("Rename variable 'a' -> 'x'")), "{lua:?}");
+
+    let call = records(&review("a.lua", "function greet(name)\n    print(\"Hello, \" .. name)\nend\n",
+        "function greet(name)\n    print(string.format(\"Hello, %s!\", name))\nend\n"));
+    assert_eq!(call, vec!["MODIFICATION - Update binary_expression('\"Hello, \" .. name') -> \
+        function_call('string.format(\"Hello, %s!\", name)')"], "{call:?}");
+
+    let java = records(&review("A.java",
+        "class C {\n  int add(int a, int b) { return a + b; }\n  int mul(int a, int b) { return a * b; }\n}\n",
+        "class C {\n  int add(int p, int q) { return p + q; }\n  int mul(int p, int q) { return p * q; }\n}\n"));
+    assert!(java.iter().any(|r| r.ends_with("Rename variable 'a' -> 'p' in method_declaration('add')")), "{java:?}");
+    assert!(java.iter().any(|r| r.ends_with("Rename variable 'a' -> 'p' in method_declaration('mul')")), "{java:?}");
+
+    let go = records(&review("a.go",
+        "package main\n\nfunc main() {\n\tresult := add(3, 4)\n\tfmt.Println(result)\n}\n",
+        "package main\n\nfunc main() {\n\tfmt.Println(add(3, 4))\n}\n"));
+    assert_eq!(go, vec!["MODIFICATION - Inline variable 'result': call_expression('fmt.Println(result)') -> \
+        call_expression('fmt.Println(add(3, 4))')"], "{go:?}");
+    // The same inlining beside an added statement arrives as two deletes and an insert.
+    let go = records(&review("a.go",
+        "package main\n\nfunc main() {\n\tresult := add(3, 4)\n\tfmt.Println(result)\n}\n",
+        "package main\n\nfunc main() {\n\tfmt.Println(add(3, 4))\n\tfmt.Println(sub(10, 3))\n}\n"));
+    assert!(go.iter().any(|r| r.contains("Inline variable 'result': ")), "{go:?}");
+    assert!(!go.iter().any(|r| r.starts_with("DELETION")), "{go:?}");
+}
+
+/// Playground sweep: an edited paragraph and a property written in shorthand read as a delete
+/// plus an insert.
+#[test]
+fn similar_sibling_replacements_are_one_update() {
+    let ts = records(&review("a.ts", "function f(id) {\n  return { id: id, name: \"A\" };\n}\n",
+        "function f(id) {\n  return { id, name: \"A\" };\n}\n"));
+    assert_eq!(ts.len(), 1, "{ts:?}");
+    assert!(ts[0].starts_with("MODIFICATION - Use shorthand property: pair('"), "{ts:?}");
+    // An interface inserted above shifts the function; the pair is still found.
+    let ts = records(&review("a.ts", "function f(id) {\n  return { id: id, name: \"A\" };\n}\n",
+        "interface U {\n  id: number;\n}\n\nfunction f(id) {\n  return { id, name: \"A\" };\n}\n"));
+    assert!(ts.iter().any(|r| r.starts_with("MODIFICATION - Use shorthand property: pair('")), "{ts:?}");
+    assert!(!ts.iter().any(|r| r.starts_with("DELETION")), "{ts:?}");
+
+    let md = records(&review("a.md", "# T\n\nWelcome to the docs.\n\n## I\n\nRun it.\n",
+        "# T\n\nWelcome to the docs. This guide helps you get up and running.\n\nNew here.\n\n## I\n\nRun it.\n"));
+    assert!(md.iter().any(|r| r.starts_with("MODIFICATION - Update paragraph('Welcome to the docs.')")), "{md:?}");
+    assert!(!md.iter().any(|r| r.starts_with("DELETION")), "{md:?}");
+}
+
+/// Playground sweep: a renamed CSS property and PowerShell parameters moved into a `param`
+/// block read as a delete plus an insert; an inserted operator expression was named by the
+/// first identifier inside it.
+#[test]
+fn renamed_slots_and_inserted_expressions_are_named() {
+    let css = records(&review("a.css", ".b {\n  background: blue;\n  color: white;\n}\n",
+        ".b {\n  background-color: #2563eb;\n  color: white;\n}\n"));
+    assert!(css.iter().any(|r| r.contains("Update declaration('background') -> declaration('background-color')")), "{css:?}");
+    assert!(!css.iter().any(|r| r.starts_with("DELETION") || r.starts_with("ADDITION")), "{css:?}");
+
+    let hs = records(&review("a.hs", "greet :: String -> String\ngreet name = \"Hello, \" ++ name\n",
+        "greet :: String -> String\ngreet name = \"Hello, \" ++ name ++ \"!\"\n"));
+    assert!(!hs.iter().any(|r| r.contains("infix('name')")), "{hs:?}");
+    assert!(hs.iter().any(|r| r.contains("infix('name ++ \"!\"')")), "{hs:?}");
+}
+
+/// Playground sweep, pattern 6: wrapping existing content in a new element said only
+/// `Insert -> element('header')`; a replacement that re-houses content is not a wrap.
+#[test]
+fn wrapping_existing_content_is_described_as_a_wrap() {
+    let html = records(&review(
+        "a.html",
+        "<body>\n  <h1>Hello</h1>\n  <p>Welcome.</p>\n</body>\n",
+        "<body>\n  <header>\n    <h1>Hello</h1>\n  </header>\n  <p>Welcome.</p>\n</body>\n",
+    ));
+    assert!(html.iter().any(|r| r.ends_with("Wrap element('h1') in element('header')")), "{html:?}");
+    assert!(!html.iter().any(|r| r.contains("Insert -> element('header')")), "{html:?}");
+
+    let js = records(&review("a.js", "var PI = 3.14159;\n", "const PI = 3.14159;\n"));
+    assert!(!js.iter().any(|r| r.contains("Wrap ")), "{js:?}");
+    // ...it is one declaration whose keyword changed, not a delete plus an insert.
+    assert_eq!(
+        js,
+        vec!["MODIFICATION - Update variable_declaration('var PI = 3.14159;') -> lexical_declaration('const PI = 3.14159;')"],
+        "{js:?}"
+    );
+}
+
 /// Playground sweep: Haskell (`variable` binders in `patterns`) and Elixir (parameters in the
 /// `def` head call's `arguments`) reported every parameter and every use as an identifier update.
 #[test]
@@ -424,4 +603,42 @@ fn local_playground_sweep() {
         lines.push(json!({"language": case["language"], "diff": response.get("diff").cloned().unwrap_or(response)}).to_string());
     }
     std::fs::write(out, lines.join("\n")).unwrap();
+}
+
+/// Swapping two named blocks of a block-structured configuration is a move of one of them;
+/// it used to be dropped as a low-signal reorder, leaving an unexplained source change.
+#[test]
+fn swapped_named_blocks_are_a_move() {
+    let block = |name: &str| format!("resource \"aws_s3_bucket\" \"{name}\" {{\n  bucket = \"{name}\"\n}}\n\n");
+    let old = format!("{}{}{}", block("logs"), block("data"), block("tmp"));
+    let new = format!("{}{}{}", block("data"), block("logs"), block("tmp"));
+    let diff = review("main.tf", &old, &new);
+    assert!(diff.get("incomplete").is_none_or(Value::is_null), "{diff}");
+    assert_eq!(
+        records(&diff),
+        ["MOVE - Move block('resource aws_s3_bucket data') from sibling 1 to 0"],
+        "{diff}"
+    );
+}
+
+/// Local debugging aid (no-op unless env vars are set): write the old/new semantic trees of
+/// one source pair. INTENTUMDIFF_TREE_WASM names the component, INTENTUMDIFF_TREE_PAIR a JSON
+/// `{filename, language, old, new}` and INTENTUMDIFF_TREE_OUT the output file.
+#[test]
+fn local_tree_dump() {
+    let (Ok(wasm), Ok(pair), Ok(out)) = (
+        std::env::var("INTENTUMDIFF_TREE_WASM"),
+        std::env::var("INTENTUMDIFF_TREE_PAIR"),
+        std::env::var("INTENTUMDIFF_TREE_OUT"),
+    ) else {
+        return;
+    };
+    let case: Value = serde_json::from_str(&std::fs::read_to_string(pair).unwrap()).unwrap();
+    let name = case["filename"].as_str().unwrap();
+    let (old, new) = crate::run_python_wasm_process_pair(
+        &wasm, case["old"].as_str().unwrap(), "", name, case["new"].as_str().unwrap(), "", name,
+        u64::MAX / 4, 64 << 20, case["language"].as_str().unwrap(),
+    )
+    .unwrap();
+    std::fs::write(out, format!("{old}\n{new}")).unwrap();
 }

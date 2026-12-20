@@ -8,7 +8,7 @@ pub(crate) const MAX_TEXT_CHARS: usize = 120;
 /// Nodes spanning more source than this get no text at all.
 pub(crate) const MAX_SPAN_BYTES: usize = 4096;
 
-fn line_starts(source: &str) -> Vec<usize> {
+pub(crate) fn line_starts(source: &str) -> Vec<usize> {
     let mut starts = vec![0];
     starts.extend(source.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(i, _)| i + 1));
     starts
@@ -48,7 +48,7 @@ fn bounded_pair(old: &str, new: &str) -> Option<(String, String)> {
     Some((bound(old, skip), bound(new, skip)))
 }
 
-fn node_text_full(source: &str, starts: &[usize], node: &SemanticNode) -> Option<String> {
+pub(crate) fn node_text_full(source: &str, starts: &[usize], node: &SemanticNode) -> Option<String> {
     let at = |line: u32, col: u32| -> Option<usize> {
         let offset = starts.get(line as usize)? + col as usize;
         (offset <= source.len() && source.is_char_boundary(offset)).then_some(offset)
@@ -117,12 +117,14 @@ fn fallback_label_text(source: &str, starts: &[usize], node: &SemanticNode) -> O
     // A leaf's label IS its text; when they differ the parser normalised the label or spans a
     // whole source line (T-SQL `select_item('id')` at `SELECT id, name, email`), so the source
     // slice is not a better name. Fallback labels only arise on nodes with children.
-    if node.facts.is_some() || node.label.is_empty() || node.children.is_empty() {
+    if node.facts.is_some() || node.children.is_empty() {
         return None;
     }
     // A fallback label is the node type or a copy of a descendant's label (the first identifier
     // inside); any other label (`select_clause('id, name, email')`) is the parser's own name.
-    let is_fallback = node.label == node.node_type
+    // An empty label on a node with children names nothing at all (Lua `function_call('')`).
+    let is_fallback = node.label.is_empty()
+        || node.label == node.node_type
         || node.descendants().iter().any(|d| d.label == node.label);
     if !is_fallback {
         return None;
@@ -330,5 +332,26 @@ mod tests {
         let mut changes = [modification(&defn, &defn, "Update function_definition('f') -> function_definition('f')")];
         annotate_source_text_drafts(&mut changes, "x = def f():", "x = def f():");
         assert_eq!(changes[0].description, "Update function_definition('f') -> function_definition('f')");
+    }
+}
+
+/// Playground sweep: an inserted or deleted expression labelled by the first name inside it
+/// (`Insert -> infix('name')` for Haskell `name ++ "!"`, `conditional_expression('excited')`)
+/// reads as if that name were inserted. Operator expressions are named by their short text.
+/// Runs after definitions written as operator forms (R `name <- function`) are named.
+pub(crate) fn name_fallback_expression_insertions(changes: &mut [ChangeDraft<'_>], old_source: &str, new_source: &str) {
+    if old_source.is_empty() && new_source.is_empty() {
+        return;
+    }
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    for change in changes.iter_mut().filter(|c| matches!(c.change_type, "ADDITION" | "DELETION")) {
+        let node = change.old_node.or(change.new_node);
+        let operator = node.is_some_and(|n| {
+            crate::node_facts::is_computation_node_type(&n.node_type)
+                || matches!(n.node_type.as_str(), "infix" | "binary" | "infix_expression" | "additive_expression")
+        });
+        if operator {
+            name_fallback_labels(change, old_source, &old_starts, new_source, &new_starts);
+        }
     }
 }

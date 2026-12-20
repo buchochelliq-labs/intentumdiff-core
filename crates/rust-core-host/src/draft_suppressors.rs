@@ -1202,6 +1202,13 @@ pub(crate) fn suppress_candidate_move_noise_drafts(changes: &mut Vec<ChangeDraft
     // when the statement relocated OUT of a container that is itself being DELETED (csharp
     // `name = "guest"` leaving a collapsed `if`, issue #57 Root A), the move IS the edit and
     // must survive. Distinguish by whether the moved node's old container is deleted.
+    let updated_pairs: HashSet<(String, String)> = changes
+        .iter()
+        .filter(|change| matches!(change.change_type, "MODIFICATION" | "REFACTORING"))
+        .filter_map(|change| Some((change.old_node?, change.new_node?)))
+        .filter(|(old, new)| old.label != new.label)
+        .map(|(old, new)| (old.id.clone(), new.id.clone()))
+        .collect();
     let deleted_old_ids: HashSet<&str> = changes
         .iter()
         .filter(|change| change.change_type == "DELETION")
@@ -1218,6 +1225,20 @@ pub(crate) fn suppress_candidate_move_noise_drafts(changes: &mut Vec<ChangeDraft
             }
             if id_ancestor_in_set(old_node.id.as_str(), &deleted_old_ids) {
                 return true;
+            }
+            // Playground sweep (Go `func add(a, b int)` -> `(x, y int)`): the renamed
+            // parameter_declaration was re-matched, so its unchanged `int` surfaced as
+            // `Move type_identifier('int') -> type_identifier('int')`. Same path, same text, same
+            // start, under a parent reported as renamed: nothing moved. (An XML identity-key re-parenting
+            // keeps its parent's label, so that move is kept.)
+            let parent = |id: &str| id.rsplit_once('.').map(|(p, _)| p.to_owned()).unwrap_or_default();
+            if old_node.id == new_node.id
+                && old_node.label == new_node.label
+                && old_node.position.start_line == new_node.position.start_line
+                && old_node.position.start_col == new_node.position.start_col
+                && updated_pairs.contains(&(parent(&old_node.id), parent(&new_node.id)))
+            {
+                return false;
             }
             // A NESTING-DEPTH change is a block-membership change (python dedent: `print(x)`
             // leaving the function body; the off-side rule makes that a behavior change) — the

@@ -93,6 +93,16 @@ pub(crate) fn is_computation_node_type(node_type: &str) -> bool {
             | "augmented_assignment"
             | "augmented_assignment_expression"
             | "compound_assignment_expr"
+    ) || is_interpolation_node_type(node_type)
+}
+
+/// String interpolation evaluates and formats values (`f"{a}"`, `${a}`, `#{a}`), as the
+/// concatenation it replaces does: `"Hello, " + name` -> `f"Hello, {name}"` must not flip
+/// `has_computation` (playground sweep, fix plan step 4).
+pub(crate) fn is_interpolation_node_type(node_type: &str) -> bool {
+    matches!(
+        node_type,
+        "interpolation" | "template_substitution" | "string_interpolation" | "interpolated_string_expression"
     )
 }
 

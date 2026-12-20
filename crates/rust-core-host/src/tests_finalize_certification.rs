@@ -283,7 +283,7 @@ use crate::*;
                     "position": {"start_line": 0, "start_col": 0, "end_line": 5, "end_col": 12}
                 },
                 "refactoring_kind": "CHANGE_SIGNATURE",
-                "description": "Change signature function_definition('discount')"
+                "description": "Change signature function_definition('discount'): 'def discount(subtotal)' -> 'def discount(subtotal, vip=False)'"
             },
             {
                 "old_filename": "billing.py",
@@ -367,7 +367,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Insert -> call('order.get(\"vip\", False)')"
+                "description": "Insert -> call('order.get(\"vip\", False)') in call('discount(subtotal, order.get(\"vip\", False))')"
             }
         ]);
 
