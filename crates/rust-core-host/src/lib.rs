@@ -60,6 +60,7 @@ pub mod host_utils;
 pub mod guardrail_policy;
 mod declaration_facts;
 mod source_text;
+mod value_context;
 pub mod content_class;
 pub mod completeness;
 mod repro_outline;
@@ -1838,6 +1839,7 @@ fn finalize_review_impl(
         }
     }
 
+    value_context::name_value_update_keys(&mut drafts, &old_tree, &new_tree, language);
     let serialized = serialize_change_drafts(&drafts);
     let mut ignored_style_changes = finalization.ignored_style_changes;
     let mut change_groups = finalization.change_groups;

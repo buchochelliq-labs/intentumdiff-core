@@ -24,6 +24,12 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("hs") => ("haskell", "haskell_parser.wasm", ".hs"),
         Some("ex") => ("elixir", "elixir_parser.wasm", ".ex"),
         Some("sql") => ("sql", "sql_parser.wasm", ".sql"),
+        Some("yaml") => ("yaml", "yaml_parser.wasm", ".yaml"),
+        Some("xml") => ("xml", "xml_parser.wasm", ".xml"),
+        Some("toml") => ("toml", "toml_parser.wasm", ".toml"),
+        Some("ml") => ("ocaml", "ocaml_parser.wasm", ".ml"),
+        Some("re") => ("reasonml", "reasonml_parser.wasm", ".re"),
+        Some("scss") => ("scss", "scss_parser.wasm", ".scss"),
         Some("tf") => ("hcl", "terraform_parser.wasm", ".tf"),
         Some("pp") => ("puppet", "puppet_parser.wasm", ".pp"),
         other => panic!("unsupported fixture extension {other:?}"),
@@ -363,4 +369,23 @@ fn sql_clause_and_keyed_container_updates_are_not_repeated() {
 
 fn records_of(file: &str, old: &str, new: &str) -> Vec<String> {
     records(&review(file, old, new))
+}
+
+/// Playground sweep: a changed value did not say which key it belongs to.
+#[test]
+fn value_updates_name_their_key() {
+    for (file, old, new) in [
+        ("a.yaml", "app:\n  version: \"1.0\"\n  host: localhost\n", "app:\n  version: \"2.0\"\n  host: 0.0.0.0\n"),
+        ("a.xml", "<config>\n  <version>1.0</version>\n  <host>localhost</host>\n</config>\n", "<config>\n  <version>2.0</version>\n  <host>0.0.0.0</host>\n</config>\n"),
+        ("a.toml", "[server]\nport = 8080\n", "[server]\nport = 9090\n"),
+        ("a.ml", "let answer = 41\n", "let answer = 42\n"),
+        ("a.re", "let greeting = \"old\";\n", "let greeting = \"new\";\n"),
+        ("a.scss", "$primary: blue;\n.button {\n  color: white;\n  padding: 10px;\n}\n", "$primary: #2563eb;\n.button {\n  color: $white;\n  padding: 8px 16px;\n}\n"),
+    ] {
+        let records = records(&review(file, old, new));
+        assert!(!records.is_empty(), "{file}");
+        for record in &records {
+            assert!(record.contains(" in "), "{file}: value update names no key: {records:#?}");
+        }
+    }
 }
