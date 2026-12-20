@@ -418,7 +418,7 @@ fn renames_and_inlinings_are_reported_once() {
 
     let call = records(&review("a.lua", "function greet(name)\n    print(\"Hello, \" .. name)\nend\n",
         "function greet(name)\n    print(string.format(\"Hello, %s!\", name))\nend\n"));
-    assert_eq!(call, vec!["MODIFICATION - Update binary_expression('\"Hello, \" .. name') -> \
+    assert_eq!(call, vec!["MODIFICATION - Replace string concatenation with a format call: binary_expression('\"Hello, \" .. name') -> \
         function_call('string.format(\"Hello, %s!\", name)')"], "{call:?}");
 
     let java = records(&review("A.java",

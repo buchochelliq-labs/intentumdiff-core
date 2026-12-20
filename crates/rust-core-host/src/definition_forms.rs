@@ -83,13 +83,48 @@ pub(crate) fn name_interpolation_rewrites(changes: &mut [ChangeDraft<'_>], old_s
         ) else {
             continue;
         };
-        if is_concatenation(&old_text) && is_interpolation_of(&new_text, &old_text) && has_interpolation_node(new) {
-            change.description = format!(
-                "Replace string concatenation with interpolation: {}",
-                &change.description["Update ".len()..]
-            );
+        // `println("Hi, " + name)` -> `println("Hi, $name!")`: compare the arguments of one call.
+        let (old_text, new_text) = match (call_parts(&old_text), call_parts(&new_text)) {
+            (Some((old_callee, old_args)), Some((new_callee, new_args))) if old_callee == new_callee => {
+                (old_args.to_owned(), new_args.to_owned())
+            }
+            _ => (old_text, new_text),
+        };
+        if !is_concatenation(&old_text) {
+            continue;
         }
+        let rewrite = if is_interpolation_of(&new_text, &old_text) && has_interpolation_node(new) {
+            "Replace string concatenation with interpolation"
+        } else if is_format_call_of(&new_text, &old_text) {
+            "Replace string concatenation with a format call"
+        } else {
+            continue;
+        };
+        change.description = format!("{rewrite}: {}", &change.description["Update ".len()..]);
     }
+}
+
+/// `callee(args)` (an optional trailing `;`): the callee and the argument text. The callee is
+/// a plain (dotted) name, so the first `(` precedes any string literal.
+fn call_parts(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim().trim_end_matches(';').trim_end();
+    let open = text.find(['(', '"', '\'', '`']).filter(|&i| text.as_bytes()[i] == b'(')?;
+    let callee = text[..open].trim();
+    let is_name = !callee.is_empty()
+        && callee.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | ':'));
+    (is_name && text.ends_with(')')).then(|| (callee, &text[open + 1..text.len() - 1]))
+}
+
+/// `string.format("Hello, %s!", name)`: a call whose first argument is a string with a format
+/// placeholder and whose other arguments use every name the concatenation joined.
+fn is_format_call_of(new_text: &str, old_text: &str) -> bool {
+    let Some((_, args)) = call_parts(new_text) else { return false };
+    let (literals, code) = split_strings(args);
+    let Some(template) = literals.first() else { return false };
+    let placeholder = template.contains('%') || template.contains("{}") || template.contains("{0}");
+    let (_, old_code) = split_strings(old_text);
+    let used = identifiers(&code);
+    placeholder && identifiers(&old_code).iter().all(|name| used.contains(name))
 }
 
 /// The parser's own evidence that the string interpolates: marker text alone (`"${name}"` in a
