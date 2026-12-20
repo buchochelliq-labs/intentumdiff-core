@@ -41,6 +41,7 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("php") => ("php", "php_parser.wasm", ".php"),
         Some("lua") => ("lua", "lua_parser.wasm", ".lua"),
         Some("md") => ("markdown", "markdown_parser.wasm", ".md"),
+        Some("c") => ("c", "cpp_parser.wasm", ".c"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -390,6 +391,13 @@ fn signature_changes_say_what_the_signature_became() {
         "def greet(name: str) -> None:\n    print(name)\n"));
     assert_eq!(python, vec!["REFACTORING CHANGE_SIGNATURE Change signature function_definition('greet'): \
         'def greet(name)' -> 'def greet(name: str) -> None'"], "{python:?}");
+
+    // A parameter added outright, and the argument added at its call site.
+    let c = records(&review("a.c", "void greet(const char *name) {\n    puts(name);\n}\n\nint main(void) {\n    greet(\"W\");\n    return 0;\n}\n",
+        "void greet(const char *name, bool excited) {\n    puts(name);\n}\n\nint main(void) {\n    greet(\"W\", true);\n    return 0;\n}\n"));
+    assert!(c.iter().any(|r| r.ends_with("Update signature function_definition('greet'): \
+        'void greet(const char *name)' -> 'void greet(const char *name, bool excited)'")), "{c:?}");
+    assert!(c.iter().any(|r| r.ends_with("Insert -> true('true') in call_expression('greet(\"W\", true)')")), "{c:?}");
 
     let php = records(&review("a.php", "<?php\nfunction greet($name) {\n    echo $name;\n}\n",
         "<?php\nfunction greet(string $name): void {\n    echo $name;\n}\n"));

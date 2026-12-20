@@ -545,10 +545,14 @@ pub(crate) fn describe_signature_changes<'a>(
         });
         let old_fn = match signature {
             Some(i) => changes[i].old_node,
-            None => old_fns
-                .iter()
-                .copied()
-                .find(|o| o.id == new_fn.id && o.node_type == new_fn.node_type && o.label == new_fn.label),
+            // The function at the same place, or (it shifted) the only one of that name.
+            None => {
+                let same = |o: &&SemanticNode| o.node_type == new_fn.node_type && o.label == new_fn.label;
+                old_fns.iter().copied().find(|o| o.id == new_fn.id && same(o)).or_else(|| {
+                    let mut named = old_fns.iter().copied().filter(same);
+                    named.next().filter(|_| named.next().is_none())
+                })
+            }
         };
         let Some(old_fn) = old_fn else { continue };
         let (Some((old_header, old_body)), Some((new_header, new_body))) = (
@@ -581,7 +585,13 @@ pub(crate) fn describe_signature_changes<'a>(
                 }
                 drop.extend(header_edits);
             }
-            None if header_edits.len() >= 2 => {
+            // Two or more loose header edits, or a parameter added or removed outright.
+            None if header_edits.len() >= 2
+                || header_edits.iter().any(|i| {
+                    matches!(changes[*i].change_type, "ADDITION" | "DELETION")
+                        && changes[*i].old_node.or(changes[*i].new_node).is_some_and(|n| n.node_type.contains("parameter"))
+                }) =>
+            {
                 let confidence = header_edits.iter().map(|i| changes[*i].confidence).fold(1.0f64, f64::min);
                 drop.extend(header_edits);
                 additions.push(ChangeDraft {
@@ -1096,4 +1106,40 @@ pub(crate) fn pair_renamed_slots(changes: &mut Vec<ChangeDraft<'_>>) {
             format!("Update {} -> {}", named(old), named(new))
         }
     });
+}
+
+/// Playground sweep: an argument added at a call site read `Insert -> true('true')`. An
+/// inserted or deleted direct argument says which call it belongs to.
+pub(crate) fn place_argument_edits(
+    changes: &mut [ChangeDraft<'_>],
+    old_tree: &SemanticNode,
+    new_tree: &SemanticNode,
+    old_source: &str,
+    new_source: &str,
+) {
+    use crate::source_text::{line_starts, node_text_full};
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    let parent = |id: &str| id.rsplit_once('.').map(|(p, _)| p.to_owned());
+    for change in changes.iter_mut() {
+        let (node, tree, source, starts) = match change.change_type {
+            "ADDITION" => (change.new_node, new_tree, new_source, &new_starts),
+            "DELETION" => (change.old_node, old_tree, old_source, &old_starts),
+            _ => continue,
+        };
+        let Some(node) = node else { continue };
+        if change.description.contains(" in ") {
+            continue;
+        }
+        let Some(list) = parent(&node.id).and_then(|p| node_with_id(tree, &p)) else { continue };
+        if !matches!(list.node_type.as_str(), "argument_list" | "arguments" | "actual_parameters" | "value_arguments") {
+            continue;
+        }
+        let Some(call) = parent(&list.id).and_then(|p| node_with_id(tree, &p)) else { continue };
+        let Some(text) = node_text_full(source, starts, call) else { continue };
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.chars().count() <= 60 {
+            change.description =
+                format!("{} in {}('{}')", change.description, call.node_type, text.replace('\'', "\\'"));
+        }
+    }
 }

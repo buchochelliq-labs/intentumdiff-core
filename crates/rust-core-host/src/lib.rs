@@ -9977,6 +9977,7 @@ fn finalize_python_review_drafts<'a>(
     definition_forms::name_body_form_changes(changes, old_tree, new_tree, old_source, new_source);
     definition_forms::describe_signature_changes(changes, old_tree, new_tree, old_source, new_source);
     definition_forms::name_inlined_variables(changes, old_source, new_source);
+    definition_forms::place_argument_edits(changes, old_tree, new_tree, old_source, new_source);
     definition_forms::place_repeated_renames(changes, new_tree);
     sort_candidate_drafts(changes);
 }

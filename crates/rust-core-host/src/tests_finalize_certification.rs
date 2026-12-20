@@ -367,7 +367,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Insert -> call('order.get(\"vip\", False)')"
+                "description": "Insert -> call('order.get(\"vip\", False)') in call('discount(subtotal, order.get(\"vip\", False))')"
             }
         ]);
 
