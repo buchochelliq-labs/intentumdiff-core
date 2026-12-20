@@ -2948,6 +2948,12 @@ pub(crate) fn suppress_low_signal_reorders_drafts(
         if matches!(node_type, "jsx_component" | "section" | "markdown_section") {
             return true;
         }
+        // A labelled block is a declared entity in block-structured configuration and
+        // modelling languages (a Terraform `resource`, a MetaForge `crm_field`). A code
+        // block carries no name of its own, so its label is empty or the type itself.
+        if node_type == "block" && !node.label.is_empty() && node.label != "block" {
+            return true;
+        }
         matches!(node_type, "export_statement" | "export_default_declaration")
             && node.children.iter().any(|child| {
                 let ct = child.node_type.to_lowercase();

@@ -605,6 +605,22 @@ fn local_playground_sweep() {
     std::fs::write(out, lines.join("\n")).unwrap();
 }
 
+/// Swapping two named blocks of a block-structured configuration is a move of one of them;
+/// it used to be dropped as a low-signal reorder, leaving an unexplained source change.
+#[test]
+fn swapped_named_blocks_are_a_move() {
+    let block = |name: &str| format!("resource \"aws_s3_bucket\" \"{name}\" {{\n  bucket = \"{name}\"\n}}\n\n");
+    let old = format!("{}{}{}", block("logs"), block("data"), block("tmp"));
+    let new = format!("{}{}{}", block("data"), block("logs"), block("tmp"));
+    let diff = review("main.tf", &old, &new);
+    assert!(diff.get("incomplete").is_none_or(Value::is_null), "{diff}");
+    assert_eq!(
+        records(&diff),
+        ["MOVE - Move block('resource aws_s3_bucket data') from sibling 1 to 0"],
+        "{diff}"
+    );
+}
+
 /// Local debugging aid (no-op unless env vars are set): write the old/new semantic trees of
 /// one source pair. INTENTUMDIFF_TREE_WASM names the component, INTENTUMDIFF_TREE_PAIR a JSON
 /// `{filename, language, old, new}` and INTENTUMDIFF_TREE_OUT the output file.
