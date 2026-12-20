@@ -640,6 +640,19 @@ fn declaration_form_rewrites_are_named() {
     );
 }
 
+/// Playground sweep: annotating an attribute assignment was a bare update.
+#[test]
+fn an_added_type_annotation_is_named() {
+    assert_eq!(
+        records_of(
+            "a.py",
+            "class C:\n    def f(self):\n        self.count = 0\n",
+            "class C:\n    def f(self):\n        self.count: int = 0\n",
+        ),
+        ["ADDITION - Add type annotation 'int' to assignment('self.count: int = 0')"]
+    );
+}
+
 /// A truncated statement (`return 1;` -> `return`) loses its value. The lost value used to be
 /// folded into the statement's same-label modification, which was then dropped as redundant,
 /// leaving an incomplete review with nothing reported.

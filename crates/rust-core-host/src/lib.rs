@@ -9975,6 +9975,7 @@ fn finalize_python_review_drafts<'a>(
     source_text::name_fallback_expression_insertions(changes, old_source, new_source);
     definition_forms::name_interpolation_rewrites(changes, old_source, new_source);
     definition_forms::name_declaration_form_changes(changes, old_source, new_source);
+    definition_forms::name_annotation_insertions(changes, old_tree, new_tree, old_source, new_source);
     definition_forms::name_wrapping_insertions(changes, old_tree, new_tree);
     definition_forms::name_body_form_changes(changes, old_tree, new_tree, old_source, new_source);
     definition_forms::describe_signature_changes(changes, old_tree, new_tree, old_source, new_source);

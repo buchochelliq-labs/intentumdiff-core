@@ -204,6 +204,47 @@ mod tests {
     }
 }
 
+/// `self.count = 0` -> `self.count: int = 0` reported on its own as `Insert -> type('int')`:
+/// a type annotation added to (or removed from) a variable binding names the binding.
+pub(crate) fn name_annotation_insertions(
+    changes: &mut [ChangeDraft<'_>],
+    old_tree: &SemanticNode,
+    new_tree: &SemanticNode,
+    old_source: &str,
+    new_source: &str,
+) {
+    use crate::source_text::{line_starts, node_text_full};
+    fn find<'a>(node: &'a SemanticNode, id: &str) -> Option<&'a SemanticNode> {
+        if node.id == id {
+            return Some(node);
+        }
+        node.children.iter().find(|c| id == c.id || id.starts_with(&format!("{}.", c.id))).and_then(|c| find(c, id))
+    }
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    for change in changes.iter_mut() {
+        let (verb, node, tree, source, starts) = match (change.change_type, change.old_node, change.new_node) {
+            ("ADDITION", None, Some(new)) => ("Add", new, new_tree, new_source, &new_starts),
+            ("DELETION", Some(old), None) => ("Remove", old, old_tree, old_source, &old_starts),
+            _ => continue,
+        };
+        if !matches!(node.node_type.as_str(), "type" | "type_annotation") {
+            continue;
+        }
+        let Some(parent) = node.id.rsplit_once('.').and_then(|(parent, _)| find(tree, parent)) else { continue };
+        if !matches!(parent.node_type.as_str(), "assignment" | "variable_declarator" | "public_field_definition") {
+            continue;
+        }
+        let Some(text) = node_text_full(source, starts, parent) else { continue };
+        let text = text.lines().next().unwrap_or_default().trim().replace('\'', "\\'");
+        change.description = format!(
+            "{verb} type annotation '{}' {} {}('{text}')",
+            node.label.replace('\'', "\\'"),
+            if verb == "Add" { "to" } else { "from" },
+            parent.node_type,
+        );
+    }
+}
+
 /// Playground sweep, pattern 6: wrapping existing content (`<h1>` moved into a new `<header>`)
 /// read `Insert -> element('header')`, hiding that nothing inside is new. When an inserted node's
 /// every child already existed (same structural hash, no more copies than before), describe it
@@ -277,12 +318,32 @@ fn declaring_keyword(text: &str) -> Option<(&str, &str)> {
     (!rest.is_empty() && !word.is_empty() && word.chars().all(|c| c.is_ascii_lowercase())).then_some((word, rest))
 }
 
-/// Playground sweep: two declaration rewrites read as bare node-type updates.
+/// `self.count = 0` -> `self.count: int = 0`: the only difference between two nodes of one
+/// type is a type annotation child added (or removed); every other child is unchanged.
+fn annotation_change(old: &SemanticNode, new: &SemanticNode, rest: &str) -> Option<String> {
+    let is_annotation = |n: &SemanticNode| matches!(n.node_type.as_str(), "type" | "type_annotation");
+    let others = |n: &SemanticNode| {
+        n.children.iter().filter(|c| !is_annotation(c)).map(|c| c.structural_hash.clone()).collect::<Vec<_>>()
+    };
+    if others(old) != others(new) {
+        return None;
+    }
+    let old_annotations: Vec<&SemanticNode> = old.children.iter().filter(|c| is_annotation(c)).collect();
+    let new_annotations: Vec<&SemanticNode> = new.children.iter().filter(|c| is_annotation(c)).collect();
+    match (old_annotations.as_slice(), new_annotations.as_slice()) {
+        ([], [added]) => Some(format!("Add type annotation '{}': {rest}", added.label.replace('\'', "\\'"))),
+        ([removed], []) => Some(format!("Remove type annotation '{}': {rest}", removed.label.replace('\'', "\\'"))),
+        _ => None,
+    }
+}
+
+/// Playground sweep: declaration rewrites read as bare node-type updates.
 /// - `var PI = 3.14;` -> `const PI = 3.14;`: two declarations whose text differs only in the
 ///   leading keyword change that keyword.
 /// - `function greet(name) {...}` -> `const greet = (name) => ...`: a function declaration
 ///   replaced by a variable declaration binding the same name to an arrow function is that
 ///   conversion. The body may also change, so both stay MODIFICATIONs.
+/// - `self.count = 0` -> `self.count: int = 0` adds a type annotation.
 pub(crate) fn name_declaration_form_changes(changes: &mut [ChangeDraft<'_>], old_source: &str, new_source: &str) {
     use crate::source_text::{line_starts, node_text_full};
     let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
@@ -305,6 +366,12 @@ pub(crate) fn name_declaration_form_changes(changes: &mut [ChangeDraft<'_>], old
                     continue;
                 }
             }
+        }
+        if old.node_type == new.node_type {
+            if let Some(description) = annotation_change(old, new, &change.description["Update ".len()..]) {
+                change.description = description;
+            }
+            continue;
         }
         if old.node_type != "function_declaration" || !matches!(new.node_type.as_str(), "lexical_declaration" | "variable_declaration") {
             continue;
