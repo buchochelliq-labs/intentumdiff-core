@@ -9970,6 +9970,7 @@ fn finalize_python_review_drafts<'a>(
     definition_forms::name_definition_forms(changes, language);
     definition_forms::name_interpolation_rewrites(changes, old_source, new_source);
     definition_forms::name_wrapping_insertions(changes, old_tree, new_tree);
+    definition_forms::name_body_form_changes(changes, old_tree, new_tree, old_source, new_source);
     sort_candidate_drafts(changes);
 }
 

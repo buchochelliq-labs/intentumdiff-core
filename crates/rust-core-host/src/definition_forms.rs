@@ -332,3 +332,163 @@ pub(crate) fn pair_rekeyworded_declarations(changes: &mut Vec<ChangeDraft<'_>>) 
     });
     changes.extend(additions);
 }
+
+/// Bodies whose braces, `do ... end` or `return` frame one expression. Their content is
+/// compared after the frame is stripped and every name is blanked, so the renames reported on
+/// their own do not hide that the expression is the same.
+const BLOCK_BODY_TYPES: &[&str] =
+    &["do_block", "braced_expression", "block", "function_body", "statement_block", "compound_statement"];
+
+fn body_shape(text: &str) -> String {
+    let mut body = text.trim();
+    loop {
+        let before = body;
+        for prefix in ["do:", "{", "=", "->", "return", "do"] {
+            if let Some(rest) = body.strip_prefix(prefix) {
+                let word = prefix.chars().all(|c| c.is_ascii_alphabetic());
+                if !word || !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+                    body = rest.trim_start();
+                }
+            }
+        }
+        for suffix in ["end", "}", ";"] {
+            if let Some(rest) = body.strip_suffix(suffix) {
+                let word = suffix.chars().all(|c| c.is_ascii_alphabetic());
+                if !word || !rest.ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                    body = rest.trim_end();
+                }
+            }
+        }
+        if body == before {
+            break;
+        }
+    }
+    let mut shape = String::new();
+    let mut in_name = false;
+    for c in body.chars() {
+        if c.is_alphanumeric() || c == '_' {
+            if !in_name {
+                shape.push('_');
+            }
+            in_name = true;
+        } else {
+            in_name = false;
+            if !c.is_whitespace() {
+                shape.push(c);
+            }
+        }
+    }
+    shape
+}
+
+fn node_with_id<'a>(node: &'a SemanticNode, id: &str) -> Option<&'a SemanticNode> {
+    if node.id == id {
+        return Some(node);
+    }
+    node.children
+        .iter()
+        .find(|c| id.starts_with(&format!("{}.", c.id)) || c.id == id)
+        .and_then(|c| node_with_id(c, id))
+}
+
+/// Playground sweep: `def add(a, b) do a + b end` -> `def add(x, y), do: x + y` read as
+/// `Delete do_block` plus `Insert -> keywords`; R's dropped braces as `Delete
+/// binary_operator('a')`; Kotlin's `return a + b` -> `= x + y` as a bare statement update.
+/// When a block body and the expression that replaces it hold the same expression, say the
+/// body changed form.
+pub(crate) fn name_body_form_changes<'a>(
+    changes: &mut Vec<ChangeDraft<'a>>,
+    old_tree: &'a SemanticNode,
+    new_tree: &'a SemanticNode,
+    old_source: &str,
+    new_source: &str,
+) {
+    use crate::source_text::{line_starts, node_text_full};
+    const PREFIX: &str = "Convert block body to expression body: ";
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    let old_text = |n: &SemanticNode| node_text_full(old_source, &old_starts, n).unwrap_or_default();
+    let new_text = |n: &SemanticNode| node_text_full(new_source, &new_starts, n).unwrap_or_default();
+    let shown = |n: &SemanticNode, text: String| {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let text = if text.is_empty() || text.chars().count() > 60 { n.label.clone() } else { text };
+        format!("{}('{}')", n.node_type, text.replace('\'', "\\'"))
+    };
+    let parent = |id: &str| id.rsplit_once('.').map(|(p, _)| p.to_owned());
+    let is_block = |n: &SemanticNode| BLOCK_BODY_TYPES.contains(&n.node_type.as_str());
+
+    // `return a + b` -> `x + y` in place.
+    for change in changes.iter_mut() {
+        let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
+        if change.change_type == "MODIFICATION"
+            && old.node_type == "return_statement"
+            && new.node_type != "return_statement"
+            && !change.description.starts_with(PREFIX)
+            // Line-granular parsers (Kotlin) give the statement's text as its label.
+            && !body_shape(&old.label).is_empty()
+            && (body_shape(&old_text(old)) == body_shape(&new_text(new)) || body_shape(&old.label) == body_shape(&new.label))
+        {
+            change.description = format!("{PREFIX}{}", change.description.trim_start_matches("Update "));
+        }
+    }
+
+    let mut used = std::collections::HashSet::new();
+    let mut merged = Vec::new();
+    for (i, deletion) in changes.iter().enumerate() {
+        let Some(deleted) = deletion.old_node.filter(|_| deletion.change_type == "DELETION") else { continue };
+        if is_block(deleted) {
+            // A deleted block and an inserted expression in the same definition.
+            let Some(scope) = parent(&deleted.id) else { continue };
+            let shape = body_shape(&old_text(deleted));
+            if shape.is_empty() {
+                continue;
+            }
+            let candidates: Vec<usize> = changes
+                .iter()
+                .enumerate()
+                .filter(|(j, c)| {
+                    !used.contains(j)
+                        && c.change_type == "ADDITION"
+                        && c.new_node.is_some_and(|n| {
+                            !is_block(n) && n.id.starts_with(&format!("{scope}.")) && body_shape(&new_text(n)) == shape
+                        })
+                })
+                .map(|(j, _)| j)
+                .collect();
+            if let [j] = candidates.as_slice() {
+                used.insert(i);
+                used.insert(*j);
+                merged.push((deleted, changes[*j].new_node.unwrap(), deletion.confidence.min(changes[*j].confidence)));
+            }
+        } else if let Some(block) = parent(&deleted.id).and_then(|p| node_with_id(old_tree, &p)).filter(|b| is_block(b)) {
+            // The braces went and the expression now stands where the block stood.
+            let Some(new) = node_with_id(new_tree, &block.id) else { continue };
+            let shape = body_shape(&old_text(block));
+            if !is_block(new) && !shape.is_empty() && body_shape(&new_text(new)) == shape {
+                used.insert(i);
+                merged.push((block, new, deletion.confidence));
+            }
+        }
+    }
+    if merged.is_empty() {
+        return;
+    }
+    let mut index = 0usize;
+    changes.retain(|_| {
+        let keep = !used.contains(&index);
+        index += 1;
+        keep
+    });
+    for (old, new, confidence) in merged {
+        changes.push(ChangeDraft {
+            change_type: "MODIFICATION",
+            old_node: Some(old),
+            new_node: Some(new),
+            old_index: None,
+            new_index: None,
+            confidence,
+            description: format!("{PREFIX}{} -> {}", shown(old, old_text(old)), shown(new, new_text(new))),
+            refactoring_kind: None,
+            text_diff: None,
+        });
+    }
+}

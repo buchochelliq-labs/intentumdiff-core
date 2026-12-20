@@ -37,6 +37,7 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("clj") => ("clojure", "clojure_parser.wasm", ".clj"),
         Some("r") => ("r", "r_parser.wasm", ".r"),
         Some("html") => ("html", "html_parser.wasm", ".html"),
+        Some("kt") => ("kotlin", "kotlin_parser.wasm", ".kt"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -353,6 +354,29 @@ fn definition_forms_are_described_by_their_keyword() {
         assert!(!records.iter().any(|r| r.contains("list_lit('multiply')")
             || r.contains("call('multiply')") || r.contains("binary_operator('multiply')")), "{file}: {records:?}");
     }
+}
+
+/// Playground sweep: a block body rewritten as an expression body (`do ... end` -> `do:`,
+/// dropped braces, `{ return a + b }` -> `= a + b`) read as unrelated deletes and inserts.
+#[test]
+fn block_body_to_expression_body_is_named() {
+    for (file, old, new, expected) in [
+        ("a.ex", "defmodule M do\n  def add(a, b) do\n    a + b\n  end\nend\n",
+         "defmodule M do\n  def add(x, y), do: x + y\nend\n",
+         "Convert block body to expression body: do_block('do a + b end') -> keywords('do: x + y')"),
+        ("a.r", "add <- function(a, b) {\n  a + b\n}\n", "add <- function(x, y) x + y\n",
+         "Convert block body to expression body: braced_expression('{ a + b }') -> binary_operator('x + y')"),
+        ("a.kt", "fun add(a: Int, b: Int): Int {\n    return a + b\n}\n", "fun add(x: Int, y: Int): Int = x + y\n",
+         "Convert block body to expression body: return_statement('return a + b') -> expression_statement('x + y')"),
+    ] {
+        let records = records(&review(file, old, new));
+        assert!(records.iter().any(|r| r.ends_with(expected)), "{file}: {records:?}");
+        assert!(!records.iter().any(|r| r.starts_with("DELETION") || r.starts_with("ADDITION")), "{file}: {records:?}");
+    }
+    // A body whose expression changed is not a change of form.
+    let changed = records(&review("a.ex", "defmodule M do\n  def add(a, b) do\n    a + b\n  end\nend\n",
+        "defmodule M do\n  def add(a, b), do: a * b\nend\n"));
+    assert!(!changed.iter().any(|r| r.contains("Convert block body")), "{changed:?}");
 }
 
 /// Playground sweep, pattern 6: wrapping existing content in a new element said only
