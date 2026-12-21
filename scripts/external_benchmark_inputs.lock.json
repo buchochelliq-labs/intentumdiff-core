@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "registry_commit": "8e1f63819755b1b6b528807f3c2b8049e564ce8b",
+  "registry_commit": "590a2564293278641fc83ef94dd030a77ba9ce15",
   "published_distribution": "intentumdiff-python==0.0.2b2",
   "components": {
     "cpp_parser.wasm": {
@@ -541,11 +541,11 @@
     },
     "dart_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-dart-parser",
-      "commit": "97f90d350c9fe35ef04d1c98e503c197ae9c2d8d",
-      "artifact_id": 16297790731,
+      "commit": "6e6e293f66542f62f9ce2345775e9c513d8946da",
+      "artifact_id": 17394524566,
       "archive_member": "intentumdiff_dart_parser.wasm",
-      "archive_sha256": "275dd607e4c8a81848515b61d7d605aabb0a0aa97b0639fe025e04f69724cd04",
-      "component_sha256": "fba6030ba22eed10dbe3a524a7b77965ed71698ba50ce80cffd7b676b9d7e00d"
+      "archive_sha256": "fd5e43022437435ee1eeee1a039abab572a0bd1520e45f082ee35044c36fa542",
+      "component_sha256": "9a9189fca12b2347ec6c0926851946b1028c470b9623d66bef4eb72b724ab065"
     },
     "css_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-css-parser",
