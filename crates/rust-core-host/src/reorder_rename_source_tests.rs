@@ -688,3 +688,21 @@ fn local_tree_dump() {
     .unwrap();
     std::fs::write(out, format!("{old}\n{new}")).unwrap();
 }
+
+/// Playground sweep: a square rewritten as a power, and a parameter taken by const reference,
+/// were bare updates.
+#[test]
+fn power_and_const_reference_rewrites_are_named() {
+    assert_eq!(
+        records_of("a.rs", "fn sq(n: i32) -> i32 {\n    n * n\n}\n", "fn sq(n: i32) -> i32 {\n    n.pow(2)\n}\n"),
+        ["MODIFICATION - Replace self-multiplication with a power: binary_expression('n * n') -> call_expression('n.pow(2)')"]
+    );
+    assert_eq!(
+        records_of(
+            "a.cpp",
+            "void greet(std::string name) {\n  print(name);\n}\n",
+            "void greet(const std::string& name) {\n  print(name);\n}\n",
+        ),
+        ["MODIFICATION - Pass 'name' by const reference: parameter_declaration('std::string name') -> parameter_declaration('const std::string& name')"]
+    );
+}

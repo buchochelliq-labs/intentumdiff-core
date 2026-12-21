@@ -221,6 +221,21 @@ mod tests {
     }
 
     #[test]
+    fn squares_and_const_reference_parameters_are_recognised() {
+        assert!(is_square_rewrite("n * n", "n.pow(2)"));
+        assert!(is_square_rewrite("x*x", "Math.pow(x, 2)"));
+        assert!(is_square_rewrite("self.r * self.r", "self.r ** 2"));
+        assert!(!is_square_rewrite("n * m", "n.pow(2)"));
+        assert!(!is_square_rewrite("n * n * n", "n.pow(3)"));
+        assert!(!is_square_rewrite("n * n", "n.pow(3)"));
+        assert_eq!(const_reference_parameter("std::string name", "const std::string& name").as_deref(), Some("name"));
+        assert_eq!(const_reference_parameter("Widget w", "const Widget &w").as_deref(), Some("w"));
+        assert_eq!(const_reference_parameter("std::string name", "const std::string name"), None);
+        assert_eq!(const_reference_parameter("std::string name", "const std::string& other"), None);
+        assert_eq!(const_reference_parameter("std::string name", "const std::string&& name"), None);
+    }
+
+    #[test]
     fn concatenation_to_a_format_call_is_recognised() {
         for (old, new) in [
             ("\"Hello, \" .. name", "string.format(\"Hello, %s!\", name)"),
@@ -398,6 +413,45 @@ fn annotation_change(old: &SemanticNode, new: &SemanticNode, rest: &str) -> Opti
     }
 }
 
+/// `n * n` -> `n.pow(2)` (or `pow(n, 2)`, `n ** 2`, `n ^ 2`): a self-multiplication
+/// rewritten as a power.
+fn is_square_rewrite(old_text: &str, new_text: &str) -> bool {
+    let compact = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let Some((left, right)) = old_text.split_once('*') else { return false };
+    let base = compact(left);
+    if base.is_empty() || base != compact(right) || !base.chars().all(|c| c.is_alphanumeric() || "_.".contains(c)) {
+        return false;
+    }
+    let new = compact(new_text);
+    [format!("{base}.pow(2)"), format!("{base}.powi(2)"), format!("{base}**2"), format!("{base}^2")]
+        .iter()
+        .any(|form| &new == form)
+        || new.ends_with(&format!("pow({base},2)"))
+}
+
+/// `std::string name` -> `const std::string& name`: a parameter now taken by const reference.
+/// Returns the parameter's name.
+fn const_reference_parameter(old_text: &str, new_text: &str) -> Option<String> {
+    let new_rest = new_text.trim().strip_prefix("const ")?;
+    if !new_rest.contains('&') || new_rest.contains("&&") || old_text.contains('&') || old_text.trim_start().starts_with("const ") {
+        return None;
+    }
+    let compact = |t: &str| t.chars().filter(|c| !c.is_whitespace() && *c != '&').collect::<String>();
+    if compact(old_text) != compact(new_rest) {
+        return None;
+    }
+    let name = old_text.trim().rsplit(|c: char| c.is_whitespace() || c == '*').next()?;
+    (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')).then(|| name.to_string())
+}
+
+/// Text-level rewrites named before the structural ones.
+fn rewrite_name(old_text: &str, new_text: &str) -> Option<String> {
+    if is_square_rewrite(old_text, new_text) {
+        return Some("Replace self-multiplication with a power".to_string());
+    }
+    const_reference_parameter(old_text, new_text).map(|name| format!("Pass '{name}' by const reference"))
+}
+
 /// Playground sweep: declaration rewrites read as bare node-type updates.
 /// - `var PI = 3.14;` -> `const PI = 3.14;`: two declarations whose text differs only in the
 ///   leading keyword change that keyword.
@@ -427,6 +481,12 @@ pub(crate) fn name_declaration_form_changes(changes: &mut [ChangeDraft<'_>], old
                     continue;
                 }
             }
+        }
+        let old_text = node_text_full(old_source, &old_starts, old).unwrap_or_default();
+        let new_text = node_text_full(new_source, &new_starts, new).unwrap_or_default();
+        if let Some(description) = rewrite_name(&old_text, &new_text) {
+            change.description = format!("{description}: {}", &change.description["Update ".len()..]);
+            continue;
         }
         if old.node_type == new.node_type {
             if let Some(description) = annotation_change(old, new, &change.description["Update ".len()..]) {
