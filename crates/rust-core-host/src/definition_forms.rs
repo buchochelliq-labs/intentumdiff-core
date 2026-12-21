@@ -269,6 +269,9 @@ mod tests {
         assert_eq!(const_reference_parameter("std::string name", "const std::string name"), None);
         assert_eq!(const_reference_parameter("std::string name", "const std::string& other"), None);
         assert_eq!(const_reference_parameter("std::string name", "const std::string&& name"), None);
+        assert_eq!(rewrite_name("A, B: Integer", "const A, B: Integer").as_deref(), Some("Make const"));
+        assert_eq!(rewrite_name("const A: Integer", "const const A: Integer"), None);
+        assert_eq!(rewrite_name("A: Integer", "const B: Integer"), None);
     }
 
     #[test]
@@ -485,7 +488,13 @@ fn rewrite_name(old_text: &str, new_text: &str) -> Option<String> {
     if is_square_rewrite(old_text, new_text) {
         return Some("Replace self-multiplication with a power".to_string());
     }
-    const_reference_parameter(old_text, new_text).map(|name| format!("Pass '{name}' by const reference"))
+    if let Some(name) = const_reference_parameter(old_text, new_text) {
+        return Some(format!("Pass '{name}' by const reference"));
+    }
+    // Delphi `A, B: Integer` -> `const A, B: Integer`: the same text behind a new `const`.
+    let (old_text, new_text) = (old_text.trim(), new_text.trim());
+    (!old_text.is_empty() && !old_text.starts_with("const ") && new_text.strip_prefix("const ") == Some(old_text))
+        .then(|| "Make const".to_string())
 }
 
 /// Playground sweep: declaration rewrites read as bare node-type updates.
