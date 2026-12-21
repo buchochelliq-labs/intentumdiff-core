@@ -43,6 +43,7 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("md") => ("markdown", "markdown_parser.wasm", ".md"),
         Some("c") => ("c", "cpp_parser.wasm", ".c"),
         Some("as") => ("assemblyscript", "assemblyscript_parser.wasm", ".as"),
+        Some("groovy") => ("groovy", "groovy_parser.wasm", ".groovy"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -705,4 +706,26 @@ fn power_and_const_reference_rewrites_are_named() {
         ),
         ["MODIFICATION - Pass 'name' by const reference: parameter_declaration('std::string name') -> parameter_declaration('const std::string& name')"]
     );
+}
+
+/// Codex review on #367: a Java return type swapped for one the parser keeps is not added.
+#[test]
+fn a_swapped_java_return_type_is_not_an_added_one() {
+    let records = records_of(
+        "a.java",
+        "class A {\n  int f() {\n    return 1;\n  }\n}\n",
+        "class A {\n  String f() {\n    return 1;\n  }\n}\n",
+    );
+    assert!(!records.iter().any(|r| r.contains("Add return type")), "{records:#?}");
+}
+
+/// Playground sweep: a Groovy parameter's declared type (groovy-parser#10) read as a bare insert.
+#[test]
+fn groovy_declared_types_are_named() {
+    let records = records_of(
+        "a.groovy",
+        "def greet(name) {\n    println name\n}\n",
+        "def greet(String name) {\n    println name\n}\n",
+    );
+    assert_eq!(records, ["ADDITION - Add type annotation 'String' to formal_parameter('String name')"], "{records:#?}");
 }

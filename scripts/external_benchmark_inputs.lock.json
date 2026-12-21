@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "registry_commit": "590a2564293278641fc83ef94dd030a77ba9ce15",
+  "registry_commit": "62e0833f3d34dece2aa17058ff853b032e76df7f",
   "published_distribution": "intentumdiff-python==0.0.2b2",
   "components": {
     "cpp_parser.wasm": {
@@ -157,11 +157,11 @@
     },
     "groovy_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-groovy-parser",
-      "commit": "304b091b286ddf6958b37a5827a44c64e5fc27b7",
-      "artifact_id": 16260287705,
+      "commit": "b03c54188ed39097e3df7aca29077799b6f5af6b",
+      "artifact_id": 17398794075,
       "archive_member": "intentumdiff_groovy_parser.wasm",
-      "archive_sha256": "f6939411b8057c3439327e9c48ad349bfcf3fda21bd0b8a4aae8dcf31cda7c9a",
-      "component_sha256": "9141a812373d6a9796d687e525a48b9dc89ddeb2223b52edc265f4e6596bdcdb"
+      "archive_sha256": "3af27006999353e2c434b7e44e2d88f9216062538b14efaf80aa7f4f0e37583d",
+      "component_sha256": "39c65382a4286ea34d9419327ff24f51efa3dba0eefa5d2d12a6be2835b0bd8e"
     },
     "kotlin_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-kotlin-parser",
@@ -213,11 +213,11 @@
     },
     "odin_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-odin-parser",
-      "commit": "dc4711383dd12051f29dc5ea6c2c33fc750af4ef",
-      "artifact_id": 16261921352,
+      "commit": "9078c6bd287925b81bc9d5e0c62e3701993fd84c",
+      "artifact_id": 17357478735,
       "archive_member": "intentumdiff_odin_parser.wasm",
-      "archive_sha256": "0944243494668bc37041d60aec4f74f74eae531516e7a9bc9981300579251197",
-      "component_sha256": "2205a1ca00ce778da8ac098484143fc636655cd7068a46677ac6ba7c89101e3c"
+      "archive_sha256": "6605ac9909be6e63c2275037347397c317eaf9eface94068488e8ac8d914d301",
+      "component_sha256": "7c28ad5faa074a362da17fee4a42b6386d71cbbb25f3ebc42c69754d61be7d6f"
     },
     "perl_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-perl-parser",
@@ -325,11 +325,11 @@
     },
     "tsql_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-tsql-parser",
-      "commit": "51c704bf08b03def8e386533064237351d6429f8",
-      "artifact_id": 16262364452,
+      "commit": "63a9efecc5428d381ff2bac943e0b2415eefeffc",
+      "artifact_id": 17355236610,
       "archive_member": "intentumdiff_tsql_parser.wasm",
-      "archive_sha256": "18ff971bddc407a59f6704ff3814eebd4f315d0ea6f518b0b30d4b5df5a93c18",
-      "component_sha256": "88428ca5f474fa498c4996e5b760989bb3e5bf039ee69fccb42379c686ff1d42"
+      "archive_sha256": "e9c402be918e14ec4ae4d4a847fd7c811ea8d9517adf753e4a3449b355314b97",
+      "component_sha256": "54a98ab8dc55a031f35cec739cc0dcd5cabcd27afa50b0718cb6c22e6b4049d2"
     },
     "vbnet_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-vbnet-parser",

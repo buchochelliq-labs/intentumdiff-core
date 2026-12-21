@@ -85,6 +85,8 @@ TIER_C_COMPONENTS = [
     "php",
     # A rename-only replacement and a rewritten call are each reported once.
     "lua",
+    # Declared types on Groovy parameters are named (groovy-parser#10).
+    "groovy",
 ]
 
 

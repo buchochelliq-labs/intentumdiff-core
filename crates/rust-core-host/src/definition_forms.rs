@@ -269,6 +269,9 @@ mod tests {
         assert_eq!(const_reference_parameter("std::string name", "const std::string name"), None);
         assert_eq!(const_reference_parameter("std::string name", "const std::string& other"), None);
         assert_eq!(const_reference_parameter("std::string name", "const std::string&& name"), None);
+        assert_eq!(rewrite_name("A, B: Integer", "const A, B: Integer").as_deref(), Some("Make const"));
+        assert_eq!(rewrite_name("const A: Integer", "const const A: Integer"), None);
+        assert_eq!(rewrite_name("A: Integer", "const B: Integer"), None);
     }
 
     #[test]
@@ -339,11 +342,71 @@ pub(crate) fn name_annotation_insertions(
             ("DELETION", Some(old), None) => ("Remove", old, old_tree, old_source, &old_starts),
             _ => continue,
         };
-        if !matches!(node.node_type.as_str(), "type" | "type_annotation") {
+        let declared_type = matches!(
+            node.node_type.as_str(),
+            "type_identifier" | "integral_type" | "floating_point_type" | "boolean_type"
+        );
+        if !declared_type && !matches!(node.node_type.as_str(), "type" | "type_annotation") {
             continue;
         }
         let Some(parent) = node.id.rsplit_once('.').and_then(|(parent, _)| find(tree, parent)) else { continue };
-        if !matches!(parent.node_type.as_str(), "assignment" | "variable_declarator" | "public_field_definition") {
+        // Groovy `def add(a)` -> `int add(a)`: a declared return type on an untyped definition.
+        if declared_type && matches!(parent.node_type.as_str(), "function_definition" | "method_declaration") {
+            // Only when the definition on the other side declared no return type (`def add`), not
+            // a type the parser does not keep (`int f()` -> `String f()` in Java).
+            let (other_tree, other_source, other_starts) = if verb == "Add" {
+                (old_tree, old_source, &old_starts)
+            } else {
+                (new_tree, new_source, &new_starts)
+            };
+            fn untyped_definition<'a>(node: &'a SemanticNode, label: &str, source: &str, starts: &[usize]) -> bool {
+                const MODIFIERS: &[&str] =
+                    &["def", "public", "private", "protected", "static", "final", "abstract", "synchronized"];
+                let header_untyped = || {
+                    let text = node_text_full(source, starts, node).unwrap_or_default();
+                    let head = text.split('(').next().unwrap_or_default();
+                    let mut words: Vec<&str> = head.split_whitespace().collect();
+                    words.last() == Some(&label) && {
+                        words.pop();
+                        words.iter().all(|w| MODIFIERS.contains(w))
+                    }
+                };
+                (matches!(node.node_type.as_str(), "function_definition" | "method_declaration")
+                    && node.label == label
+                    && header_untyped())
+                    || node.children.iter().any(|c| untyped_definition(c, label, source, starts))
+            }
+            if !untyped_definition(other_tree, &parent.label, other_source, other_starts) {
+                continue;
+            }
+            change.description = format!(
+                "{verb} return type '{}' {} {}('{}')",
+                node.label.replace('\'', "\\'"),
+                if verb == "Add" { "to" } else { "from" },
+                parent.node_type,
+                parent.label.replace('\'', "\\'"),
+            );
+            continue;
+        }
+        let annotated = if declared_type {
+            // Only when the same parameter on the other side was untyped (`name`), not a
+            // type the parser does not keep (`int x` -> `String x` in Java).
+            let (other_tree, other_source, other_starts) = if verb == "Add" {
+                (old_tree, old_source, &old_starts)
+            } else {
+                (new_tree, new_source, &new_starts)
+            };
+            fn untyped<'a>(node: &'a SemanticNode, label: &str, source: &str, starts: &[usize]) -> bool {
+                (node.node_type == "formal_parameter"
+                    && node.label == label
+                    && node_text_full(source, starts, node).is_some_and(|t| t.trim() == label))
+                    || node.children.iter().any(|c| untyped(c, label, source, starts))
+            }
+            parent.node_type == "formal_parameter" && untyped(other_tree, &parent.label, other_source, other_starts)
+        } else {
+            matches!(parent.node_type.as_str(), "assignment" | "variable_declarator" | "public_field_definition")
+        };
+        if !annotated {
             continue;
         }
         let Some(text) = node_text_full(source, starts, parent) else { continue };
@@ -485,7 +548,13 @@ fn rewrite_name(old_text: &str, new_text: &str) -> Option<String> {
     if is_square_rewrite(old_text, new_text) {
         return Some("Replace self-multiplication with a power".to_string());
     }
-    const_reference_parameter(old_text, new_text).map(|name| format!("Pass '{name}' by const reference"))
+    if let Some(name) = const_reference_parameter(old_text, new_text) {
+        return Some(format!("Pass '{name}' by const reference"));
+    }
+    // Delphi `A, B: Integer` -> `const A, B: Integer`: the same text behind a new `const`.
+    let (old_text, new_text) = (old_text.trim(), new_text.trim());
+    (!old_text.is_empty() && !old_text.starts_with("const ") && new_text.strip_prefix("const ") == Some(old_text))
+        .then(|| "Make const".to_string())
 }
 
 /// Playground sweep: declaration rewrites read as bare node-type updates.
