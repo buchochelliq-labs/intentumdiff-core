@@ -69,7 +69,12 @@ pub(crate) fn name_definition_forms(changes: &mut [ChangeDraft<'_>], language: &
 /// the new side is one interpolated string that uses every name the old side joined, say so.
 /// The change stays a MODIFICATION: the text inside may differ (`!`), so no refactoring
 /// (behaviour-preserving) claim is made.
-pub(crate) fn name_interpolation_rewrites(changes: &mut [ChangeDraft<'_>], old_source: &str, new_source: &str) {
+pub(crate) fn name_interpolation_rewrites(
+    changes: &mut [ChangeDraft<'_>],
+    old_source: &str,
+    new_source: &str,
+    language: &str,
+) {
     use crate::source_text::{line_starts, node_text_full};
     let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
     for change in changes.iter_mut() {
@@ -93,7 +98,9 @@ pub(crate) fn name_interpolation_rewrites(changes: &mut [ChangeDraft<'_>], old_s
         if !is_concatenation(&old_text) {
             continue;
         }
-        let rewrite = if is_interpolation_of(&new_text, &old_text) && has_interpolation_node(new) {
+        let rewrite = if is_interpolation_of(&new_text, &old_text)
+            && (has_interpolation_node(new) || language_interpolates(language, &new_text))
+        {
             "Replace string concatenation with interpolation"
         } else if is_format_call_of(&new_text, &old_text) {
             "Replace string concatenation with a format call"
@@ -141,6 +148,23 @@ fn has_interpolation_node(node: &SemanticNode) -> bool {
     crate::node_facts::is_interpolation_node_type(&node.node_type)
         || evaluates_name
         || node.children.iter().any(has_interpolation_node)
+}
+
+/// Parsers that keep a statement as one leaf (Kotlin, Swift, VB.NET) give no string node to
+/// check. For these languages the literal's own syntax is unambiguous: Kotlin evaluates `$name`
+/// and `${...}` in every double-quoted string, Swift `\(...)`, VB.NET and C# a `$"..."` string.
+fn language_interpolates(language: &str, text: &str) -> bool {
+    let (literals, code) = split_strings(text);
+    let [literal] = literals.as_slice() else { return false };
+    let bytes = literal.as_bytes();
+    match language {
+        "kotlin" => literal.starts_with('"') && bytes.windows(2).any(|w| {
+            w[0] == b'$' && (w[1] == b'{' || w[1].is_ascii_alphabetic() || w[1] == b'_')
+        }),
+        "swift" => literal.starts_with('"') && literal.contains("\\("),
+        "vbnet" | "csharp" => code.trim() == "$" && literal.contains('{'),
+        _ => false,
+    }
 }
 
 /// Split `text` outside string literals: the string literals and the code between them.
@@ -197,7 +221,8 @@ fn is_interpolation_of(new_text: &str, old_text: &str) -> bool {
     let interpolates = literal.contains("${")
         || literal.contains("#{")
         || literal.contains('{') && !prefix.is_empty()
-        || literal.contains('$');
+        || literal.contains('$')
+        || literal.contains("\\(");
     let (_, old_code) = split_strings(old_text);
     interpolates && identifiers(&old_code).iter().all(|name| literal.contains(name))
 }
@@ -218,6 +243,17 @@ mod tests {
         ] {
             assert!(is_concatenation(old) && is_interpolation_of(new, old), "{old} -> {new}");
         }
+    }
+
+    #[test]
+    fn leaf_statement_languages_interpolate_by_syntax() {
+        assert!(language_interpolates("kotlin", "\"Hello, $name!\""));
+        assert!(language_interpolates("kotlin", "\"Hello, ${user.name}!\""));
+        assert!(!language_interpolates("kotlin", "\"costs $5\""));
+        assert!(language_interpolates("swift", "\"Hello, \\(name)!\""));
+        assert!(language_interpolates("vbnet", "$\"Hello, {name}!\""));
+        assert!(!language_interpolates("vbnet", "\"Hello, {name}!\""));
+        assert!(!language_interpolates("python", "\"Hello, ${name}!\""));
     }
 
     #[test]
