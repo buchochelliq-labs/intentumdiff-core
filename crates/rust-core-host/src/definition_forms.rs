@@ -352,6 +352,33 @@ pub(crate) fn name_annotation_insertions(
         let Some(parent) = node.id.rsplit_once('.').and_then(|(parent, _)| find(tree, parent)) else { continue };
         // Groovy `def add(a)` -> `int add(a)`: a declared return type on an untyped definition.
         if declared_type && matches!(parent.node_type.as_str(), "function_definition" | "method_declaration") {
+            // Only when the definition on the other side declared no return type (`def add`), not
+            // a type the parser does not keep (`int f()` -> `String f()` in Java).
+            let (other_tree, other_source, other_starts) = if verb == "Add" {
+                (old_tree, old_source, &old_starts)
+            } else {
+                (new_tree, new_source, &new_starts)
+            };
+            fn untyped_definition<'a>(node: &'a SemanticNode, label: &str, source: &str, starts: &[usize]) -> bool {
+                const MODIFIERS: &[&str] =
+                    &["def", "public", "private", "protected", "static", "final", "abstract", "synchronized"];
+                let header_untyped = || {
+                    let text = node_text_full(source, starts, node).unwrap_or_default();
+                    let head = text.split('(').next().unwrap_or_default();
+                    let mut words: Vec<&str> = head.split_whitespace().collect();
+                    words.last() == Some(&label) && {
+                        words.pop();
+                        words.iter().all(|w| MODIFIERS.contains(w))
+                    }
+                };
+                (matches!(node.node_type.as_str(), "function_definition" | "method_declaration")
+                    && node.label == label
+                    && header_untyped())
+                    || node.children.iter().any(|c| untyped_definition(c, label, source, starts))
+            }
+            if !untyped_definition(other_tree, &parent.label, other_source, other_starts) {
+                continue;
+            }
             change.description = format!(
                 "{verb} return type '{}' {} {}('{}')",
                 node.label.replace('\'', "\\'"),
