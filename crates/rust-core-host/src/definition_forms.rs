@@ -342,11 +342,44 @@ pub(crate) fn name_annotation_insertions(
             ("DELETION", Some(old), None) => ("Remove", old, old_tree, old_source, &old_starts),
             _ => continue,
         };
-        if !matches!(node.node_type.as_str(), "type" | "type_annotation") {
+        let declared_type = matches!(
+            node.node_type.as_str(),
+            "type_identifier" | "integral_type" | "floating_point_type" | "boolean_type"
+        );
+        if !declared_type && !matches!(node.node_type.as_str(), "type" | "type_annotation") {
             continue;
         }
         let Some(parent) = node.id.rsplit_once('.').and_then(|(parent, _)| find(tree, parent)) else { continue };
-        if !matches!(parent.node_type.as_str(), "assignment" | "variable_declarator" | "public_field_definition") {
+        // Groovy `def add(a)` -> `int add(a)`: a declared return type on an untyped definition.
+        if declared_type && matches!(parent.node_type.as_str(), "function_definition" | "method_declaration") {
+            change.description = format!(
+                "{verb} return type '{}' {} {}('{}')",
+                node.label.replace('\'', "\\'"),
+                if verb == "Add" { "to" } else { "from" },
+                parent.node_type,
+                parent.label.replace('\'', "\\'"),
+            );
+            continue;
+        }
+        let annotated = if declared_type {
+            // Only when the same parameter on the other side was untyped (`name`), not a
+            // type the parser does not keep (`int x` -> `String x` in Java).
+            let (other_tree, other_source, other_starts) = if verb == "Add" {
+                (old_tree, old_source, &old_starts)
+            } else {
+                (new_tree, new_source, &new_starts)
+            };
+            fn untyped<'a>(node: &'a SemanticNode, label: &str, source: &str, starts: &[usize]) -> bool {
+                (node.node_type == "formal_parameter"
+                    && node.label == label
+                    && node_text_full(source, starts, node).is_some_and(|t| t.trim() == label))
+                    || node.children.iter().any(|c| untyped(c, label, source, starts))
+            }
+            parent.node_type == "formal_parameter" && untyped(other_tree, &parent.label, other_source, other_starts)
+        } else {
+            matches!(parent.node_type.as_str(), "assignment" | "variable_declarator" | "public_field_definition")
+        };
+        if !annotated {
             continue;
         }
         let Some(text) = node_text_full(source, starts, parent) else { continue };
