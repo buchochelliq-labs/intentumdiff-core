@@ -83,13 +83,53 @@ pub(crate) fn name_interpolation_rewrites(changes: &mut [ChangeDraft<'_>], old_s
         ) else {
             continue;
         };
-        if is_concatenation(&old_text) && is_interpolation_of(&new_text, &old_text) && has_interpolation_node(new) {
-            change.description = format!(
-                "Replace string concatenation with interpolation: {}",
-                &change.description["Update ".len()..]
-            );
+        // `println("Hi, " + name)` -> `println("Hi, $name!")`: compare the arguments of one call.
+        let (old_text, new_text) = match (call_parts(&old_text), call_parts(&new_text)) {
+            (Some((old_callee, old_args)), Some((new_callee, new_args))) if old_callee == new_callee => {
+                (old_args.to_owned(), new_args.to_owned())
+            }
+            _ => (old_text, new_text),
+        };
+        if !is_concatenation(&old_text) {
+            continue;
         }
+        let rewrite = if is_interpolation_of(&new_text, &old_text) && has_interpolation_node(new) {
+            "Replace string concatenation with interpolation"
+        } else if is_format_call_of(&new_text, &old_text) {
+            "Replace string concatenation with a format call"
+        } else {
+            continue;
+        };
+        change.description = format!("{rewrite}: {}", &change.description["Update ".len()..]);
     }
+}
+
+/// `callee(args)` (an optional trailing `;`): the callee and the argument text. The callee is
+/// a plain (dotted) name, so the first `(` precedes any string literal.
+fn call_parts(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim().trim_end_matches(';').trim_end();
+    let open = text.find(['(', '"', '\'', '`']).filter(|&i| text.as_bytes()[i] == b'(')?;
+    let callee = text[..open].trim();
+    let is_name = !callee.is_empty()
+        && callee.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | ':'));
+    (is_name && text.ends_with(')')).then(|| (callee, &text[open + 1..text.len() - 1]))
+}
+
+/// `string.format("Hello, %s!", name)`: a formatting call (`format`, `sprintf`, ...) whose first
+/// argument is a string with a format placeholder and whose other arguments use every name the
+/// concatenation joined. `string.gsub("%s", ...)` is not formatting.
+fn is_format_call_of(new_text: &str, old_text: &str) -> bool {
+    let Some((callee, args)) = call_parts(new_text) else { return false };
+    let function = callee.rsplit(['.', ':']).next().unwrap_or(callee).to_ascii_lowercase();
+    if !(function.contains("format") || matches!(function.as_str(), "sprintf" | "printf" | "fprintf")) {
+        return false;
+    }
+    let (literals, code) = split_strings(args);
+    let Some(template) = literals.first().filter(|t| args.trim_start().starts_with(**t)) else { return false };
+    let placeholder = template.contains('%') || template.contains("{}") || template.contains("{0}");
+    let (_, old_code) = split_strings(old_text);
+    let used = identifiers(&code);
+    placeholder && identifiers(&old_code).iter().all(|name| used.contains(name))
 }
 
 /// The parser's own evidence that the string interpolates: marker text alone (`"${name}"` in a
@@ -181,6 +221,27 @@ mod tests {
     }
 
     #[test]
+    fn concatenation_to_a_format_call_is_recognised() {
+        for (old, new) in [
+            ("\"Hello, \" .. name", "string.format(\"Hello, %s!\", name)"),
+            ("\"Hello, \" + name + \"\\n\"", "format(\"Hello, %s!\\n\", name)"),
+            ("'Hello, ' + Name", "Format('Hello, %s!', [Name])"),
+        ] {
+            assert!(is_concatenation(old) && is_format_call_of(new, old), "{old} -> {new}");
+        }
+        for (old, new) in [
+            ("\"Hello, \" + name", "format(\"Hello, %s!\", other)"),
+            ("\"Hello, \" .. name", "string.gsub(\"Hello, %s\", name, \"\")"),
+            ("\"Hello, \" + name", "send(name, \"100% complete\")"),
+            ("\"Hello, \" + name", "format(name, \"%s\")"),
+        ] {
+            assert!(!is_format_call_of(new, old), "{old} -> {new}");
+        }
+        assert_eq!(call_parts("println(\"Hi, \" + name);"), Some(("println", "\"Hi, \" + name")));
+        assert_eq!(call_parts("\"(\" + name"), None);
+    }
+
+    #[test]
     fn interpolation_needs_the_parsers_evidence() {
         let leaf = |t: &str, l: &str, children: Vec<SemanticNode>| SemanticNode {
             id: "0".into(), node_type: t.into(), label: l.into(),
@@ -201,6 +262,47 @@ mod tests {
         assert!(!is_interpolation_of("\"Hello, name\"", "\"Hello, \" + name"));
         assert!(!is_interpolation_of("println(\"Hello, $name\")", "\"Hello, \" + name"));
         assert!(!is_interpolation_of("f\"Hello, {user}\"", "\"Hello, \" + name"));
+    }
+}
+
+/// `self.count = 0` -> `self.count: int = 0` reported on its own as `Insert -> type('int')`:
+/// a type annotation added to (or removed from) a variable binding names the binding.
+pub(crate) fn name_annotation_insertions(
+    changes: &mut [ChangeDraft<'_>],
+    old_tree: &SemanticNode,
+    new_tree: &SemanticNode,
+    old_source: &str,
+    new_source: &str,
+) {
+    use crate::source_text::{line_starts, node_text_full};
+    fn find<'a>(node: &'a SemanticNode, id: &str) -> Option<&'a SemanticNode> {
+        if node.id == id {
+            return Some(node);
+        }
+        node.children.iter().find(|c| id == c.id || id.starts_with(&format!("{}.", c.id))).and_then(|c| find(c, id))
+    }
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    for change in changes.iter_mut() {
+        let (verb, node, tree, source, starts) = match (change.change_type, change.old_node, change.new_node) {
+            ("ADDITION", None, Some(new)) => ("Add", new, new_tree, new_source, &new_starts),
+            ("DELETION", Some(old), None) => ("Remove", old, old_tree, old_source, &old_starts),
+            _ => continue,
+        };
+        if !matches!(node.node_type.as_str(), "type" | "type_annotation") {
+            continue;
+        }
+        let Some(parent) = node.id.rsplit_once('.').and_then(|(parent, _)| find(tree, parent)) else { continue };
+        if !matches!(parent.node_type.as_str(), "assignment" | "variable_declarator" | "public_field_definition") {
+            continue;
+        }
+        let Some(text) = node_text_full(source, starts, parent) else { continue };
+        let text = text.lines().next().unwrap_or_default().trim().replace('\'', "\\'");
+        change.description = format!(
+            "{verb} type annotation '{}' {} {}('{text}')",
+            node.label.replace('\'', "\\'"),
+            if verb == "Add" { "to" } else { "from" },
+            parent.node_type,
+        );
     }
 }
 
@@ -266,6 +368,85 @@ pub(crate) fn name_wrapping_insertions(changes: &mut [ChangeDraft<'_>], old_tree
             wrapped.push(format!("{} more", content.len() - 3));
         }
         change.description = format!("Wrap {} in {}", wrapped.join(", "), named(node));
+    }
+}
+
+/// A declaration's source text split into its leading keyword (`var`, `let`, `const`, `val`)
+/// and the rest.
+fn declaring_keyword(text: &str) -> Option<(&str, &str)> {
+    let (word, rest) = text.split_once(char::is_whitespace)?;
+    let rest = rest.trim_start();
+    (!rest.is_empty() && !word.is_empty() && word.chars().all(|c| c.is_ascii_lowercase())).then_some((word, rest))
+}
+
+/// `self.count = 0` -> `self.count: int = 0`: the only difference between two nodes of one
+/// type is a type annotation child added (or removed); every other child is unchanged.
+fn annotation_change(old: &SemanticNode, new: &SemanticNode, rest: &str) -> Option<String> {
+    let is_annotation = |n: &SemanticNode| matches!(n.node_type.as_str(), "type" | "type_annotation");
+    let others = |n: &SemanticNode| {
+        n.children.iter().filter(|c| !is_annotation(c)).map(|c| c.structural_hash.clone()).collect::<Vec<_>>()
+    };
+    if others(old) != others(new) {
+        return None;
+    }
+    let old_annotations: Vec<&SemanticNode> = old.children.iter().filter(|c| is_annotation(c)).collect();
+    let new_annotations: Vec<&SemanticNode> = new.children.iter().filter(|c| is_annotation(c)).collect();
+    match (old_annotations.as_slice(), new_annotations.as_slice()) {
+        ([], [added]) => Some(format!("Add type annotation '{}': {rest}", added.label.replace('\'', "\\'"))),
+        ([removed], []) => Some(format!("Remove type annotation '{}': {rest}", removed.label.replace('\'', "\\'"))),
+        _ => None,
+    }
+}
+
+/// Playground sweep: declaration rewrites read as bare node-type updates.
+/// - `var PI = 3.14;` -> `const PI = 3.14;`: two declarations whose text differs only in the
+///   leading keyword change that keyword.
+/// - `function greet(name) {...}` -> `const greet = (name) => ...`: a function declaration
+///   replaced by a variable declaration binding the same name to an arrow function is that
+///   conversion. The body may also change, so both stay MODIFICATIONs.
+/// - `self.count = 0` -> `self.count: int = 0` adds a type annotation.
+pub(crate) fn name_declaration_form_changes(changes: &mut [ChangeDraft<'_>], old_source: &str, new_source: &str) {
+    use crate::source_text::{line_starts, node_text_full};
+    let (old_starts, new_starts) = (line_starts(old_source), line_starts(new_source));
+    for change in changes.iter_mut() {
+        if change.change_type != "MODIFICATION" || !change.description.starts_with("Update ") {
+            continue;
+        }
+        let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
+        if old.node_type.ends_with("declaration") && new.node_type.ends_with("declaration") {
+            let old_text = node_text_full(old_source, &old_starts, old).unwrap_or_default();
+            let new_text = node_text_full(new_source, &new_starts, new).unwrap_or_default();
+            if let (Some((from, old_rest)), Some((to, new_rest))) =
+                (declaring_keyword(&old_text), declaring_keyword(&new_text))
+            {
+                if from != to && old_rest == new_rest {
+                    change.description = format!(
+                        "Change declaration keyword {from} -> {to}: {}",
+                        &change.description["Update ".len()..]
+                    );
+                    continue;
+                }
+            }
+        }
+        if old.node_type == new.node_type {
+            if let Some(description) = annotation_change(old, new, &change.description["Update ".len()..]) {
+                change.description = description;
+            }
+            continue;
+        }
+        if old.node_type != "function_declaration" || !matches!(new.node_type.as_str(), "lexical_declaration" | "variable_declaration") {
+            continue;
+        }
+        let [declarator] = new.children.as_slice() else { continue };
+        let binds_arrow = declarator.node_type == "variable_declarator"
+            && declarator.label == old.label
+            && declarator.children.iter().any(|c| c.node_type == "arrow_function");
+        if binds_arrow {
+            change.description = format!(
+                "Convert function to arrow function: {}",
+                &change.description["Update ".len()..]
+            );
+        }
     }
 }
 

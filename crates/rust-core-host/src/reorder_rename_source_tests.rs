@@ -418,7 +418,7 @@ fn renames_and_inlinings_are_reported_once() {
 
     let call = records(&review("a.lua", "function greet(name)\n    print(\"Hello, \" .. name)\nend\n",
         "function greet(name)\n    print(string.format(\"Hello, %s!\", name))\nend\n"));
-    assert_eq!(call, vec!["MODIFICATION - Update binary_expression('\"Hello, \" .. name') -> \
+    assert_eq!(call, vec!["MODIFICATION - Replace string concatenation with a format call: binary_expression('\"Hello, \" .. name') -> \
         function_call('string.format(\"Hello, %s!\", name)')"], "{call:?}");
 
     let java = records(&review("A.java",
@@ -493,7 +493,7 @@ fn wrapping_existing_content_is_described_as_a_wrap() {
     // ...it is one declaration whose keyword changed, not a delete plus an insert.
     assert_eq!(
         js,
-        vec!["MODIFICATION - Update variable_declaration('var PI = 3.14159;') -> lexical_declaration('const PI = 3.14159;')"],
+        vec!["MODIFICATION - Change declaration keyword var -> const: variable_declaration('var PI = 3.14159;') -> lexical_declaration('const PI = 3.14159;')"],
         "{js:?}"
     );
 }
@@ -619,6 +619,37 @@ fn swapped_named_blocks_are_a_move() {
         records(&diff),
         ["MOVE - Move block('resource aws_s3_bucket data') from sibling 1 to 0"],
         "{diff}"
+    );
+}
+
+/// Playground sweep: `var` -> `const` and a function declaration rewritten as an arrow function
+/// were bare node-type updates.
+#[test]
+fn declaration_form_rewrites_are_named() {
+    assert_eq!(
+        records_of("a.js", "var PI = 3.14159;\n", "const PI = 3.14159;\n"),
+        ["MODIFICATION - Change declaration keyword var -> const: variable_declaration('var PI = 3.14159;') -> lexical_declaration('const PI = 3.14159;')"]
+    );
+    assert_eq!(
+        records_of(
+            "a.js",
+            "function area(r) {\n  return r * r;\n}\n",
+            "const area = (r) => r * r;\n",
+        ),
+        ["MODIFICATION - Convert function to arrow function: function_declaration('area') -> lexical_declaration('const area = (r) => r * r;')"]
+    );
+}
+
+/// Playground sweep: annotating an attribute assignment was a bare update.
+#[test]
+fn an_added_type_annotation_is_named() {
+    assert_eq!(
+        records_of(
+            "a.py",
+            "class C:\n    def f(self):\n        self.count = 0\n",
+            "class C:\n    def f(self):\n        self.count: int = 0\n",
+        ),
+        ["ADDITION - Add type annotation 'int' to assignment('self.count: int = 0')"]
     );
 }
 
