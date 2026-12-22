@@ -402,7 +402,33 @@ pub(crate) fn name_annotation_insertions(
                     && node_text_full(source, starts, node).is_some_and(|t| t.trim() == label))
                     || node.children.iter().any(|c| untyped(c, label, source, starts))
             }
-            parent.node_type == "formal_parameter" && untyped(other_tree, &parent.label, other_source, other_starts)
+            // Groovy `def count = 1` -> `int count = 1`: the same declaration on the other side
+            // declared no type. Read from its source, not its children: the parser drops `def`,
+            // and Java's drops a primitive (`int count` -> `Integer count` is not an added type).
+            fn untyped_declaration(
+                node: &SemanticNode,
+                node_type: &str,
+                label: &str,
+                source: &str,
+                starts: &[usize],
+            ) -> bool {
+                const MODIFIERS: &[&str] =
+                    &["def", "public", "private", "protected", "static", "final", "transient", "volatile"];
+                let head_untyped = || {
+                    let text = node_text_full(source, starts, node).unwrap_or_default();
+                    let head = text.split(['=', ';']).next().unwrap_or_default();
+                    let mut words: Vec<&str> = head.split_whitespace().collect();
+                    words.last() == Some(&label) && {
+                        words.pop();
+                        words.iter().all(|w| MODIFIERS.contains(w))
+                    }
+                };
+                (node.node_type == node_type && node.label == label && head_untyped())
+                    || node.children.iter().any(|c| untyped_declaration(c, node_type, label, source, starts))
+            }
+            (parent.node_type == "formal_parameter" && untyped(other_tree, &parent.label, other_source, other_starts))
+                || (matches!(parent.node_type.as_str(), "local_variable_declaration" | "field_declaration")
+                    && untyped_declaration(other_tree, &parent.node_type, &parent.label, other_source, other_starts))
         } else {
             matches!(parent.node_type.as_str(), "assignment" | "variable_declarator" | "public_field_definition")
         };
