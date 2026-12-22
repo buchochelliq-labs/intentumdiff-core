@@ -1,0 +1,1349 @@
+{
+ "corpus": "tests/fixtures/language_assessment (767 cases, both sides)",
+ "languages": {
+  "abap": {
+   "categorised": 100,
+   "categorised_types": 3,
+   "node_types": 13,
+   "nodes": 203,
+   "unknown_types": {
+    "arithmetic_expression": 2,
+    "assignment_statement": 15,
+    "data_declaration": 18,
+    "form": 4,
+    "initializer": 4,
+    "numeric_literal": 15,
+    "report": 20,
+    "signature": 4,
+    "string_literal": 2,
+    "write_statement": 19
+   }
+  },
+  "adf": {
+   "categorised": 325,
+   "categorised_types": 4,
+   "node_types": 14,
+   "nodes": 947,
+   "unknown_types": {
+    "activity": 54,
+    "array_field": 54,
+    "depends_on": 13,
+    "input_dataset": 13,
+    "object_field": 28,
+    "output_dataset": 13,
+    "parameter": 13,
+    "pipeline": 15,
+    "property": 311,
+    "string_field": 108
+   }
+  },
+  "asciidoc": {
+   "categorised": 44,
+   "categorised_types": 1,
+   "node_types": 8,
+   "nodes": 88,
+   "unknown_types": {
+    "anchor": 4,
+    "asciidoc_document": 20,
+    "image": 4,
+    "include_directive": 2,
+    "section_level_1": 11,
+    "section_level_2": 2,
+    "section_level_3": 1
+   }
+  },
+  "asm": {
+   "categorised": 18,
+   "categorised_types": 1,
+   "node_types": 3,
+   "nodes": 141,
+   "unknown_types": {
+    "instruction": 99,
+    "label": 24
+   }
+  },
+  "assemblyscript": {
+   "categorised": 89,
+   "categorised_types": 6,
+   "node_types": 13,
+   "nodes": 135,
+   "unknown_types": {
+    "*": 1,
+    "**": 5,
+    "+": 3,
+    "-": 1,
+    "binary_expression": 10,
+    "predefined_type": 2,
+    "statement_block": 24
+   }
+  },
+  "astro": {
+   "categorised": 22,
+   "categorised_types": 2,
+   "node_types": 9,
+   "nodes": 108,
+   "unknown_types": {
+    "astro_component": 20,
+    "declaration_value": 10,
+    "frontmatter_block": 10,
+    "interpolation": 8,
+    "template_body": 18,
+    "text": 10,
+    "variable_declaration": 10
+   }
+  },
+  "bash": {
+   "categorised": 119,
+   "categorised_types": 6,
+   "node_types": 22,
+   "nodes": 427,
+   "unknown_types": {
+    "arithmetic_expansion": 4,
+    "binary_expression": 10,
+    "case_item": 4,
+    "case_statement": 2,
+    "command": 48,
+    "command_name": 48,
+    "compound_statement": 16,
+    "declaration_command": 8,
+    "do_group": 4,
+    "expansion": 6,
+    "pipeline": 2,
+    "simple_expansion": 34,
+    "test_command": 6,
+    "test_operator": 6,
+    "variable_assignment": 24,
+    "word": 86
+   }
+  },
+  "c": {
+   "categorised": 104,
+   "categorised_types": 6,
+   "node_types": 24,
+   "nodes": 253,
+   "unknown_types": {
+    "ERROR": 1,
+    "argument_list": 4,
+    "binary_expression": 2,
+    "char_literal": 4,
+    "compound_statement": 25,
+    "declaration": 2,
+    "expression_statement": 4,
+    "function_declarator": 26,
+    "init_declarator": 2,
+    "number_literal": 17,
+    "parameter_declaration": 8,
+    "parameter_list": 4,
+    "pointer_declarator": 4,
+    "preproc_include": 4,
+    "storage_class_specifier": 1,
+    "string_literal": 10,
+    "translation_unit": 26,
+    "type_qualifier": 5
+   }
+  },
+  "clojure": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 7,
+   "nodes": 203,
+   "unknown_types": {
+    "ERROR": 2,
+    "list_lit": 50,
+    "num_lit": 24,
+    "source": 22,
+    "str_lit": 6,
+    "sym_lit": 83,
+    "vec_lit": 16
+   }
+  },
+  "cmake": {
+   "categorised": 14,
+   "categorised_types": 1,
+   "node_types": 8,
+   "nodes": 491,
+   "unknown_types": {
+    "ERROR": 1,
+    "argument": 222,
+    "argument_list": 105,
+    "body": 22,
+    "function_command": 22,
+    "function_def": 22,
+    "normal_command": 83
+   }
+  },
+  "cpp": {
+   "categorised": 364,
+   "categorised_types": 13,
+   "node_types": 46,
+   "nodes": 845,
+   "unknown_types": {
+    "ERROR": 1,
+    "argument_list": 7,
+    "binary_expression": 41,
+    "char_literal": 8,
+    "compound_statement": 51,
+    "condition_clause": 10,
+    "declaration": 10,
+    "expression_statement": 18,
+    "field_declaration_list": 2,
+    "field_expression": 16,
+    "field_identifier": 18,
+    "function_declarator": 40,
+    "init_declarator": 8,
+    "namespace_identifier": 8,
+    "number_literal": 30,
+    "parameter_declaration": 22,
+    "parameter_list": 16,
+    "parenthesized_expression": 2,
+    "pointer_declarator": 2,
+    "preproc_include": 44,
+    "qualified_identifier": 8,
+    "reference_declarator": 7,
+    "storage_class_specifier": 1,
+    "string_literal": 10,
+    "subscript_argument_list": 14,
+    "subscript_expression": 14,
+    "template_argument_list": 2,
+    "template_type": 6,
+    "translation_unit": 36,
+    "type_descriptor": 2,
+    "type_qualifier": 9,
+    "update_expression": 10,
+    "using_declaration": 8
+   }
+  },
+  "csharp": {
+   "categorised": 133,
+   "categorised_types": 6,
+   "node_types": 29,
+   "nodes": 350,
+   "unknown_types": {
+    "ERROR": 1,
+    "argument": 4,
+    "argument_list": 4,
+    "array_type": 2,
+    "binary_expression": 2,
+    "block": 19,
+    "compilation_unit": 20,
+    "declaration_list": 19,
+    "expression_statement": 4,
+    "field_declaration": 4,
+    "foreach_statement": 2,
+    "implicit_type": 2,
+    "integer_literal": 13,
+    "interpolated_string_expression": 2,
+    "interpolation": 2,
+    "member_access_expression": 2,
+    "modifier": 59,
+    "parameter": 8,
+    "parameter_list": 6,
+    "predefined_type": 32,
+    "string_literal": 4,
+    "using_directive": 2,
+    "variable_declaration": 4
+   }
+  },
+  "css": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 6,
+   "nodes": 76,
+   "unknown_types": {
+    "class_selector": 14,
+    "id_selector": 4,
+    "pseudo_element_selector": 2,
+    "rule_set": 18,
+    "selectors": 18,
+    "stylesheet": 20
+   }
+  },
+  "dart": {
+   "categorised": 123,
+   "categorised_types": 4,
+   "node_types": 21,
+   "nodes": 227,
+   "unknown_types": {
+    "ERROR": 1,
+    "additive_expression": 4,
+    "argument": 2,
+    "argument_part": 2,
+    "arguments": 2,
+    "block": 2,
+    "decimal_integer_literal": 11,
+    "expression_statement": 2,
+    "formal_parameter": 14,
+    "formal_parameter_list": 8,
+    "function_body": 21,
+    "function_signature": 21,
+    "multiplicative_expression": 2,
+    "selector": 2,
+    "string_literal": 4,
+    "string_literal_double_quotes": 4,
+    "template_substitution": 2
+   }
+  },
+  "databricks": {
+   "categorised": 133,
+   "categorised_types": 2,
+   "node_types": 9,
+   "nodes": 513,
+   "unknown_types": {
+    "array_field": 45,
+    "depends_on": 13,
+    "job": 19,
+    "parameter": 13,
+    "property": 133,
+    "string_field": 101,
+    "task": 56
+   }
+  },
+  "databricks-workflow": {
+   "categorised": 133,
+   "categorised_types": 2,
+   "node_types": 9,
+   "nodes": 513,
+   "unknown_types": {
+    "array_field": 45,
+    "depends_on": 13,
+    "job": 19,
+    "parameter": 13,
+    "property": 133,
+    "string_field": 101,
+    "task": 56
+   }
+  },
+  "dax": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 5,
+   "nodes": 157,
+   "unknown_types": {
+    "dax_file": 14,
+    "evaluate": 13,
+    "measure": 59,
+    "measure_expression": 58,
+    "query_expression": 13
+   }
+  },
+  "delphi": {
+   "categorised": 21,
+   "categorised_types": 2,
+   "node_types": 19,
+   "nodes": 264,
+   "unknown_types": {
+    "ERROR": 1,
+    "block": 23,
+    "declArg": 10,
+    "declArgs": 10,
+    "declProc": 32,
+    "defProc": 19,
+    "exprArgs": 16,
+    "exprBinary": 6,
+    "exprCall": 16,
+    "implementation": 13,
+    "interface": 13,
+    "literalNumber": 19,
+    "literalString": 6,
+    "moduleName": 18,
+    "root": 18,
+    "statement": 10,
+    "unit": 13
+   }
+  },
+  "dockerfile": {
+   "categorised": 16,
+   "categorised_types": 1,
+   "node_types": 24,
+   "nodes": 446,
+   "unknown_types": {
+    "cmd_instruction": 24,
+    "copy_instruction": 12,
+    "double_quoted_string": 13,
+    "env_instruction": 24,
+    "env_pair": 24,
+    "expose_instruction": 11,
+    "from_instruction": 16,
+    "healthcheck_instruction": 11,
+    "image_alias": 12,
+    "image_name": 16,
+    "image_spec": 16,
+    "image_tag": 12,
+    "json_string": 13,
+    "json_string_array": 13,
+    "label_instruction": 11,
+    "label_pair": 11,
+    "path": 36,
+    "run_instruction": 14,
+    "shell_command": 25,
+    "shell_fragment": 25,
+    "unquoted_string": 68,
+    "user_instruction": 11,
+    "workdir_instruction": 12
+   }
+  },
+  "elixir": {
+   "categorised": 206,
+   "categorised_types": 6,
+   "node_types": 13,
+   "nodes": 368,
+   "unknown_types": {
+    "ERROR": 2,
+    "alias": 40,
+    "arguments": 54,
+    "binary_operator": 8,
+    "dot": 28,
+    "keywords": 8,
+    "source": 22
+   }
+  },
+  "generic": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 3,
+   "nodes": 143,
+   "unknown_types": {
+    "generic_file": 16,
+    "statement": 20,
+    "token": 107
+   }
+  },
+  "gitignore": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 4,
+   "nodes": 53,
+   "unknown_types": {
+    "comment": 2,
+    "gitignore_file": 20,
+    "negated_pattern": 10,
+    "pattern": 21
+   }
+  },
+  "go": {
+   "categorised": 304,
+   "categorised_types": 12,
+   "node_types": 35,
+   "nodes": 615,
+   "unknown_types": {
+    "argument_list": 15,
+    "assignment_statement": 2,
+    "binary_expression": 21,
+    "block": 39,
+    "expression_list": 51,
+    "expression_statement": 4,
+    "field_identifier": 7,
+    "for_clause": 4,
+    "import_spec": 6,
+    "import_spec_list": 4,
+    "inc_statement": 4,
+    "index_expression": 4,
+    "int_literal": 32,
+    "interpreted_string_literal": 8,
+    "package_clause": 24,
+    "parameter_declaration": 16,
+    "parameter_list": 14,
+    "range_clause": 2,
+    "selector_expression": 7,
+    "slice_type": 4,
+    "statement_list": 39,
+    "var_declaration": 2,
+    "var_spec": 2
+   }
+  },
+  "gomod": {
+   "categorised": 14,
+   "categorised_types": 1,
+   "node_types": 14,
+   "nodes": 313,
+   "unknown_types": {
+    "ERROR": 1,
+    "exclude_directive": 11,
+    "exclude_spec": 11,
+    "file_path": 13,
+    "go_directive": 14,
+    "go_version": 14,
+    "module_directive": 14,
+    "module_path": 83,
+    "replace_directive": 13,
+    "replace_spec": 13,
+    "require_directive": 11,
+    "require_spec": 45,
+    "version": 56
+   }
+  },
+  "graphql": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 9,
+   "nodes": 275,
+   "unknown_types": {
+    "argument": 15,
+    "definition_kind": 25,
+    "field": 93,
+    "field_type": 62,
+    "graphql_document": 20,
+    "operation_definition": 17,
+    "operation_type": 17,
+    "type_definition": 25,
+    "unparsed": 1
+   }
+  },
+  "groovy": {
+   "categorised": 134,
+   "categorised_types": 7,
+   "node_types": 22,
+   "nodes": 260,
+   "unknown_types": {
+    "ERROR": 2,
+    "argument_list": 8,
+    "assert_statement": 4,
+    "binary_expression": 12,
+    "block": 12,
+    "character_literal": 1,
+    "decimal_integer_literal": 24,
+    "expression_statement": 4,
+    "formal_parameter": 10,
+    "formal_parameters": 6,
+    "integral_type": 12,
+    "juxt_function_call": 4,
+    "local_variable_declaration": 10,
+    "operator": 12,
+    "string_literal": 5
+   }
+  },
+  "haskell": {
+   "categorised": 26,
+   "categorised_types": 3,
+   "node_types": 19,
+   "nodes": 394,
+   "unknown_types": {
+    "ERROR": 1,
+    "apply": 25,
+    "bind": 24,
+    "declarations": 21,
+    "function": 16,
+    "haskell": 22,
+    "infix": 13,
+    "literal": 26,
+    "match": 30,
+    "name": 36,
+    "operator": 13,
+    "parens": 12,
+    "patterns": 6,
+    "signature": 26,
+    "top_splice": 1,
+    "variable": 96
+   }
+  },
+  "hcl": {
+   "categorised": 125,
+   "categorised_types": 3,
+   "node_types": 13,
+   "nodes": 749,
+   "unknown_types": {
+    "block": 25,
+    "body": 53,
+    "collection_value": 11,
+    "expression": 130,
+    "get_attr": 22,
+    "literal_value": 86,
+    "object_elem": 22,
+    "string_lit": 122,
+    "template_literal": 120,
+    "variable_expr": 33
+   }
+  },
+  "html": {
+   "categorised": 68,
+   "categorised_types": 4,
+   "node_types": 5,
+   "nodes": 70,
+   "unknown_types": {
+    "doctype": 2
+   }
+  },
+  "ini": {
+   "categorised": 308,
+   "categorised_types": 5,
+   "node_types": 5,
+   "nodes": 308,
+   "unknown_types": {}
+  },
+  "java": {
+   "categorised": 352,
+   "categorised_types": 15,
+   "node_types": 38,
+   "nodes": 615,
+   "unknown_types": {
+    "ERROR": 1,
+    "argument_list": 7,
+    "binary_expression": 25,
+    "block": 35,
+    "boolean_type": 4,
+    "cast_expression": 2,
+    "class_body": 25,
+    "decimal_floating_point_literal": 3,
+    "decimal_integer_literal": 23,
+    "enhanced_for_statement": 2,
+    "expression_statement": 2,
+    "field_declaration": 2,
+    "formal_parameter": 24,
+    "formal_parameters": 14,
+    "generic_type": 4,
+    "local_variable_declaration": 8,
+    "modifiers": 50,
+    "parenthesized_expression": 6,
+    "scoped_identifier": 12,
+    "string_literal": 4,
+    "throw_statement": 2,
+    "type_arguments": 4,
+    "update_expression": 4
+   }
+  },
+  "javascript": {
+   "categorised": 451,
+   "categorised_types": 14,
+   "node_types": 30,
+   "nodes": 816,
+   "unknown_types": {
+    "ERROR": 2,
+    "arguments": 36,
+    "async_function_declaration": 1,
+    "binary_expression": 88,
+    "expression_statement": 26,
+    "formal_parameters": 12,
+    "lexical_declaration": 10,
+    "member_expression": 42,
+    "parenthesized_expression": 40,
+    "shorthand_property_identifier": 4,
+    "statement_block": 28,
+    "string_fragment": 28,
+    "template_string": 2,
+    "throw_statement": 20,
+    "unary_expression": 2,
+    "variable_declaration": 24
+   }
+  },
+  "json": {
+   "categorised": 412,
+   "categorised_types": 6,
+   "node_types": 7,
+   "nodes": 414,
+   "unknown_types": {
+    "ERROR": 2
+   }
+  },
+  "kotlin": {
+   "categorised": 42,
+   "categorised_types": 3,
+   "node_types": 5,
+   "nodes": 84,
+   "unknown_types": {
+    "expression_statement": 20,
+    "signature": 22
+   }
+  },
+  "latex": {
+   "categorised": 8,
+   "categorised_types": 1,
+   "node_types": 10,
+   "nodes": 137,
+   "unknown_types": {
+    "argument": 8,
+    "document_class": 8,
+    "environment": 14,
+    "heading_level": 8,
+    "input": 4,
+    "latex_document": 20,
+    "option": 9,
+    "package": 14,
+    "text": 44
+   }
+  },
+  "lua": {
+   "categorised": 184,
+   "categorised_types": 7,
+   "node_types": 21,
+   "nodes": 354,
+   "unknown_types": {
+    "ERROR": 2,
+    "arguments": 26,
+    "assignment_statement": 4,
+    "binary_expression": 18,
+    "block": 16,
+    "chunk": 22,
+    "declaration_modifier": 16,
+    "dot_index_expression": 2,
+    "expression_list": 18,
+    "operator": 18,
+    "parameters": 16,
+    "parenthesized_expression": 4,
+    "variable_declaration": 4,
+    "variable_list": 4
+   }
+  },
+  "m": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 5,
+   "nodes": 179,
+   "unknown_types": {
+    "m_file": 18,
+    "query": 18,
+    "query_output": 17,
+    "step": 63,
+    "step_expression": 63
+   }
+  },
+  "make": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 9,
+   "nodes": 328,
+   "unknown_types": {
+    "assignment_operator": 30,
+    "makefile": 16,
+    "prerequisites": 24,
+    "recipe": 48,
+    "recipe_line": 48,
+    "rule": 51,
+    "targets": 51,
+    "variable_assignment": 30,
+    "variable_value": 30
+   }
+  },
+  "markdown": {
+   "categorised": 66,
+   "categorised_types": 6,
+   "node_types": 8,
+   "nodes": 69,
+   "unknown_types": {
+    "block_continuation": 2,
+    "code_fence_content": 1
+   }
+  },
+  "mdx": {
+   "categorised": 38,
+   "categorised_types": 4,
+   "node_types": 10,
+   "nodes": 73,
+   "unknown_types": {
+    "component_definition": 8,
+    "export_value": 8,
+    "heading_level": 12,
+    "import_binding": 2,
+    "jsx_attribute": 1,
+    "jsx_component": 4
+   }
+  },
+  "mfl": {
+   "categorised": 293,
+   "categorised_types": 5,
+   "node_types": 11,
+   "nodes": 544,
+   "unknown_types": {
+    "ERROR": 1,
+    "block": 96,
+    "path_reference": 11,
+    "type_arguments": 36,
+    "type_expression": 95,
+    "version_statement": 12
+   }
+  },
+  "ocaml": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 7,
+   "nodes": 96,
+   "unknown_types": {
+    "declaration_body": 2,
+    "ocaml_file": 22,
+    "ocaml_statement": 16,
+    "type": 2,
+    "value": 22,
+    "value_body": 20,
+    "value_head": 12
+   }
+  },
+  "odin": {
+   "categorised": 61,
+   "categorised_types": 4,
+   "node_types": 9,
+   "nodes": 117,
+   "unknown_types": {
+    "binary_expression": 6,
+    "block": 2,
+    "operator": 6,
+    "package_declaration": 18,
+    "procedure_declaration": 24
+   }
+  },
+  "perl": {
+   "categorised": 74,
+   "categorised_types": 5,
+   "node_types": 16,
+   "nodes": 198,
+   "unknown_types": {
+    "ambiguous_function_call_expression": 12,
+    "binary_expression": 8,
+    "block": 12,
+    "equality_expression": 4,
+    "expression_statement": 36,
+    "interpolated_string_literal": 4,
+    "operator": 20,
+    "string_content": 8,
+    "string_literal": 4,
+    "subroutine_declaration_statement": 12,
+    "use_statement": 4
+   }
+  },
+  "php": {
+   "categorised": 100,
+   "categorised_types": 8,
+   "node_types": 20,
+   "nodes": 286,
+   "unknown_types": {
+    "ERROR": 2,
+    "argument": 6,
+    "arguments": 6,
+    "binary_expression": 14,
+    "compound_statement": 12,
+    "echo_statement": 14,
+    "encapsed_string": 8,
+    "expression_statement": 12,
+    "formal_parameters": 12,
+    "name": 58,
+    "simple_parameter": 10,
+    "variable_name": 32
+   }
+  },
+  "plsql": {
+   "categorised": 38,
+   "categorised_types": 2,
+   "node_types": 11,
+   "nodes": 247,
+   "unknown_types": {
+    "assignment_statement": 12,
+    "begin_statement": 34,
+    "call_statement": 12,
+    "create_or_replace_function_body": 22,
+    "create_or_replace_procedure_body": 12,
+    "declaration_statement": 38,
+    "end_statement": 37,
+    "plsql_block": 4,
+    "signature": 38
+   }
+  },
+  "po": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 7,
+   "nodes": 134,
+   "unknown_types": {
+    "message": 36,
+    "msgctxt": 2,
+    "msgid": 36,
+    "msgid_plural": 2,
+    "msgstr": 34,
+    "msgstr_plural": 4,
+    "po_catalog": 20
+   }
+  },
+  "postscript": {
+   "categorised": 8,
+   "categorised_types": 1,
+   "node_types": 3,
+   "nodes": 50,
+   "unknown_types": {
+    "postscript_file": 16,
+    "ps_statement": 26
+   }
+  },
+  "powershell": {
+   "categorised": 34,
+   "categorised_types": 3,
+   "node_types": 35,
+   "nodes": 690,
+   "unknown_types": {
+    "additive_expression": 36,
+    "array_literal_expression": 52,
+    "assignement_operator": 4,
+    "attribute_list": 10,
+    "bitwise_expression": 26,
+    "command": 20,
+    "command_elements": 14,
+    "comparison_expression": 30,
+    "comparison_operator": 4,
+    "expandable_string_literal": 3,
+    "flow_control_statement": 10,
+    "format_expression": 38,
+    "function_statement": 12,
+    "integer_literal": 22,
+    "left_assignment_expression": 4,
+    "logical_expression": 26,
+    "multiplicative_expression": 38,
+    "param_block": 6,
+    "parameter_list": 6,
+    "parenthesized_expression": 6,
+    "pipeline": 44,
+    "pipeline_chain": 40,
+    "range_expression": 38,
+    "script_block": 12,
+    "script_block_body": 12,
+    "script_parameter": 10,
+    "script_parameter_default": 2,
+    "statement_list": 32,
+    "string_literal": 10,
+    "type_literal": 10,
+    "unary_expression": 52,
+    "variable": 27
+   }
+  },
+  "proto": {
+   "categorised": 14,
+   "categorised_types": 1,
+   "node_types": 13,
+   "nodes": 310,
+   "unknown_types": {
+    "ERROR": 1,
+    "field": 58,
+    "field_number": 58,
+    "message": 24,
+    "message_body": 24,
+    "message_or_enum_type": 22,
+    "option": 2,
+    "package": 12,
+    "rpc": 11,
+    "service": 11,
+    "syntax": 14,
+    "type": 59
+   }
+  },
+  "puppet": {
+   "categorised": 109,
+   "categorised_types": 4,
+   "node_types": 10,
+   "nodes": 225,
+   "unknown_types": {
+    "ERROR": 1,
+    "block": 11,
+    "parameter": 23,
+    "parameter_list": 11,
+    "resource_declaration": 24,
+    "variable": 46
+   }
+  },
+  "python": {
+   "categorised": 278,
+   "categorised_types": 12,
+   "node_types": 22,
+   "nodes": 468,
+   "unknown_types": {
+    "argument_list": 32,
+    "binary_operator": 14,
+    "block": 20,
+    "expression_statement": 42,
+    "interpolation": 2,
+    "none": 6,
+    "operator": 36,
+    "parameters": 16,
+    "type": 16,
+    "typed_parameter": 6
+   }
+  },
+  "qsharp": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 6,
+   "nodes": 113,
+   "unknown_types": {
+    "compilation_unit": 19,
+    "function": 17,
+    "namespace": 19,
+    "operation": 4,
+    "qs_signature": 21,
+    "qs_statement": 33
+   }
+  },
+  "r": {
+   "categorised": 186,
+   "categorised_types": 6,
+   "node_types": 13,
+   "nodes": 316,
+   "unknown_types": {
+    "argument": 34,
+    "arguments": 22,
+    "binary_operator": 36,
+    "braced_expression": 10,
+    "parameter": 12,
+    "parameters": 8,
+    "unary_operator": 8
+   }
+  },
+  "reasonml": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 6,
+   "nodes": 86,
+   "unknown_types": {
+    "reasonml_file": 22,
+    "reasonml_statement": 16,
+    "type": 2,
+    "type_body": 2,
+    "value": 22,
+    "value_body": 22
+   }
+  },
+  "ruby": {
+   "categorised": 144,
+   "categorised_types": 7,
+   "node_types": 14,
+   "nodes": 212,
+   "unknown_types": {
+    "ERROR": 2,
+    "argument_list": 20,
+    "binary": 14,
+    "body_statement": 12,
+    "interpolation": 2,
+    "method": 12,
+    "method_parameters": 6
+   }
+  },
+  "rust": {
+   "categorised": 444,
+   "categorised_types": 13,
+   "node_types": 38,
+   "nodes": 758,
+   "unknown_types": {
+    "ERROR": 1,
+    "arguments": 4,
+    "binary_expression": 17,
+    "block": 45,
+    "boolean_literal": 8,
+    "expression_statement": 28,
+    "field_expression": 9,
+    "function_modifiers": 2,
+    "generic_type": 4,
+    "index_expression": 4,
+    "integer_literal": 33,
+    "lifetime": 2,
+    "modifier": 2,
+    "mutable_specifier": 3,
+    "parameter": 18,
+    "parameters": 14,
+    "range_expression": 4,
+    "reference_type": 6,
+    "scoped_identifier": 42,
+    "scoped_use_list": 24,
+    "string_literal": 6,
+    "token_tree": 8,
+    "type_arguments": 4,
+    "unary_expression": 2,
+    "use_list": 24
+   }
+  },
+  "sas": {
+   "categorised": 0,
+   "categorised_types": 0,
+   "node_types": 5,
+   "nodes": 228,
+   "unknown_types": {
+    "data_step": 38,
+    "macro": 2,
+    "proc_step": 13,
+    "sas_program": 20,
+    "sas_statement": 155
+   }
+  },
+  "scala": {
+   "categorised": 132,
+   "categorised_types": 5,
+   "node_types": 18,
+   "nodes": 246,
+   "unknown_types": {
+    "ERROR": 1,
+    "arguments": 2,
+    "block": 2,
+    "compilation_unit": 17,
+    "infix_expression": 6,
+    "integer_literal": 11,
+    "interpolated_string": 2,
+    "interpolated_string_expression": 2,
+    "interpolation": 2,
+    "object_definition": 17,
+    "parameter": 14,
+    "parameters": 21,
+    "template_body": 17
+   }
+  },
+  "scss": {
+   "categorised": 2,
+   "categorised_types": 1,
+   "node_types": 8,
+   "nodes": 84,
+   "unknown_types": {
+    "class_selector": 14,
+    "declaration": 8,
+    "mixin_statement": 2,
+    "pseudo_element_selector": 2,
+    "rule_set": 18,
+    "selectors": 18,
+    "stylesheet": 20
+   }
+  },
+  "sql": {
+   "categorised": 183,
+   "categorised_types": 2,
+   "node_types": 15,
+   "nodes": 771,
+   "unknown_types": {
+    "binary_expression": 34,
+    "create_query": 38,
+    "create_view": 38,
+    "field": 91,
+    "from": 34,
+    "literal": 38,
+    "object_reference": 72,
+    "relation": 34,
+    "select": 38,
+    "select_expression": 38,
+    "statement": 38,
+    "term": 61,
+    "where": 34
+   }
+  },
+  "squirrel": {
+   "categorised": 151,
+   "categorised_types": 7,
+   "node_types": 17,
+   "nodes": 242,
+   "unknown_types": {
+    "ERROR": 2,
+    "binary_expression": 8,
+    "block": 12,
+    "call_args": 22,
+    "deref_expression": 4,
+    "local_declaration": 4,
+    "parameter": 10,
+    "parameters": 6,
+    "script": 22,
+    "update_expression": 1
+   }
+  },
+  "svelte": {
+   "categorised": 28,
+   "categorised_types": 2,
+   "node_types": 10,
+   "nodes": 100,
+   "unknown_types": {
+    "declaration_value": 6,
+    "expression_statement": 2,
+    "interpolation": 6,
+    "script_block": 8,
+    "svelte_component": 18,
+    "template_body": 18,
+    "text": 8,
+    "variable_declaration": 6
+   }
+  },
+  "swift": {
+   "categorised": 63,
+   "categorised_types": 5,
+   "node_types": 6,
+   "nodes": 85,
+   "unknown_types": {
+    "signature": 22
+   }
+  },
+  "toml": {
+   "categorised": 816,
+   "categorised_types": 7,
+   "node_types": 8,
+   "nodes": 829,
+   "unknown_types": {
+    "offset_date_time": 13
+   }
+  },
+  "tsql": {
+   "categorised": 16,
+   "categorised_types": 1,
+   "node_types": 10,
+   "nodes": 171,
+   "unknown_types": {
+    "batch": 16,
+    "from_clause": 11,
+    "group_by_clause": 11,
+    "join_clause": 11,
+    "order_by_clause": 11,
+    "select_clause": 16,
+    "select_item": 52,
+    "select_statement": 16,
+    "where_clause": 11
+   }
+  },
+  "tsx": {
+   "categorised": 206,
+   "categorised_types": 15,
+   "node_types": 36,
+   "nodes": 540,
+   "unknown_types": {
+    "ERROR": 2,
+    "binary_expression": 2,
+    "export_statement": 16,
+    "formal_parameters": 20,
+    "import_require_clause": 4,
+    "interface_body": 6,
+    "jsx_attribute": 30,
+    "jsx_closing_element": 30,
+    "jsx_element": 30,
+    "jsx_expression": 26,
+    "jsx_opening_element": 32,
+    "jsx_self_closing_element": 4,
+    "jsx_text": 22,
+    "lexical_declaration": 30,
+    "member_expression": 6,
+    "predefined_type": 20,
+    "property_signature": 14,
+    "required_parameter": 8,
+    "statement_block": 4,
+    "string_fragment": 24,
+    "union_type": 4
+   }
+  },
+  "typescript": {
+   "categorised": 303,
+   "categorised_types": 17,
+   "node_types": 35,
+   "nodes": 475,
+   "unknown_types": {
+    "ERROR": 2,
+    "arguments": 18,
+    "binary_expression": 4,
+    "export_statement": 2,
+    "expression_statement": 22,
+    "formal_parameters": 10,
+    "interface_body": 4,
+    "lexical_declaration": 4,
+    "literal_type": 1,
+    "member_expression": 26,
+    "predefined_type": 26,
+    "property_signature": 6,
+    "required_parameter": 4,
+    "shorthand_property_identifier": 2,
+    "statement_block": 10,
+    "string_fragment": 6,
+    "union_type": 1,
+    "variable_declaration": 24
+   }
+  },
+  "vbnet": {
+   "categorised": 47,
+   "categorised_types": 3,
+   "node_types": 8,
+   "nodes": 161,
+   "unknown_types": {
+    "function_statement": 24,
+    "modifier_list": 40,
+    "module_statement": 22,
+    "signature": 26,
+    "sub_statement": 2
+   }
+  },
+  "vue": {
+   "categorised": 27,
+   "categorised_types": 2,
+   "node_types": 13,
+   "nodes": 119,
+   "unknown_types": {
+    "declaration_value": 6,
+    "interpolation": 6,
+    "script_block": 8,
+    "style_block": 6,
+    "style_declaration": 6,
+    "style_rule": 6,
+    "style_value": 6,
+    "template_block": 14,
+    "text": 8,
+    "variable_declaration": 6,
+    "vue_component": 20
+   }
+  },
+  "wast": {
+   "categorised": 73,
+   "categorised_types": 3,
+   "node_types": 10,
+   "nodes": 333,
+   "unknown_types": {
+    "export": 25,
+    "func": 34,
+    "import": 2,
+    "instruction": 123,
+    "literal": 33,
+    "memory": 2,
+    "signature": 41
+   }
+  },
+  "wat": {
+   "categorised": 54,
+   "categorised_types": 2,
+   "node_types": 10,
+   "nodes": 257,
+   "unknown_types": {
+    "data": 2,
+    "export": 26,
+    "func": 32,
+    "import": 2,
+    "instruction": 59,
+    "literal": 38,
+    "memory": 4,
+    "signature": 40
+   }
+  },
+  "xml": {
+   "categorised": 141,
+   "categorised_types": 3,
+   "node_types": 5,
+   "nodes": 163,
+   "unknown_types": {
+    "XMLDecl": 11,
+    "prolog": 11
+   }
+  },
+  "yaml": {
+   "categorised": 565,
+   "categorised_types": 8,
+   "node_types": 11,
+   "nodes": 928,
+   "unknown_types": {
+    "block_node": 76,
+    "flow_node": 259,
+    "stream": 28
+   }
+  },
+  "zig": {
+   "categorised": 157,
+   "categorised_types": 7,
+   "node_types": 21,
+   "nodes": 252,
+   "unknown_types": {
+    "ERROR": 1,
+    "anonymous_struct_initializer": 4,
+    "arguments": 2,
+    "binary_expression": 6,
+    "block": 21,
+    "builtin_function": 2,
+    "builtin_identifier": 2,
+    "expression_statement": 23,
+    "field_expression": 8,
+    "initializer_list": 4,
+    "parameter": 12,
+    "parameters": 6,
+    "slice_type": 2,
+    "variable_declaration": 2
+   }
+  }
+ },
+ "sources_failed": 11,
+ "sources_parsed": 1523
+}
