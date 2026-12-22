@@ -2,6 +2,12 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- A T-SQL select list is reported by its columns only. A column added beside a column edited
+  (`SELECT a, b` -> `SELECT x.a, b, c`) is `Update select_item('a') -> select_item('x.a')` plus
+  `Insert -> select_item('c')`; before, the insertion was dropped and a whole
+  `Update select_clause(...)` repeated the column updates. In every language, a bare insertion
+  or deletion inside a rewritten parent is no longer discarded because an unrelated sibling was
+  already paired as its own update.
 - Typing a Groovy `def` method is one signature update
   (`Update signature method_declaration('greet'): 'def greet(name)' -> 'String greet(String name)'`)
   instead of a deleted `function_definition` plus an inserted `method_declaration`

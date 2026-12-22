@@ -2276,6 +2276,8 @@ pub(crate) fn suppress_add_delete_drafts_covered_by_pairings(changes: &mut Vec<C
     // MODIFICATION was accompanied by DELETE identifier(p) + ADD call). One-sided inner
     // additions/deletions are honest partial edits and stay (pinned by the small-signature
     // candidate test); renames and moves keep their sibling evidence.
+    let endpoint_old_ids = paired_old_ids.clone();
+    let endpoint_new_ids = paired_new_ids.clone();
     for change in changes.iter() {
         if change.change_type != "MODIFICATION" {
             continue;
@@ -2296,17 +2298,21 @@ pub(crate) fn suppress_add_delete_drafts_covered_by_pairings(changes: &mut Vec<C
             .iter()
             .map(|node| node.id.as_str())
             .collect();
+        // A bare draft that is already one endpoint of its own pairing (`select_item('a')` ->
+        // `select_item('x.a')` beside DELETE a / ADD x.a) is that pairing's, not a half of this
+        // rewrite. Counting it made the whole subtree covered, which dropped an unrelated
+        // one-sided insertion (the added column `c`) with nothing left to report it.
         let has_inner_deletion = changes.iter().any(|other| {
             other.change_type == "DELETION"
-                && other
-                    .old_node
-                    .is_some_and(|node| old_subtree.contains(node.id.as_str()))
+                && other.old_node.is_some_and(|node| {
+                    old_subtree.contains(node.id.as_str()) && !endpoint_old_ids.contains(node.id.as_str())
+                })
         });
         let has_inner_addition = changes.iter().any(|other| {
             other.change_type == "ADDITION"
-                && other
-                    .new_node
-                    .is_some_and(|node| new_subtree.contains(node.id.as_str()))
+                && other.new_node.is_some_and(|node| {
+                    new_subtree.contains(node.id.as_str()) && !endpoint_new_ids.contains(node.id.as_str())
+                })
         });
         if has_inner_deletion && has_inner_addition {
             for id in old_subtree {

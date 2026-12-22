@@ -34,7 +34,7 @@ Reproduce: `intentumdiff serve --port 7234`, then
 | html wrapping existing elements reported as two insertions | Fixed: `Wrap element('h1') in element('header')`. |
 | Value updates without their key (yaml, xml, toml, ocaml, reasonml, scss) | Fixed: the key, element or binding is named. |
 | groovy typed signature `Insert -> formal_parameters(...)` | Fixed: `Add type annotation 'String' to formal_parameter('String name')`, `Add return type 'int' to method_declaration('add')`. |
-| Whole-clause updates repeating their sub-updates (sql, tsql, hcl, puppet) | Fixed for sql, hcl and puppet. Still open for tsql (below). |
+| Whole-clause updates repeating their sub-updates (sql, tsql, hcl, puppet) | Fixed for sql, hcl and puppet. Open for tsql in this run (below). |
 
 ## Still open
 
@@ -47,7 +47,8 @@ Reproduce: `intentumdiff serve --port 7234`, then
 - **haskell.** `Insert -> infix('name ++ "!"')` names the expression by its grammar term.
 - **r.** `Insert -> arguments('(paste0("Hello, ", name, "!\n"))')` reports the argument list, not the call.
 - **clojure.** A function given a second arity reports two `Insert -> list_lit(...)` records.
-- **tsql.** `Update select_clause(...)` is still reported alongside one `Update select_item(...)` per
-  changed column, and the same for `from_clause`.
+- **tsql.** `Update select_clause(...)` is reported alongside one `Update select_item(...)` per
+  changed column, and the added column has no record of its own. Fixed after this run, in the
+  same pull request (see `CHANGELOG.md`); `report.txt` shows the output before the fix.
 - **kotlin.** A rename inside a signature is a whole-`signature` text update, not a `Rename`.
 - **groovy.** `"Hello, $name"` -> `"Hello, ${name}!"` is a plain string update; both sides interpolate.

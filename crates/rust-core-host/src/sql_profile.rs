@@ -439,6 +439,11 @@ pub(crate) fn augment_sql_query_changes_drafts<'a>(
     new_tree: &'a SemanticNode,
     language: &str,
 ) {
+    if language == "tsql" {
+        // T-SQL has no query profile, but its clauses repeat their reported parts the same way.
+        suppress_sql_clause_modifications_explained_by_children(changes);
+        return;
+    }
     if language != "sql" {
         return;
     }
