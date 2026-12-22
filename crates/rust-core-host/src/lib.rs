@@ -4227,6 +4227,16 @@ fn diff_batch_impl_from_request(request: &Value, mut probe: PhaseProbe) -> Resul
 pub(crate) fn diff_batch_commit_json_impl(
     request_json: &str,
 ) -> Result<(Value, Option<Vec<u8>>), String> {
+    diff_batch_commit_json_with(request_json, |_| {})
+}
+
+/// [`diff_batch_commit_json_impl`] that also shows the raw batch to *inspect_batch* before the
+/// commit is certified, so the native live review can serve a style-only Python file through
+/// its per-file assembly (live-server#24) without a second batch run. Certification is unchanged.
+pub(crate) fn diff_batch_commit_json_with(
+    request_json: &str,
+    inspect_batch: impl FnOnce(&Value),
+) -> Result<(Value, Option<Vec<u8>>), String> {
     let mut probe = PhaseProbe::default();
     let request: Value = probe.measure("rust_commit_json_request_decode", || {
         serde_json::from_str(request_json)
@@ -4254,6 +4264,7 @@ pub(crate) fn diff_batch_commit_json_impl(
         ));
     }
     let batch = diff_batch_impl_from_request(&request, PhaseProbe::default())?;
+    inspect_batch(&batch);
     commit_json_from_batch(&request, batch, &mut probe, &config)
 }
 

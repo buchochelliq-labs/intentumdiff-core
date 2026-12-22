@@ -749,6 +749,15 @@ fn python_significant_tokens(source: &str) -> Result<Vec<(String, String)>, Stri
 /// native server returns the same DTO and `generic.style_only_shortcut` evidence as the wheel.
 /// Only called after the batch proved style equivalence (`STYLE_ONLY_NOT_CERTIFIED`).
 fn python_style_only_live_diff(old_source: &str, new_source: &str, path: &str) -> Result<Value, String> {
+    python_style_only_live_diff_named(old_source, new_source, path, path)
+}
+
+fn python_style_only_live_diff_named(
+    old_source: &str,
+    new_source: &str,
+    old_filename: &str,
+    new_filename: &str,
+) -> Result<Value, String> {
     if old_source == new_source {
         return Err("style-only decline on identical sources".to_owned());
     }
@@ -759,10 +768,64 @@ fn python_style_only_live_diff(old_source: &str, new_source: &str, path: &str) -
         "language": "python",
         "old_source": old_source,
         "new_source": new_source,
-        "old_filename": path,
-        "new_filename": path,
+        "old_filename": old_filename,
+        "new_filename": new_filename,
         "finalized": {"changes": [], "change_groups": [], "ignored_style_changes": [], "is_style_only": true},
     }))
+}
+
+/// Whether the certified batch declined any Python file only because it proved it style-only.
+fn batch_has_style_only_decline(batch: &Value) -> bool {
+    batch.get("diffs").and_then(Value::as_array).is_some_and(|items| {
+        items.iter().any(|item| {
+            item.get("status").and_then(Value::as_str) != Some(crate::COMPLETE)
+                && item.get("reason").and_then(Value::as_str) == Some(crate::STYLE_ONLY_NOT_CERTIFIED)
+        })
+    })
+}
+
+/// live-server#24 for commit reviews: the certified batch declines a Python file with
+/// `STYLE_ONLY_NOT_CERTIFIED` after PROVING its trivia-filtered CSTs hash equal. The single-file
+/// live diff serves that proof as the routed style-only review; a commit review must do the same
+/// per file, or one formatting-only file fails the whole workspace review with "Rust batch did
+/// not complete every file". Each such item becomes a complete item carrying the style-only diff,
+/// which the per-file assembly then certifies like any other. Any other decline, or a style-only
+/// file whose token equivalence cannot be re-proven, stays declined, so the review fails closed.
+fn complete_style_only_batch_items(batch: &mut Value, files: &[Value]) {
+    let Some(items) = batch.get_mut("diffs").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for item in items.iter_mut() {
+        if item.get("status").and_then(Value::as_str) == Some(crate::COMPLETE)
+            || item.get("reason").and_then(Value::as_str) != Some(crate::STYLE_ONLY_NOT_CERTIFIED)
+        {
+            continue;
+        }
+        let Some(index) = item.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok()) else {
+            continue;
+        };
+        let Some(file) = files.get(index) else { continue };
+        let text = |key: &str| file.get(key).and_then(Value::as_str).unwrap_or("");
+        let (old_source, new_source) = (text("old_source"), text("new_source"));
+        let old_filename = text("old_filename");
+        let new_filename = Some(text("new_filename")).filter(|name| !name.is_empty()).unwrap_or(old_filename);
+        let Ok(mut diff) = python_style_only_live_diff_named(old_source, new_source, old_filename, new_filename) else {
+            continue;
+        };
+        crate::apply_file_lifecycle_to_diff(
+            &mut diff,
+            crate::infer_file_lifecycle_from_file(file),
+            Some((old_source, new_source)),
+        );
+        *item = json!({
+            "index": index,
+            "old_filename": old_filename,
+            "new_filename": new_filename,
+            "language": "python",
+            "status": crate::COMPLETE,
+            "diff": diff,
+        });
+    }
 }
 
 /// The shared compute tail: resolve the parser, load the guardrail policy, and serve via
@@ -1072,8 +1135,9 @@ pub fn live_handle_review_impl(
     let cross_file_changes = commit_index.changes;
     let mut index_telemetry = commit_index.telemetry;
 
+    let mut style_only_batch: Option<Value> = None;
     if !any_non_python {
-        // All-Python: the certified commit path, unchanged (preserves the A2 parity contract).
+        // All-Python: the certified commit path (preserves the A2 parity contract).
         let request = json!({
             "schema_version": 1,
             "mode": "commit_json",
@@ -1085,69 +1149,79 @@ pub fn live_handle_review_impl(
             "max_workers": Value::Null,
             "files": files,
         });
-        return match crate::diff_batch_commit_json_impl(&request.to_string()) {
-            Ok((control, payload)) => {
-                let status = control.get("status").and_then(Value::as_str).unwrap_or("");
-                let cert = control.get("certification").and_then(Value::as_str).unwrap_or("");
-                if status == "complete" && cert == "python_native_v4kb" {
-                    match payload {
-                        // The commit payload is plain UTF-8 JSON (Python: `bytes(commit_payload)`).
-                        Some(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-                            Ok(mut commit_diff) => {
-                                // A "complete" batch control is insufficient if any
-                                // serialized per-file DTO is missing or uncertified.
-                                // Check every source before advertising commit success.
-                                if !commit_diff.get("parse_errors")
-                                    .and_then(Value::as_array).is_some_and(Vec::is_empty)
-                                {
-                                    return Ok(live_incomplete_file_response(
-                                        "commit", "commit parse diagnostics are incomplete",
-                                    ));
-                                }
-                                let Some(diffs) = commit_diff.get_mut("file_diffs")
-                                    .and_then(Value::as_array_mut) else {
-                                    return Ok(live_incomplete_file_response(
-                                        "commit", "certified commit missing file_diffs array",
-                                    ));
-                                };
-                                if diffs.len() != review_files.len() {
-                                    return Ok(live_incomplete_file_response(
-                                        "commit", "certified commit dropped or added source files",
-                                    ));
-                                }
-                                for (file, diff) in review_files.iter().zip(diffs.iter_mut()) {
-                                    match certify_live_diff_value(diff.clone()) {
-                                        Ok(certified) => *diff = certified,
-                                        Err(reason) => return Ok(live_incomplete_file_response(&file.path, &reason)),
+        // A style-only file is declined by the certified batch (STYLE_ONLY_NOT_CERTIFIED) and
+        // the certified commit JSON accepts only python_native_v4kb diffs, so a commit holding
+        // one is served by the per-file assembly below instead, reusing this batch.
+        let certified = crate::diff_batch_commit_json_with(&request.to_string(), |batch| {
+            if batch_has_style_only_decline(batch) {
+                style_only_batch = Some(batch.clone());
+            }
+        });
+        if style_only_batch.is_none() {
+            return match certified {
+                Ok((control, payload)) => {
+                    let status = control.get("status").and_then(Value::as_str).unwrap_or("");
+                    let cert = control.get("certification").and_then(Value::as_str).unwrap_or("");
+                    if status == "complete" && cert == "python_native_v4kb" {
+                        match payload {
+                            // The commit payload is plain UTF-8 JSON (Python: `bytes(commit_payload)`).
+                            Some(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+                                Ok(mut commit_diff) => {
+                                    // A "complete" batch control is insufficient if any
+                                    // serialized per-file DTO is missing or uncertified.
+                                    // Check every source before advertising commit success.
+                                    if !commit_diff.get("parse_errors")
+                                        .and_then(Value::as_array).is_some_and(Vec::is_empty)
+                                    {
+                                        return Ok(live_incomplete_file_response(
+                                            "commit", "commit parse diagnostics are incomplete",
+                                        ));
                                     }
-                                }
-                                commit_diff["cross_file_changes"] = cross_file_changes.clone();
-                                if let Some(diffs) = commit_diff["file_diffs"].as_array_mut() {
-                                    for diff in diffs {
-                                        let key = (diff["old_filename"].as_str().unwrap_or("").to_owned(),
-                                            diff["new_filename"].as_str().unwrap_or("").to_owned());
-                                        if let Some(calls) = index_telemetry.remove(&key) {
-                                            crate::attach_native_parser_telemetry(diff, calls);
+                                    let Some(diffs) = commit_diff.get_mut("file_diffs")
+                                        .and_then(Value::as_array_mut) else {
+                                        return Ok(live_incomplete_file_response(
+                                            "commit", "certified commit missing file_diffs array",
+                                        ));
+                                    };
+                                    if diffs.len() != review_files.len() {
+                                        return Ok(live_incomplete_file_response(
+                                            "commit", "certified commit dropped or added source files",
+                                        ));
+                                    }
+                                    for (file, diff) in review_files.iter().zip(diffs.iter_mut()) {
+                                        match certify_live_diff_value(diff.clone()) {
+                                            Ok(certified) => *diff = certified,
+                                            Err(reason) => return Ok(live_incomplete_file_response(&file.path, &reason)),
                                         }
                                     }
+                                    commit_diff["cross_file_changes"] = cross_file_changes.clone();
+                                    if let Some(diffs) = commit_diff["file_diffs"].as_array_mut() {
+                                        for diff in diffs {
+                                            let key = (diff["old_filename"].as_str().unwrap_or("").to_owned(),
+                                                diff["new_filename"].as_str().unwrap_or("").to_owned());
+                                            if let Some(calls) = index_telemetry.remove(&key) {
+                                                crate::attach_native_parser_telemetry(diff, calls);
+                                            }
+                                        }
+                                    }
+                                    Ok(json!({ "commit_diff": commit_diff, "metadata": review_metadata }).to_string())
                                 }
-                                Ok(json!({ "commit_diff": commit_diff, "metadata": review_metadata }).to_string())
-                            }
-                            Err(e) => fallback(&format!("commit payload parse: {e}")),
-                        },
-                        None => fallback("certified commit missing payload"),
+                                Err(e) => fallback(&format!("commit payload parse: {e}")),
+                            },
+                            None => fallback("certified commit missing payload"),
+                        }
+                    } else {
+                        let reason = control
+                            .get("reason")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(if status.is_empty() { "commit not certified" } else { status });
+                        fallback(reason)
                     }
-                } else {
-                    let reason = control
-                        .get("reason")
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or(if status.is_empty() { "commit not certified" } else { status });
-                    fallback(reason)
                 }
-            }
-            Err(reason) => fallback(&reason),
-        };
+                Err(reason) => fallback(&reason),
+            };
+        }
     }
 
     // Mixed / non-Python commit: per-file dispatch. Run the certified batch to get the Python
@@ -1163,10 +1237,14 @@ pub fn live_handle_review_impl(
         "max_workers": Value::Null,
         "files": files,
     });
-    let batch = match crate::diff_batch_impl(&batch_request.to_string()) {
-        Ok(b) => b,
-        Err(reason) => return fallback(&reason),
+    let mut batch = match style_only_batch {
+        Some(batch) => batch,
+        None => match crate::diff_batch_impl(&batch_request.to_string()) {
+            Ok(b) => b,
+            Err(reason) => return fallback(&reason),
+        },
     };
+    complete_style_only_batch_items(&mut batch, &files);
     let empty_items: Vec<Value> = Vec::new();
     let items = batch
         .get("diffs")
@@ -2062,6 +2140,9 @@ pub(crate) fn live_handle_diff_json(
 #[cfg(all(test, feature = "tier-c-wasm"))]
 #[path = "live_review_completeness_source_tests.rs"]
 mod live_review_completeness_source_tests;
+#[cfg(all(test, feature = "tier-c-wasm"))]
+#[path = "live_review_style_only_commit_tests.rs"]
+mod live_review_style_only_commit_tests;
 
 #[cfg(all(test, feature = "tier-c-wasm"))]
 #[path = "unparsed_file_review_tests.rs"]
