@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "registry_commit": "62e0833f3d34dece2aa17058ff853b032e76df7f",
+  "registry_commit": "eb878efcf73e9659bd9dd57528bfc1d613acd57d",
   "published_distribution": "intentumdiff-python==0.0.2b2",
   "components": {
     "cpp_parser.wasm": {
@@ -157,11 +157,11 @@
     },
     "groovy_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-groovy-parser",
-      "commit": "b03c54188ed39097e3df7aca29077799b6f5af6b",
-      "artifact_id": 17398794075,
+      "commit": "538dcb447d4841d7a5de2e9a12683c52767c84ce",
+      "artifact_id": 17516522072,
       "archive_member": "intentumdiff_groovy_parser.wasm",
-      "archive_sha256": "3af27006999353e2c434b7e44e2d88f9216062538b14efaf80aa7f4f0e37583d",
-      "component_sha256": "39c65382a4286ea34d9419327ff24f51efa3dba0eefa5d2d12a6be2835b0bd8e"
+      "archive_sha256": "521340146f6fda5e44bbbc6eeecf47d4e6fc17e03c232d6b65b1c88b1808d2cd",
+      "component_sha256": "4309a9cfa8fb81a61fcb512503635557c4ab4c8e1d327d7016e69aa25418c586"
     },
     "kotlin_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-kotlin-parser",

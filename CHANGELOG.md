@@ -2,6 +2,12 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- Typing a Groovy `def` method is one signature update
+  (`Update signature method_declaration('greet'): 'def greet(name)' -> 'String greet(String name)'`)
+  instead of a deleted `function_definition` plus an inserted `method_declaration`
+  (groovy-parser#11). A type given to a `def` local or field is named:
+  `Add type annotation 'int' to local_variable_declaration('int count = 1')`, not
+  `Insert -> integral_type('int')`. Core's components follow registry `eb878efc` (registry #32).
 - Windows ARM64 admits the registry #28 PowerShell component (`e665b329…`, PowerShell
   parser PR #10, plugin SDK v0.0.3-beta.1). That parser's CI compiled exactly those bytes on real
   Windows ARM64 with fuel-metered Wasmtime 48.0.7 (run #48259031545). The PR #9 and PR #5
