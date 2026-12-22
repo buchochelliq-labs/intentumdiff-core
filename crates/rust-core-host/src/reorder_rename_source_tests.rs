@@ -44,6 +44,7 @@ fn review(file: &str, old: &str, new: &str) -> Value {
         Some("c") => ("c", "cpp_parser.wasm", ".c"),
         Some("as") => ("assemblyscript", "assemblyscript_parser.wasm", ".as"),
         Some("groovy") => ("groovy", "groovy_parser.wasm", ".groovy"),
+        Some("tsql") => ("tsql", "tsql_parser.wasm", ".tsql"),
         other => panic!("unsupported fixture extension {other:?}"),
     };
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -548,6 +549,30 @@ fn sql_clause_and_keyed_container_updates_are_not_repeated() {
     assert!(!records.iter().any(|r| r.contains("parameter_list")), "{records:#?}");
     assert!(records.iter().any(|r| r.starts_with("MODIFICATION - Update attribute(\"message\"): 'Hello, World!' -> ")), "{records:#?}");
     assert_eq!(records.len(), 2, "{records:#?}");
+}
+
+/// Playground sweep (2026-12-22): a column added to a T-SQL select list was carried only by a
+/// whole-`select_clause` update that also repeated every per-column update.
+#[test]
+fn a_tsql_select_list_update_is_not_repeated_by_its_clause() {
+    let records = records_of("a.tsql",
+        "SELECT id, name, email\nFROM users\nWHERE active = 1;\n",
+        "SELECT\n    u.id,\n    u.name,\n    u.email,\n    COUNT(o.id) AS order_count\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nWHERE u.active = 1\nGROUP BY u.id, u.name, u.email\nORDER BY order_count DESC;\n");
+    assert!(!records.iter().any(|r| r.contains("Update select_clause(")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("Insert -> select_item('COUNT(o.id) AS order_count')")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("select_item('id') -> select_item('u.id')")), "{records:#?}");
+    assert_eq!(records.iter().filter(|r| r.contains("order_count")).count(), 2, "{records:#?}");
+
+    // A column qualified beside a column added: the addition was dropped as "covered".
+    let records = records_of("a.tsql", "SELECT a, b\nFROM t;\n", "SELECT x.a, b, c\nFROM t;\n");
+    assert_eq!(records, vec![
+        "MODIFICATION - Update select_item('a') -> select_item('x.a')".to_string(),
+        "ADDITION - Insert -> select_item('c')".to_string(),
+    ]);
+
+    // A removed column is one deletion; the clause does not repeat it.
+    let records = records_of("a.tsql", "SELECT a, b\nFROM t;\n", "SELECT a\nFROM t;\n");
+    assert_eq!(records, vec!["DELETION - Delete select_item('b')".to_string()]);
 }
 
 fn records_of(file: &str, old: &str, new: &str) -> Vec<String> {

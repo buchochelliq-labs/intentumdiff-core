@@ -2,6 +2,12 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- A T-SQL select list is reported by its columns only. A column added beside a column edited
+  (`SELECT a, b` -> `SELECT x.a, b, c`) is `Update select_item('a') -> select_item('x.a')` plus
+  `Insert -> select_item('c')`; before, the insertion was dropped and a whole
+  `Update select_clause(...)` repeated the column updates. In every language, a bare insertion
+  or deletion inside a rewritten parent is no longer discarded because an unrelated sibling was
+  already paired as its own update.
 - A workspace review (live-server `review`) with a formatting-only Python file no longer
   fails as a whole with `native_review_uncertified: Rust batch did not complete every file`.
   The certified batch proves such a file style-only and declines it; the commit review now
