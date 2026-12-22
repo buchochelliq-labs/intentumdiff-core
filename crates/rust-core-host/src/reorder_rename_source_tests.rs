@@ -784,3 +784,18 @@ fn a_swapped_java_field_type_is_not_an_added_one() {
     let records = records_of("a.java", "class A {\n  int size = 3;\n}\n", "class A {\n  long size = 3;\n}\n");
     assert!(!records.iter().any(|r| r.contains("Add type annotation")), "{records:#?}");
 }
+
+/// Codex review on #369: Java drops a primitive type from the tree, so `int count` ->
+/// `Integer count` inserts a type into a declaration that already had one.
+#[test]
+fn a_java_primitive_swapped_for_a_kept_type_is_not_an_added_one() {
+    for (old, new) in [
+        ("class A {\n  int count = 1;\n}\n", "class A {\n  Integer count = 1;\n}\n"),
+        ("class A {\n  void f() {\n    int count = 1;\n  }\n}\n", "class A {\n  void f() {\n    Integer count = 1;\n  }\n}\n"),
+    ] {
+        let records = records_of("a.java", old, new);
+        assert!(!records.iter().any(|r| r.contains("Add type annotation")), "{records:#?}");
+        let records = records_of("a.java", new, old);
+        assert!(!records.iter().any(|r| r.contains("Remove type annotation")), "{records:#?}");
+    }
+}
