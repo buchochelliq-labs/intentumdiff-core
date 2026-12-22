@@ -87,6 +87,8 @@ TIER_C_COMPONENTS = [
     "lua",
     # Declared types on Groovy parameters are named (groovy-parser#10).
     "groovy",
+    # T-SQL select-list edits are reported by column (core #371).
+    "tsql",
 ]
 
 
