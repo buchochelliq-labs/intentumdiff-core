@@ -402,7 +402,18 @@ pub(crate) fn name_annotation_insertions(
                     && node_text_full(source, starts, node).is_some_and(|t| t.trim() == label))
                     || node.children.iter().any(|c| untyped(c, label, source, starts))
             }
-            parent.node_type == "formal_parameter" && untyped(other_tree, &parent.label, other_source, other_starts)
+            // Groovy `def count = 1` -> `int count = 1`: the same declaration on the other side
+            // declared no type (the parser drops `def`).
+            fn untyped_declaration(node: &SemanticNode, node_type: &str, label: &str) -> bool {
+                const DECLARED: &[&str] = &["type_identifier", "integral_type", "floating_point_type", "boolean_type"];
+                (node.node_type == node_type
+                    && node.label == label
+                    && !node.children.iter().any(|c| DECLARED.contains(&c.node_type.as_str())))
+                    || node.children.iter().any(|c| untyped_declaration(c, node_type, label))
+            }
+            (parent.node_type == "formal_parameter" && untyped(other_tree, &parent.label, other_source, other_starts))
+                || (matches!(parent.node_type.as_str(), "local_variable_declaration" | "field_declaration")
+                    && untyped_declaration(other_tree, &parent.node_type, &parent.label))
         } else {
             matches!(parent.node_type.as_str(), "assignment" | "variable_declarator" | "public_field_definition")
         };

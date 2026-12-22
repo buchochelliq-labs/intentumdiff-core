@@ -729,3 +729,58 @@ fn groovy_declared_types_are_named() {
     );
     assert_eq!(records, ["ADDITION - Add type annotation 'String' to formal_parameter('String name')"], "{records:#?}");
 }
+
+/// Backlog after 0.0.3b5: typing a Groovy `def` method read as a deleted `function_definition`
+/// plus an inserted `method_declaration`. With groovy-parser projecting both forms as
+/// `method_declaration`, it is one signature update.
+#[test]
+fn typing_a_groovy_def_method_is_one_signature_update() {
+    let records = records_of(
+        "a.groovy",
+        "def greet(name) {\n    return name\n}\n",
+        "String greet(String name) {\n    return name\n}\n",
+    );
+    assert_eq!(
+        records,
+        ["MODIFICATION - Update signature method_declaration('greet'): 'def greet(name)' -> 'String greet(String name)'"],
+        "{records:#?}"
+    );
+}
+
+/// Backlog after 0.0.3b5: `def count = 1` -> `int count = 1` read as `Insert -> integral_type('int')`.
+#[test]
+fn a_type_given_to_a_groovy_def_declaration_is_named() {
+    let records = records_of(
+        "a.groovy",
+        "def run() {\n    def count = 1\n    def name = \"x\"\n    return count\n}\n",
+        "def run() {\n    int count = 1\n    String name = \"x\"\n    return count\n}\n",
+    );
+    assert_eq!(
+        records,
+        [
+            "ADDITION - Add type annotation 'int' to local_variable_declaration('int count = 1')",
+            "ADDITION - Add type annotation 'String' to local_variable_declaration('String name = \"x\"')",
+        ],
+        "{records:#?}"
+    );
+    let records = records_of(
+        "a.groovy",
+        "class A {\n    def size = 3\n    def go() { return size }\n}\n",
+        "class A {\n    int size = 3\n    int go() { return size }\n}\n",
+    );
+    assert_eq!(
+        records,
+        [
+            "ADDITION - Add type annotation 'int' to field_declaration('int size = 3')",
+            "ADDITION - Add return type 'int' to method_declaration('go')",
+        ],
+        "{records:#?}"
+    );
+}
+
+/// A Java field whose type changes keeps a type on both sides: not an added type.
+#[test]
+fn a_swapped_java_field_type_is_not_an_added_one() {
+    let records = records_of("a.java", "class A {\n  int size = 3;\n}\n", "class A {\n  long size = 3;\n}\n");
+    assert!(!records.iter().any(|r| r.contains("Add type annotation")), "{records:#?}");
+}
