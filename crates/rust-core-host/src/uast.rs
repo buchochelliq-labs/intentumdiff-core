@@ -360,6 +360,198 @@ pub(crate) fn uast_structural_facts_pruned(node: &SemanticNode, language: &str) 
     Some(json!({ "early_exit_count": early_exits }))
 }
 
+/// The canonical kind of a node, as a stable lower-case name, or None when the vocabulary
+/// has no honest answer for it.
+///
+/// Explicit rather than derived from `Debug`: this string is a wire value that hosts
+/// validate, so a renamed enum variant upstream must not silently rename it.
+fn construct_kind_name(category: Category) -> Option<&'static str> {
+    Some(match category {
+        Category::FunctionDeclaration => "function",
+        Category::ClassDeclaration => "class",
+        Category::Conditional => "conditional",
+        Category::Loop => "loop",
+        Category::Return => "return",
+        Category::TryBlock => "try",
+        Category::Call => "call",
+        Category::Assignment => "assignment",
+        Category::Mapping => "mapping",
+        Category::Sequence => "sequence",
+        Category::KeyValuePair => "key_value",
+        Category::Literal => "literal",
+        Category::Element => "element",
+        Category::Attribute => "attribute",
+        Category::Section => "section",
+        Category::Paragraph => "paragraph",
+        Category::ListItem => "list_item",
+        Category::CodeBlock => "code_block",
+        Category::Query => "query",
+        Category::Clause => "clause",
+        Category::File => "file",
+        Category::Identifier => "identifier",
+        Category::TypeReference => "type",
+        Category::Import => "import",
+        Category::ParameterDeclaration => "parameter",
+        Category::Switch => "switch",
+        Category::Throw => "throw",
+        Category::UnaryOperation => "unary_operation",
+        Category::BinaryOperation => "binary_operation",
+        Category::Comparison => "comparison",
+        Category::LogicalOperation => "logical_operation",
+        // `Unknown`, and any category a later vocabulary adds before this table names it.
+        _ => return None,
+    })
+}
+
+/// Canonical kind of a grammar node type in `language`: `call`, `assignment`, `parameter`.
+pub(crate) fn construct_kind(node_type: &str, language: &str) -> Option<&'static str> {
+    construct_kind_name(intentumdiff_ast::categorize(node_type, language))
+}
+
+/// Add `construct_kind` to the facts of each change's own old and new node.
+///
+/// Most reported changes are edits inside a body - a call, an assignment, an operand - and
+/// carry no facts at all, because facts are derived for definitions and containers. The
+/// canonical vocabulary can at least say WHAT KIND of thing changed, in the same words for
+/// every language, where the description can only show the grammar's own node type.
+///
+/// Only the changed node is annotated, not its subtree: the cost stays proportional to the
+/// number of changes, and a host does not pay for a fact bag on every identifier.
+///
+/// Same privacy contract as every other fact: an enum, never a name or a value. Absent
+/// rather than `"unknown"` when the vocabulary has no category - see `SPEC.md` in
+/// intentumdiff-ast, "lossy is allowed, lying is not".
+pub(crate) fn annotate_construct_kinds(changes: &mut [Value], language: &str) {
+    for change in changes {
+        for side in ["old_node", "new_node"] {
+            let Some(node) = change.get_mut(side).and_then(Value::as_object_mut) else {
+                continue;
+            };
+            let Some(kind) = node
+                .get("node_type")
+                .and_then(Value::as_str)
+                .and_then(|node_type| construct_kind(node_type, language))
+            else {
+                continue;
+            };
+            match node.get_mut("facts").and_then(Value::as_object_mut) {
+                Some(facts) => {
+                    // A bag that round-tripped through a host model carries every key, the
+                    // unanswered ones as null. A null is "not answered", so it is filled;
+                    // only a real value is left alone.
+                    if facts.get("construct_kind").is_none_or(Value::is_null) {
+                        facts.insert("construct_kind".to_owned(), json!(kind));
+                    }
+                }
+                None => {
+                    node.insert("facts".to_owned(), json!({ "construct_kind": kind }));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod construct_kind_tests {
+    use super::*;
+
+    fn change(old_type: Option<&str>, new_type: Option<&str>) -> Value {
+        let node = |t: &str| json!({"id": "0", "node_type": t, "label": "x", "children": []});
+        let mut c = json!({"change_type": "MODIFICATION"});
+        if let Some(t) = old_type {
+            c["old_node"] = node(t);
+        }
+        if let Some(t) = new_type {
+            c["new_node"] = node(t);
+        }
+        c
+    }
+
+    #[test]
+    fn a_changed_call_is_named_the_same_in_every_language() {
+        let mut changes = vec![
+            change(Some("call"), Some("call")),
+            change(Some("call_expression"), Some("call_expression")),
+            change(Some("method_invocation"), Some("method_invocation")),
+        ];
+        for (c, language) in changes.iter_mut().zip(["python", "rust", "java"]) {
+            annotate_construct_kinds(std::slice::from_mut(c), language);
+            assert_eq!(c["old_node"]["facts"]["construct_kind"], "call", "{language}");
+            assert_eq!(c["new_node"]["facts"]["construct_kind"], "call", "{language}");
+        }
+    }
+
+    #[test]
+    fn a_short_name_is_named_only_in_its_own_language() {
+        let mut bash = vec![change(None, Some("command"))];
+        annotate_construct_kinds(&mut bash, "bash");
+        assert_eq!(bash[0]["new_node"]["facts"]["construct_kind"], "call");
+
+        let mut docker = vec![change(None, Some("command"))];
+        annotate_construct_kinds(&mut docker, "dockerfile");
+        assert!(docker[0]["new_node"].get("facts").is_none());
+    }
+
+    #[test]
+    fn an_unnamed_node_gets_no_fact_rather_than_unknown() {
+        let mut changes = vec![change(Some("block"), Some("mystery_node"))];
+        annotate_construct_kinds(&mut changes, "python");
+        assert!(changes[0]["old_node"].get("facts").is_none(), "wrappers are not named");
+        assert!(changes[0]["new_node"].get("facts").is_none());
+    }
+
+    #[test]
+    fn existing_facts_are_kept_and_only_the_changed_node_is_annotated() {
+        let mut changes = vec![json!({
+            "change_type": "MODIFICATION",
+            "new_node": {
+                "id": "0", "node_type": "function_definition", "label": "f",
+                "facts": {"param_count": 2},
+                "children": [{"id": "0.0", "node_type": "call", "label": "g", "children": []}],
+            },
+        })];
+        annotate_construct_kinds(&mut changes, "python");
+        let node = &changes[0]["new_node"];
+        assert_eq!(node["facts"]["param_count"], 2);
+        assert_eq!(node["facts"]["construct_kind"], "function");
+        assert!(node["children"][0].get("facts").is_none(), "the subtree is left alone");
+    }
+
+    #[test]
+    fn a_do_block_is_not_called_a_try() {
+        // Found by the playground sweep: the vocabulary once mapped `do_block` to a try
+        // block, which named an Elixir expression body "try". Pins the corrected vocabulary.
+        let mut changes = vec![change(Some("do_block"), Some("keywords"))];
+        annotate_construct_kinds(&mut changes, "elixir");
+        assert!(changes[0]["old_node"].get("facts").is_none());
+        assert!(changes[0]["new_node"].get("facts").is_none());
+    }
+
+    #[test]
+    fn a_null_key_in_an_existing_bag_is_filled() {
+        // What a host hands back: its model serialises every field, unanswered ones as null.
+        let mut changes = vec![json!({
+            "change_type": "ADDITION",
+            "new_node": {"id": "0", "node_type": "pair", "label": "k",
+                "facts": {"shape": "pair", "construct_kind": null}},
+        })];
+        annotate_construct_kinds(&mut changes, "json");
+        let facts = &changes[0]["new_node"]["facts"];
+        assert_eq!(facts["construct_kind"], "key_value");
+        assert_eq!(facts["shape"], "pair");
+    }
+
+    #[test]
+    fn a_null_facts_field_is_replaced_not_skipped() {
+        let mut changes = vec![json!({
+            "change_type": "ADDITION",
+            "new_node": {"id": "0", "node_type": "return_statement", "label": "", "facts": null},
+        })];
+        annotate_construct_kinds(&mut changes, "go");
+        assert_eq!(changes[0]["new_node"]["facts"]["construct_kind"], "return");
+    }
+}
+
 #[cfg(test)]
 mod cross_language_tests {
     use super::*;

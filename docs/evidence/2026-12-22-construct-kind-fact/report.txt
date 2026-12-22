@@ -1,0 +1,326 @@
+abap                   ADDITION      signature                    -                          Insert -> signature('USING LV_NAME TYPE STRING')
+abap                   MODIFICATION  write_statement              -                          Update write_statement('\'Hello, World\'') -> write_statement('lv_msg')
+abap                   ADDITION      data_declaration             -                          Insert -> data_declaration('LV_MSG')
+abap                   ADDITION      form                         -                          Insert -> form('ADD_NUMBERS')
+adf                    ADDITION      object_field                 -                          Insert -> object_field('parameters')
+adf                    ADDITION      parameter                    parameter                  Insert -> parameter('targetFolder : string')
+adf                    ADDITION      activity                     -                          Insert -> activity('LogSuccess (WebActivity)')
+asciidoc               MODIFICATION  section_level_1              -                          Change section level 1 title 'Old' -> 'New'
+asm                    ADDITION      instruction                  -                          Insert -> instruction('len equ $ - msg')
+asm                    ADDITION      label                        -                          Insert -> label('print_msg')
+asm                    MODIFICATION  instruction                  -                          Update instruction('mov rdx, 14') -> instruction('mov rdx, len')
+asm                    ADDITION      instruction                  -                          Insert -> instruction('ret')
+asm                    ADDITION      instruction                  -                          Insert -> instruction('call print_msg')
+assemblyscript         MODIFICATION  binary_expression            binary_operation           Change AssemblyScript binary expression in square: * -> **
+assemblyscript         ADDITION      function_declaration         function           +facts  Insert -> function_declaration('cube')
+astro                  ADDITION      variable_declaration         assignment                 Insert -> variable_declaration('year')
+astro                  ADDITION      attribute                    attribute                  Insert -> attribute('lang=en')
+astro                  ADDITION      element                      element                    Insert -> element('meta')
+astro                  MODIFICATION  text                         -                          Update text('Welcome to my site.') -> text('Welcome to my site. &copy;')
+astro                  ADDITION      element                      element                    Insert -> element('header')
+astro                  ADDITION      element                      element                    Insert -> element('main')
+astro                  ADDITION      interpolation                -                          Insert -> interpolation('year')
+bash                   MODIFICATION  variable_assignment          assignment                 Update variable_assignment('NAME=$1') -> variable_assignment('NAME=${1:-World}')
+bash                   ADDITION      command                      call                       Insert -> command('set -euo pipefail')
+bash                   DELETION      command                      call                       Delete command('echo "Hello, $NAME"')
+bash                   ADDITION      function_definition          function           +facts  Insert -> function_definition('greet')
+bash                   ADDITION      command                      call                       Insert -> command('greet "$NAME"')
+c                      ADDITION      preproc_include              import                     Insert -> preproc_include('<stdbool.h>')
+c                      MODIFICATION  function_definition          function           +facts  Update signature function_definition('greet'): 'void greet(const char *name)' -> 'void greet(const c
+c                      MODIFICATION  string_literal               literal                    Update string_literal('"Hello, %s\n"') -> string_literal('"Hello, %s%s\n"')
+c                      ADDITION      conditional_expression       conditional                Insert -> conditional_expression('excited ? "!" : ""') in call_expression('printf("Hello, %s%s\n", n
+c                      ADDITION      true                         literal                    Insert -> true('true') in call_expression('greet("World", true)')
+clojure                ADDITION      list_lit                     -                          Insert -> list_lit('([name] (greet name "!"))')
+clojure                ADDITION      list_lit                     -                          Insert -> list_lit('([name suffix] (println (str "Hello, " name suffix)))')
+clojure                REFACTORING   sym_lit                      identifier                 Rename variable 'a' -> 'x'
+clojure                REFACTORING   sym_lit                      identifier                 Rename variable 'b' -> 'y'
+clojure                ADDITION      list_lit                     -                          Insert -> defn('multiply')
+cmake                  ADDITION      argument                     -                          Insert -> argument('utils.c') in normal_command('add_executable(app main.c utils.c)')
+cpp                    ADDITION      preproc_include              import                     Insert -> preproc_include('<vector>')
+cpp                    MODIFICATION  parameter_declaration        parameter                  Pass 'name' by const reference: parameter_declaration('std::string name') -> parameter_declaration('
+cpp                    MODIFICATION  expression_statement         -                          Update expression_statement('std::cout << "Hello, " + name << std::endl;') -> expression_statement('
+cpp                    ADDITION      function_definition          function           +facts  Insert -> function_definition('greetMany')
+csharp                 MODIFICATION  interpolated_string_expression literal                    Replace string concatenation with interpolation: binary_expression('"Hello, " + name') -> interpolat
+csharp                 ADDITION      method_declaration           function           +facts  Insert -> method_declaration('GreetAll')
+css                    MODIFICATION  declaration                  key_value                  Update declaration('background') -> declaration('background-color') in rule_set('.button')
+css                    MODIFICATION  property_value               -                          Update property_value('white') -> property_value('#ffffff') in declaration('color')
+css                    MODIFICATION  property_value               -                          Update property_value('10px') -> property_value('8px 16px') in declaration('padding')
+css                    ADDITION      declaration                  key_value                  Insert -> declaration('border-radius')
+css                    ADDITION      declaration                  key_value                  Insert -> declaration('font-size')
+css                    ADDITION      declaration                  key_value                  Insert -> declaration('cursor')
+css                    MODIFICATION  declaration                  key_value                  Update declaration('background') -> declaration('background-color') in rule_set('.button:hover')
+css                    ADDITION      declaration                  key_value                  Insert -> declaration('transition')
+css                    MODIFICATION  property_value               -                          Update property_value('darkblue') -> property_value('#1d4ed8') in declaration('background-color')
+css                    ADDITION      rule_set                     mapping                    Insert -> rule_set('.button:focus')
+dart                   MODIFICATION  string_literal               literal                    Replace string concatenation with interpolation: additive_expression('"Hello, " + name') -> string_l
+dart                   REFACTORING   identifier                   identifier                 Rename variable 'a' -> 'x'
+dart                   REFACTORING   identifier                   identifier                 Rename variable 'b' -> 'y'
+dart                   ADDITION      function_definition          function           +facts  Insert -> function_definition('multiply')
+databricks             ADDITION      array_field                  -                          Insert -> array_field('parameters')
+databricks             ADDITION      parameter                    parameter                  Insert -> parameter('env : prod')
+databricks             ADDITION      task                         -                          Insert -> task('transform (notebook_task)')
+databricks-workflow    ADDITION      array_field                  -                          Insert -> array_field('parameters')
+databricks-workflow    ADDITION      parameter                    parameter                  Insert -> parameter('env : prod')
+databricks-workflow    ADDITION      task                         -                          Insert -> task('transform (notebook_task)')
+dax                    ADDITION      measure                      -                          Insert -> measure('Sales[Sales Growth %]')
+dax                    MODIFICATION  query_expression             -                          Update query_expression('SUMMARIZECOLUMNS(Dates[Year], "Total", [Total Sales])') -> query_expression
+delphi                 MODIFICATION  statement                    -                          Replace string concatenation with a format call: statement('WriteLn(\'Hello, \' + Name);') -> statem
+delphi                 MODIFICATION  declArg                      -                          Make const: declArg('A, B: Integer') -> declArg('const A, B: Integer')
+delphi                 ADDITION      defProc                      -                          Insert -> defProc('Multiply')
+delphi                 ADDITION      statement                    -                          Insert -> statement('WriteLn(Multiply(2, 3))')
+dockerfile             MODIFICATION  from_instruction             -                          Update from_instruction('node:18') -> from_instruction('node:18-alpine')
+dockerfile             ADDITION      image_alias                  -                          Insert -> image_alias('builder')
+dockerfile             ADDITION      copy_instruction             -                          Insert -> copy_instruction('COPY package*.json')
+dockerfile             MODIFICATION  shell_fragment               -                          Update shell_fragment('npm install') -> shell_fragment('npm ci --only=production')
+dockerfile             ADDITION      from_instruction             -                          Insert -> from_instruction('node:18-alpine')
+dockerfile             ADDITION      workdir_instruction          -                          Insert -> workdir_instruction('WORKDIR /app')
+dockerfile             ADDITION      copy_instruction             -                          Insert -> copy_instruction('COPY /app/node_modules')
+dockerfile             ADDITION      expose_instruction           -                          Insert -> expose_instruction('EXPOSE')
+elixir                 MODIFICATION  string                       literal                    Replace string concatenation with interpolation: binary_operator('"Hello, " <> name') -> string('"He
+elixir                 REFACTORING   identifier                   identifier                 Rename variable 'a' -> 'x'
+elixir                 REFACTORING   identifier                   identifier                 Rename variable 'b' -> 'y'
+elixir                 MODIFICATION  keywords                     try                        Convert block body to expression body: do_block('do a + b end') -> keywords('do: x + y')
+elixir                 ADDITION      call                         call                       Insert -> def('multiply')
+generic                MODIFICATION  text_line                    -                          Change line 1: "function processData(input) {" -> "function processData(input, options) {"
+generic                MODIFICATION  text_line                    -                          Change line 2: "    result = transform(input)" -> "    validated = validate(input)"
+generic                ADDITION      text_line                    -                          Insert line 3: "result = transform(validated, options)"
+generic                ADDITION      text_line                    -                          Insert line 4: "log(\"Processing complete\")"
+generic                MODIFICATION  text_line                    -                          Change line 9: "    timeout: 30," -> "    timeout: 60,"
+generic                MODIFICATION  text_line                    -                          Change line 10: "    retries: 3" -> "    retries: 5,"
+generic                ADDITION      text_line                    -                          Insert line 11: "verbose: true"
+gitignore              ADDITION      pattern                      -                          Adds an ignore rule for .env
+go                     REFACTORING   identifier                   identifier                 Rename variable 'a' -> 'x'
+go                     REFACTORING   identifier                   identifier                 Rename variable 'b' -> 'y'
+go                     ADDITION      function_declaration         function           +facts  Insert -> function_declaration('subtract')
+go                     MODIFICATION  expression_statement         -                          Inline variable 'result': expression_statement('fmt.Println(result)') -> expression_statement('fmt.P
+go                     ADDITION      expression_statement         -                          Insert -> expression_statement('fmt.Println(subtract(10, 3))')
+gomod                  MODIFICATION  version                      -                          Update version('v0.9.1') -> version('v0.9.2')
+graphql                ADDITION      field                        -                          Insert -> field('name')
+groovy                 ADDITION      type_identifier              type                       Add type annotation 'String' to formal_parameter('String name')
+groovy                 MODIFICATION  string_literal               literal                    Update string_literal('"Hello, $name"') -> string_literal('"Hello, ${name}!"')
+groovy                 ADDITION      integral_type                type                       Add return type 'int' to method_declaration('add')
+groovy                 REFACTORING   identifier                   identifier                 Rename variable 'a' -> 'x'
+groovy                 REFACTORING   identifier                   identifier                 Rename variable 'b' -> 'y'
+groovy                 ADDITION      method_declaration           function           +facts  Insert -> method_declaration('multiply')
+haskell                ADDITION      infix                        binary_operation           Insert -> infix('name ++ "!"')
+haskell                REFACTORING   variable                     identifier                 Rename variable 'a' -> 'x'
+haskell                REFACTORING   variable                     identifier                 Rename variable 'b' -> 'y'
+haskell                ADDITION      function                     function                   Insert -> function('multiply')
+hcl                    ADDITION      attribute                    attribute                  Insert -> attribute('tags')
+hcl                    ADDITION      block                        -                  +facts  Insert -> block('output instance_ip')
+hcl                    MODIFICATION  attribute                    attribute                  Update attribute("instance_type"): 't2.micro' -> 't3.small'
+html                   ADDITION      attribute                    attribute                  Insert -> attribute('lang=en')
+html                   ADDITION      element                      element                    Insert -> element('meta')
+html                   ADDITION      element                      element                    Insert -> element('meta')
+html                   ADDITION      element                      element                    Wrap element('h1') in element('header')
+html                   ADDITION      element                      element                    Wrap element('p') in element('main')
+ini                    MODIFICATION  setting_value                literal                    Update setting_value('8080') -> setting_value('9090') in setting('port')
+ini                    ADDITION      setting                      key_value          +facts  Insert -> setting('workers')
+java                   REFACTORING   identifier                   identifier                 Rename variable 'a' -> 'first' in method_declaration('add')
+java                   REFACTORING   identifier                   identifier                 Rename variable 'b' -> 'second' in method_declaration('add')
+java                   REFACTORING   identifier                   identifier                 Rename variable 'a' -> 'first' in method_declaration('multiply')
+java                   REFACTORING   identifier                   identifier                 Rename variable 'b' -> 'second' in method_declaration('multiply')
+java                   ADDITION      method_declaration           function           +facts  Insert -> method_declaration('divide')
+javascript             MODIFICATION  lexical_declaration          assignment                 Change declaration keyword var -> const: variable_declaration('var PI = 3.14159;') -> lexical_declar
+javascript             MODIFICATION  lexical_declaration          assignment         +facts  Convert function to arrow function: function_declaration('circleArea') -> lexical_declaration('const
+javascript             MODIFICATION  lexical_declaration          assignment         +facts  Convert function to arrow function: function_declaration('greet') -> lexical_declaration('const gree
+json                   MODIFICATION  string                       literal                    Update string('1.0.0') -> string('2.0.0') in pair('version')
+json                   MODIFICATION  string                       literal                    Update string('index.js') -> string('dist/index.js') in pair('main')
+json                   ADDITION      pair                         key_value          +facts  Insert -> pair('scripts')
+json                   ADDITION      pair                         key_value          +facts  Insert -> pair('engines')
+kotlin                 MODIFICATION  call_expression              call                       Replace string concatenation with interpolation: call_expression('println("Hello, " + name)') -> cal
+kotlin                 MODIFICATION  signature                    -                          Update signature('fun add(a: Int, b: Int): Int {') -> signature('fun add(x: Int, y: Int): Int = x + 
+kotlin                 MODIFICATION  expression_statement         return                     Convert block body to expression body: return_statement('return a + b') -> expression_statement('x +
+kotlin                 ADDITION      function_declaration         function           +facts  Insert -> function_declaration('multiply')
+latex                  MODIFICATION  section                      section            +facts  Change section title 'Old' -> 'New'
+lua                    REFACTORING   function_declaration         function           +facts  Signature change on 'greet': 'function greet(name)' -> 'local function greet(name)'
+lua                    MODIFICATION  function_call                call                       Replace string concatenation with a format call: binary_expression('"Hello, " .. name') -> function_
+lua                    REFACTORING   function_declaration         function           +facts  Signature change on 'add': 'function add(a, b)' -> 'local function add(x, y)'
+lua                    REFACTORING   identifier                   identifier                 Rename variable 'a' -> 'x'
+lua                    REFACTORING   identifier                   identifier                 Rename variable 'b' -> 'y'
+lua                    ADDITION      function_declaration         function           +facts  Insert -> function_declaration('multiply')
+m                      MODIFICATION  step_expression              -                          Update step_expression('Table.SelectRows(Source, each [Amount] > 0)') -> step_expression('Table.Sele
+m                      ADDITION      step                         -                          Insert -> step('RenamedColumns')
+m                      MODIFICATION  query_output                 -                          Update query_output('FilteredRows') -> query_output('RenamedColumns')
+make                   MODIFICATION  recipe_line                  -                          Update recipe_line('$(CC) -O2 -o app main.c') -> recipe_line('$(CC) -O3 -o app main.c')
+make                   ADDITION      rule                         -                          Insert -> rule('clean')
+markdown               MODIFICATION  paragraph                    paragraph                  Update paragraph('Run the tool.') -> paragraph('Run the tool with flags.')
+markdown               ADDITION      section                      section            +facts  Insert -> section('License')
+mdx                    ADDITION      import_statement             import                     Insert -> import_statement('./components')
+mdx                    MODIFICATION  paragraph                    paragraph                  Update paragraph('Welcome to the docs.') -> paragraph('Welcome to the docs. This guide helps you get
+mdx                    DELETION      paragraph                    paragraph                  Delete paragraph('Run `npm install` to get started.')
+mdx                    ADDITION      jsx_component                -                          Insert -> jsx_component('Callout')
+mdx                    ADDITION      paragraph                    paragraph                  Insert -> paragraph('Make sure you have Node.js 18+ installed.')
+mdx                    ADDITION      code_block                   code_block                 Insert -> code_block('bash')
+mfl                    MODIFICATION  number                       literal                    Update number('10') -> number('12') in type_expression('decimal(12, 2)')
+mfl                    ADDITION      assignment                   assignment                 Insert -> assignment('nullable') in block('Order.amount')
+mfl                    ADDITION      block                        -                  +facts  Insert -> block('Order.currency')
+ocaml                  MODIFICATION  value_body                   -                          Update value_body('41') -> value_body('42') in value('answer')
+odin                   MODIFICATION  string                       literal                    Update string('"Hello, %s\n"') -> string('"Hello, %s!\n"')
+odin                   ADDITION      procedure_declaration        function                   Insert -> procedure_declaration('multiply')
+odin                   ADDITION      string                       literal                    Insert -> string('"add:"')
+odin                   ADDITION      call_expression              call                       Insert -> call_expression('println')
+perl                   ADDITION      use_statement                import                     Insert -> use_statement('use strict;')
+perl                   ADDITION      use_statement                import                     Insert -> use_statement('use warnings;')
+perl                   MODIFICATION  assignment_expression        assignment                 Update assignment_expression('my $name = shift') -> assignment_expression('my ( $name ) = @_')
+perl                   MODIFICATION  string_content               -                          Update string_content('Hello, $name\n') -> string_content('Hello, ${name}!\n')
+perl                   MODIFICATION  assignment_expression        assignment                 Update assignment_expression('my ( $a , $b ) = @_') -> assignment_expression('my ( $x , $y ) = @_')
+php                    MODIFICATION  function_definition          function           +facts  Update signature function_definition('greet'): 'function greet($name)' -> 'function greet(string $na
+php                    MODIFICATION  encapsed_string              literal                    Replace string concatenation with interpolation: binary_expression('"Hello, " . $name . "!\n"') -> e
+php                    MODIFICATION  function_definition          function           +facts  Update signature function_definition('add'): 'function add($a, $b)' -> 'function add(int $a, int $b)
+php                    ADDITION      function_definition          function           +facts  Insert -> function_definition('multiply')
+plsql                  ADDITION      declaration_statement        -                          Insert -> declaration_statement('v_msg VARCHAR2(100);')
+plsql                  MODIFICATION  call_statement               call                       Update call_statement('DBMS_OUTPUT.PUT_LINE(\'Hello, \' || p_name);') -> call_statement('DBMS_OUTPUT
+plsql                  ADDITION      assignment_statement         assignment                 Insert -> assignment_statement('v_msg := \'Hello, \' || p_name || \'!\';')
+plsql                  ADDITION      create_or_replace_function_body function                   Insert -> create_or_replace_function_body('multiply_nums')
+po                     MODIFICATION  msgstr                       -                          Update msgstr('Hello') -> msgstr('Hi')
+postscript             MODIFICATION  ps_statement                 -                          Update ps_statement('/Helvetica findfont 12 scalefont setfont') -> ps_statement('/Helvetica findfont
+postscript             DELETION      ps_statement                 -                          Delete ps_statement('72 720 moveto')
+postscript             ADDITION      procedure                    function                   Insert -> procedure('greet')
+postscript             DELETION      ps_statement                 -                          Delete ps_statement('(Hello, World!) show')
+postscript             ADDITION      ps_statement                 -                          Insert -> ps_statement('72 720 (Hello, World!) greet')
+postscript             ADDITION      ps_statement                 -                          Insert -> ps_statement('72 700 (Goodbye, World!) greet')
+powershell             MODIFICATION  param_block                  -                          Move parameters into a param block: function_parameter_declaration('($Name)') -> param_block('param(
+powershell             MODIFICATION  expandable_string_literal    literal                    Update expandable_string_literal('"Hello, $Name"') -> expandable_string_literal('"Hello, $Name!"')
+powershell             MODIFICATION  param_block                  -                          Move parameters into a param block: function_parameter_declaration('($A, $B)') -> param_block('param
+powershell             ADDITION      function_statement           function           +facts  Insert -> function_statement('Multiply-Numbers')
+proto                  MODIFICATION  type                         -                          Update type('int32') -> type('int64')
+proto                  ADDITION      field                        -                          Insert -> field('active')
+puppet                 ADDITION      resource_declaration         -                          Insert -> resource_declaration('file /tmp/greeting.txt')
+puppet                 MODIFICATION  attribute                    attribute                  Update attribute("message"): 'Hello, World!' -> 'message'
+puppet                 ADDITION      parameter                    parameter                  Insert -> parameter("message")
+puppet                 ADDITION      parameter                    parameter                  Insert -> parameter("target")
+python                 REFACTORING   function_definition          function           +facts  Change signature function_definition('greet'): 'def greet(name)' -> 'def greet(name: str) -> None'
+python                 MODIFICATION  string                       literal                    Replace string concatenation with interpolation: binary_operator('"Hello, " + name') -> string('f"He
+python                 REFACTORING   function_definition          function           +facts  Change signature function_definition('add'): 'def add(a, b)' -> 'def add(x: int, y: int) -> int'
+python                 REFACTORING   identifier                   identifier                 Rename variable 'a' -> 'x'
+python                 REFACTORING   identifier                   identifier                 Rename variable 'b' -> 'y'
+python                 REFACTORING   function_definition          function           +facts  Change signature function_definition('__init__'): 'def __init__(self)' -> 'def __init__(self) -> Non
+python                 MODIFICATION  assignment                   assignment                 Add type annotation 'int': assignment('self.count = 0') -> assignment('self.count: int = 0')
+python                 REFACTORING   function_definition          function           +facts  Change signature function_definition('increment'): 'def increment(self)' -> 'def increment(self) -> 
+qsharp                 ADDITION      qs_statement                 -                          Insert -> qs_statement('open Microsoft.Quantum.Canon')
+qsharp                 MODIFICATION  qs_signature                 -                          Update qs_signature('operation SayHello() : Unit') -> qs_signature('operation SayHello(name : String
+qsharp                 MODIFICATION  qs_statement                 -                          Update qs_statement('Message("Hello, World!")') -> qs_statement('Message($"Hello, {name}!")')
+qsharp                 ADDITION      operation                    function                   Insert -> operation('FlipBit')
+r                      ADDITION      arguments                    -                          Insert -> arguments('(paste0("Hello, ", name, "!\n"))')
+r                      MODIFICATION  string                       literal                    Update string('\n') -> string('!\n')
+r                      REFACTORING   identifier                   identifier                 Rename variable 'a' -> 'x'
+r                      REFACTORING   identifier                   identifier                 Rename variable 'b' -> 'y'
+r                      MODIFICATION  binary_operator              binary_operation           Convert block body to expression body: braced_expression('{ a + b }') -> binary_operator('x + y')
+r                      ADDITION      binary_operator              binary_operation           Insert -> function('multiply')
+reasonml               MODIFICATION  value_body                   -                          Update value_body('"old"') -> value_body('"new"') in value('title')
+ruby                   MODIFICATION  string                       literal                    Replace string concatenation with interpolation: binary('"Hello, " + name') -> string('"Hello, #{nam
+ruby                   REFACTORING   identifier                   identifier                 Rename variable 'a' -> 'x'
+ruby                   REFACTORING   identifier                   identifier                 Rename variable 'b' -> 'y'
+ruby                   ADDITION      method                       function           +facts  Insert -> method('multiply')
+rust                   MODIFICATION  call_expression              call                       Replace self-multiplication with a power: binary_expression('n * n') -> call_expression('n.pow(2)')
+rust                   ADDITION      function_item                function           +facts  Insert -> function_item('cube')
+rust                   MODIFICATION  string_literal               literal                    Update string_literal('"{}"') -> string_literal('"square: {}"')
+rust                   ADDITION      expression_statement         -                          Insert -> expression_statement('println!("cube: {}", cube(3));')
+sas                    ADDITION      sas_statement                -                          Insert -> sas_statement('%let target = World')
+sas                    MODIFICATION  sas_statement                -                          Update sas_statement('name = "World"') -> sas_statement('name = "&target"')
+sas                    MODIFICATION  sas_statement                -                          Update sas_statement('message = cats("Hello, ", name)') -> sas_statement('message = cats("Hello, ", 
+sas                    DELETION      sas_statement                -                          Delete sas_statement('put message')
+sas                    ADDITION      sas_statement                -                          Insert -> sas_statement('suffix = "!"')
+sas                    ADDITION      sas_statement                -                          Insert -> sas_statement('length = lengthn(message)')
+sas                    ADDITION      sas_statement                -                          Insert -> sas_statement('put message= length=')
+sas                    ADDITION      proc_step                    -                          Insert -> proc_step('PRINT (DATA=WORK.GREETING)')
+scala                  MODIFICATION  interpolated_string_expression literal                    Replace string concatenation with interpolation: infix_expression('"Hello, " + name') -> interpolate
+scala                  REFACTORING   identifier                   identifier                 Rename variable 'a' -> 'x'
+scala                  REFACTORING   identifier                   identifier                 Rename variable 'b' -> 'y'
+scala                  ADDITION      function_definition          function           +facts  Insert -> function_definition('multiply')
+scss                   MODIFICATION  property_value               -                          Update property_value('blue') -> property_value('#2563eb') in declaration('$primary')
+scss                   ADDITION      declaration                  key_value                  Insert -> declaration('$primary-dark')
+scss                   ADDITION      declaration                  key_value                  Insert -> declaration('$white')
+scss                   MODIFICATION  declaration                  key_value                  Update declaration('background') -> declaration('background-color') in rule_set('.button')
+scss                   ADDITION      mixin_statement              -                          Insert -> mixin_statement('button-base')
+scss                   MODIFICATION  property_value               -                          Update property_value('white') -> property_value('$white') in declaration('color')
+scss                   MODIFICATION  property_value               -                          Update property_value('10px') -> property_value('8px 16px') in declaration('padding')
+scss                   ADDITION      include_statement            import                     Insert -> include_statement('button-base')
+scss                   ADDITION      rule_set                     mapping                    Insert -> rule_set('.button:hover') in rule_set('.button')
+scss                   ADDITION      declaration                  key_value                  Insert -> declaration('background-color')
+scss                   ADDITION      rule_set                     mapping                    Insert -> rule_set('.button:focus') in rule_set('.button')
+scss                   ADDITION      declaration                  key_value                  Insert -> declaration('outline')
+sql                    MODIFICATION  term                         -                          Update term('id') -> term('u.id')
+sql                    MODIFICATION  term                         -                          Update term('name') -> term('u.name')
+sql                    MODIFICATION  term                         -                          Update term('email') -> term('u.email')
+sql                    MODIFICATION  relation                     -                          Update relation('users') -> relation('users u')
+sql                    MODIFICATION  binary_expression            binary_operation           Update binary_expression('active = 1') -> binary_expression('u.active = 1')
+sql                    ADDITION      term                         -                          Insert -> term('o.total AS order_total')
+sql                    ADDITION      join                         -                          Insert -> join("LEFT JOIN orders o ON o.user_id = u.id")
+sql                    ADDITION      order_by                     -                          Insert -> order_by("ORDER BY u.name")
+squirrel               MODIFICATION  call_expression              call                       Replace string concatenation with a format call: binary_expression('"Hello, " + name + "\n"') -> cal
+squirrel               REFACTORING   identifier                   identifier                 Rename variable 'a' -> 'x'
+squirrel               REFACTORING   identifier                   identifier                 Rename variable 'b' -> 'y'
+squirrel               ADDITION      function_declaration         function           +facts  Insert -> function_declaration('multiply')
+svelte                 ADDITION      variable_declaration         assignment                 Insert -> variable_declaration('count')
+svelte                 ADDITION      function_declaration         function           +facts  Insert -> function_declaration('increment')
+svelte                 ADDITION      assignment_statement         assignment                 Insert -> assignment_statement('count')
+svelte                 ADDITION      element                      element                    Insert -> element('p')
+svelte                 ADDITION      text                         -                          Insert -> text('Count:')
+svelte                 ADDITION      interpolation                -                          Insert -> interpolation('count')
+svelte                 ADDITION      element                      element                    Insert -> element('button')
+svelte                 ADDITION      interpolation                -                          Insert -> interpolation('increment')
+svelte                 ADDITION      text                         -                          Insert -> text('Increment')
+swift                  MODIFICATION  function_call_expression     call                       Replace string concatenation with interpolation: function_call_expression('print("Hello, " + name)')
+swift                  MODIFICATION  signature                    -                          Update signature('func add(a: Int, b: Int) -> Int') -> signature('func add(_ a: Int, _ b: Int) -> In
+swift                  ADDITION      function_declaration         function           +facts  Insert -> function_declaration('multiply')
+toml                   MODIFICATION  integer                      literal                    Update integer('8080') -> integer('9090') in pair('port')
+toml                   ADDITION      pair                         key_value          +facts  Insert -> pair('workers')
+tsql                   MODIFICATION  select_item                  clause                     Update select_item('id') -> select_item('u.id')
+tsql                   MODIFICATION  select_item                  clause                     Update select_item('name') -> select_item('u.name')
+tsql                   MODIFICATION  select_item                  clause                     Update select_item('email') -> select_item('u.email')
+tsql                   ADDITION      select_item                  clause                     Insert -> select_item('COUNT(o.id) AS order_count')
+tsql                   MODIFICATION  from_clause                  clause                     Update from_clause('users') -> from_clause('users u')
+tsql                   MODIFICATION  where_clause                 clause                     Update where_clause('active = 1') -> where_clause('u.active = 1')
+tsql                   ADDITION      join_clause                  clause                     Insert -> join_clause('LEFT JOIN orders o ON o.user_id = u.id')
+tsql                   ADDITION      group_by_clause              clause                     Insert -> group_by_clause('u.id, u.name, u.email')
+tsql                   ADDITION      order_by_clause              clause                     Insert -> order_by_clause('order_count DESC')
+tsx                    ADDITION      interface_declaration        class              +facts  Insert -> interface_declaration('User')
+tsx                    REFACTORING   function_declaration         function           +facts  Signature change on 'getUser': 'function getUser(id)' -> 'function getUser(id: number): User'
+tsx                    MODIFICATION  shorthand_property_identifier identifier         +facts  Use shorthand property: pair('id') -> shorthand_property_identifier('id')
+tsx                    REFACTORING   function_declaration         function           +facts  Signature change on 'formatName': 'function formatName(user)' -> 'function formatName(user: User): s
+typescript             ADDITION      interface_declaration        class              +facts  Insert -> interface_declaration('User')
+typescript             REFACTORING   function_declaration         function           +facts  Signature change on 'getUser': 'function getUser(id)' -> 'function getUser(id: number): User'
+typescript             MODIFICATION  shorthand_property_identifier identifier         +facts  Use shorthand property: pair('id') -> shorthand_property_identifier('id')
+typescript             REFACTORING   function_declaration         function           +facts  Signature change on 'formatName': 'function formatName(user)' -> 'function formatName(user: User): s
+vbnet                  MODIFICATION  invocation_expression        call                       Replace string concatenation with interpolation: invocation_expression('Console.WriteLine("Hello, " 
+vbnet                  ADDITION      function_statement           function           +facts  Insert -> function_statement('Multiply')
+vue                    ADDITION      element                      element                    Insert -> element('div')
+vue                    ADDITION      element                      element                    Insert -> element('button')
+vue                    ADDITION      text                         -                          Insert -> text('Change')
+vue                    ADDITION      property                     -                          Insert -> property('names')
+vue                    ADDITION      property                     -                          Insert -> property('current')
+vue                    ADDITION      property                     -                          Insert -> property('methods')
+vue                    ADDITION      method_declaration           function           +facts  Insert -> method_declaration('changeGreeting')
+vue                    ADDITION      assignment_statement         assignment                 Insert -> assignment_statement('this.current')
+vue                    ADDITION      assignment_statement         assignment                 Insert -> assignment_statement('this.greeting')
+wast                   DELETION      signature                    -                          Delete signature('i32 i32')
+wast                   ADDITION      signature                    -                          Insert -> signature('$a i32')
+wast                   ADDITION      signature                    -                          Insert -> signature('$b i32')
+wast                   DELETION      instruction                  -                          Delete instruction('0')
+wast                   ADDITION      identifier                   identifier                 Insert -> identifier('$a')
+wast                   DELETION      instruction                  -                          Delete instruction('1')
+wast                   ADDITION      identifier                   identifier                 Insert -> identifier('$b')
+wast                   ADDITION      func                         function                   Insert -> func('$multiply')
+wast                   ADDITION      export                       -                          Insert -> export('"multiply"')
+wat                    DELETION      signature                    -                          Delete signature('i32 i32')
+wat                    ADDITION      signature                    -                          Insert -> signature('$a i32')
+wat                    ADDITION      signature                    -                          Insert -> signature('$b i32')
+wat                    DELETION      instruction                  -                          Delete instruction('0')
+wat                    ADDITION      identifier                   identifier                 Insert -> identifier('$a')
+wat                    DELETION      instruction                  -                          Delete instruction('1')
+wat                    ADDITION      identifier                   identifier                 Insert -> identifier('$b')
+wat                    ADDITION      func                         function                   Insert -> func('$multiply')
+wat                    ADDITION      export                       -                          Insert -> export('"multiply"')
+xml                    MODIFICATION  text                         -                          Update text('1.0') -> text('2.0') in element('version')
+xml                    MODIFICATION  text                         -                          Update text('localhost') -> text('0.0.0.0') in element('host')
+xml                    ADDITION      element                      element                    Insert -> element('timeout')
+xml                    ADDITION      element                      element                    Insert -> element('database')
+yaml                   MODIFICATION  double_quote_scalar          literal                    Update double_quote_scalar('1.0') -> double_quote_scalar('2.0') in block_mapping_pair('version')
+yaml                   MODIFICATION  plain_scalar                 literal                    Update plain_scalar('localhost') -> plain_scalar('0.0.0.0') in block_mapping_pair('host')
+yaml                   ADDITION      block_mapping_pair           key_value          +facts  Insert -> block_mapping_pair('timeout')
+yaml                   ADDITION      block_mapping_pair           key_value          +facts  Insert -> block_mapping_pair('database')
+zig                    ADDITION      function_declaration         function           +facts  Insert -> function_declaration('multiply')
+zig                    MODIFICATION  string                       literal                    Update string('"{d}\n"') -> string('"add: {d}\n"')
+zig                    ADDITION      expression_statement         -                          Insert -> expression_statement('std.debug.print("mul: {d}\n", .{multiply(3, 4)});')

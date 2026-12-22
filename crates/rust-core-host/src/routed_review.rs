@@ -125,6 +125,10 @@ pub fn complete(request: &Value) -> Result<Value, String> {
                 metadata.as_object_mut().unwrap().remove("no_surviving_changes");
             }
         }
+        // Name the kind of each changed node in the canonical vocabulary. Done here, after
+        // the invariances compared changes for equality, and here only: this is where the
+        // certified and component routes converge with the language in hand.
+        crate::uast::annotate_construct_kinds(&mut changes, language);
         reconcile_groups_to_final_changes(&changes, &mut groups);
         let mut diff = json!({"old_filename":old_filename,"new_filename":new_filename,"language":language,
             "has_semantic_changes":!changes.is_empty() && !style,"is_style_only":style,
