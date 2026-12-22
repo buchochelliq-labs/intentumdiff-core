@@ -569,6 +569,10 @@ fn a_tsql_select_list_update_is_not_repeated_by_its_clause() {
         "MODIFICATION - Update select_item('a') -> select_item('x.a')".to_string(),
         "ADDITION - Insert -> select_item('c')".to_string(),
     ]);
+
+    // A removed column is one deletion; the clause does not repeat it.
+    let records = records_of("a.tsql", "SELECT a, b\nFROM t;\n", "SELECT a\nFROM t;\n");
+    assert_eq!(records, vec!["DELETION - Delete select_item('b')".to_string()]);
 }
 
 fn records_of(file: &str, old: &str, new: &str) -> Vec<String> {
