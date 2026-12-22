@@ -422,6 +422,12 @@ pub(crate) fn construct_kind(node_type: &str, language: &str) -> Option<&'static
 /// rather than `"unknown"` when the vocabulary has no category - see `SPEC.md` in
 /// intentumdiff-ast, "lossy is allowed, lying is not".
 pub(crate) fn annotate_construct_kinds(changes: &mut [Value], language: &str) {
+    annotate_construct_kinds_traced(changes, language, crate::facts_trace_enabled());
+}
+
+/// [`annotate_construct_kinds`] with tracing explicit, so both arms are testable without the
+/// process-wide flag.
+fn annotate_construct_kinds_traced(changes: &mut [Value], language: &str, trace: bool) {
     for change in changes {
         for side in ["old_node", "new_node"] {
             let Some(node) = change.get_mut(side).and_then(Value::as_object_mut) else {
@@ -445,6 +451,18 @@ pub(crate) fn annotate_construct_kinds(changes: &mut [Value], language: &str) {
                 }
                 None => {
                     node.insert("facts".to_owned(), json!({ "construct_kind": kind }));
+                }
+            }
+            // Provenance, under INTENTUMDIFF_TRACE_FACTS only: a fact bag must be able to say
+            // which pass wrote it. Appended, so a bag the fact passes also filled reads
+            // `cst,enrich(...);kind`, and one this pass alone created reads `kind`.
+            if trace {
+                if let Some(facts) = node.get_mut("facts").and_then(Value::as_object_mut) {
+                    let marker = match facts.get("facts_trace").and_then(Value::as_str) {
+                        Some(previous) => format!("{previous};kind"),
+                        None => "kind".to_owned(),
+                    };
+                    facts.insert("facts_trace".to_owned(), json!(marker));
                 }
             }
         }
@@ -515,6 +533,30 @@ mod construct_kind_tests {
         assert_eq!(node["facts"]["param_count"], 2);
         assert_eq!(node["facts"]["construct_kind"], "function");
         assert!(node["children"][0].get("facts").is_none(), "the subtree is left alone");
+    }
+
+    #[test]
+    fn tracing_records_the_pass_and_is_silent_otherwise() {
+        let traced = |facts: Value| {
+            let mut changes = vec![json!({
+                "change_type": "ADDITION",
+                "new_node": {"id": "0", "node_type": "call", "label": "f", "facts": facts},
+            })];
+            annotate_construct_kinds_traced(&mut changes, "python", true);
+            changes[0]["new_node"]["facts"]["facts_trace"].clone()
+        };
+        assert_eq!(traced(Value::Null), "kind");
+        assert_eq!(traced(json!({"facts_trace": "cst,enrich(derived=3,added=1)"})),
+            "cst,enrich(derived=3,added=1);kind");
+
+        let mut untraced = vec![change(None, Some("call"))];
+        annotate_construct_kinds_traced(&mut untraced, "python", false);
+        assert!(untraced[0]["new_node"]["facts"].get("facts_trace").is_none());
+
+        // No kind, no bag, so nothing to trace.
+        let mut unnamed = vec![change(None, Some("mystery_node"))];
+        annotate_construct_kinds_traced(&mut unnamed, "python", true);
+        assert!(unnamed[0]["new_node"].get("facts").is_none());
     }
 
     #[test]

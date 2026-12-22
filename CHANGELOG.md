@@ -10,7 +10,8 @@
   all fall from 276 to 122 (`docs/evidence/2026-12-22-construct-kind-fact`). Descriptions and
   grouping are unchanged. **Hosts that validate facts strictly must accept the new key**:
   intentumdiff-python's `NodeFacts` forbids unknown keys and needs the field before it pins
-  this commit. `intentumdiff-ast` is pinned by commit (its `main` after #11 and #12), not by tag.
+  this commit. Under `INTENTUMDIFF_TRACE_FACTS` the pass records itself as `kind` in
+  `facts_trace`. `intentumdiff-ast` is pinned by commit (its `main` after #11 and #12), not by tag.
 - A T-SQL select list is reported by its columns only. A column added beside a column edited
   (`SELECT a, b` -> `SELECT x.a, b, c`) is `Update select_item('a') -> select_item('x.a')` plus
   `Insert -> select_item('c')`; before, the insertion was dropped and a whole
