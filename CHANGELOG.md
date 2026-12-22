@@ -8,6 +8,13 @@
   `Update select_clause(...)` repeated the column updates. In every language, a bare insertion
   or deletion inside a rewritten parent is no longer discarded because an unrelated sibling was
   already paired as its own update.
+- A workspace review (live-server `review`) with a formatting-only Python file no longer
+  fails as a whole with `native_review_uncertified: Rust batch did not complete every file`.
+  The certified batch proves such a file style-only and declines it; the commit review now
+  serves that proof per file as the same `generic.style_only_shortcut.source_equivalence`
+  review the single-file live diff returns (live-server#24), alongside every other changed
+  file, in all-Python and mixed-language workspaces. Any other declined file still fails the
+  review closed.
 - Typing a Groovy `def` method is one signature update
   (`Update signature method_declaration('greet'): 'def greet(name)' -> 'String greet(String name)'`)
   instead of a deleted `function_definition` plus an inserted `method_declaration`
