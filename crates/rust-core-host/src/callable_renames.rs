@@ -3,13 +3,64 @@
 //! candidate in both directions after existing identities have been consumed.
 use crate::*;
 
-fn signature(node: &SemanticNode) -> Option<&SemanticNode> {
-    node.children.iter().find(|c| {
-        matches!(
-            c.node_type.as_str(),
-            "parameters" | "formal_parameters" | "parameter_list" | "function_parameters"
-        )
-    })
+const PARAMETER_LISTS: [&str; 5] = [
+    "parameters",
+    "formal_parameters",
+    "parameter_list",
+    "function_parameters",
+    "method_parameters",
+];
+
+/// What a callable accepts, apart from its own name.
+struct Signature<'a> {
+    /// The direct child that carries the signature; it is not body evidence.
+    child: &'a SemanticNode,
+    /// Equal for two callables exactly when their signatures are equal.
+    key: String,
+    /// Whether `child` also spells the callable's name, so a rename changes it.
+    holds_name: bool,
+}
+
+/// Grammars put the signature in one of three places: a parameter list directly under the
+/// callable (most), the same list inside a declarator next to the name (C, C++), or a single
+/// text leaf holding the whole header (Kotlin, Swift).
+fn signature(node: &SemanticNode) -> Option<Signature<'_>> {
+    let is_list = |c: &&SemanticNode| PARAMETER_LISTS.contains(&c.node_type.as_str());
+    if let Some(list) = node.children.iter().find(is_list) {
+        return Some(Signature { child: list, key: list.structural_hash.clone(), holds_name: false });
+    }
+    for child in &node.children {
+        if child.node_type == "signature" && child.children.is_empty() {
+            // Without the name exactly once, equality of the rest cannot be established.
+            let (before, after) = split_name(&child.label, &node.label)?;
+            return Some(Signature { child, key: format!("{before}\0{after}"), holds_name: true });
+        }
+        // `char *total(int x)` wraps the function declarator in a pointer declarator; the
+        // wrappers are part of the return type, so they stay in the key.
+        let mut wrappers = String::new();
+        let mut declarator = Some(child).filter(|c| c.node_type.ends_with("_declarator"));
+        while let Some(current) = declarator {
+            wrappers.push_str(&current.node_type);
+            wrappers.push('\0');
+            if let Some(list) = current.children.iter().find(is_list) {
+                return Some(Signature { child, key: wrappers + &list.structural_hash, holds_name: true });
+            }
+            declarator = current.children.iter().find(|c| c.node_type.ends_with("_declarator"));
+        }
+    }
+    None
+}
+
+/// The text around `name`, when it occurs in `source` exactly once as a whole word.
+fn split_name<'a>(source: &'a str, name: &str) -> Option<(&'a str, &'a str)> {
+    let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let mut matches = source.match_indices(name).filter(|(i, _)| {
+        !source[..*i].chars().next_back().is_some_and(word)
+            && !source[*i + name.len()..].chars().next().is_some_and(word)
+    });
+    let (i, _) = matches.next()?;
+    if matches.next().is_some() { return None; }
+    Some((&source[..i], &source[i + name.len()..]))
 }
 
 fn body_tokens(node: &SemanticNode) -> HashMap<(String, String), usize> {
@@ -21,8 +72,9 @@ fn body_tokens(node: &SemanticNode) -> HashMap<(String, String), usize> {
         }
     }
     let mut tokens = HashMap::new();
+    let signature_id = signature(node).map(|s| s.child.id.as_str());
     for child in &node.children {
-        if Some(child.id.as_str()) == signature(node).map(|s| s.id.as_str())
+        if Some(child.id.as_str()) == signature_id
             || (anchor_is_name(child) && child.label == node.label)
         {
             continue;
@@ -42,7 +94,7 @@ fn similarity(old: &SemanticNode, new: &SemanticNode) -> Option<f64> {
         return None;
     }
     let (os, ns) = (signature(old)?, signature(new)?);
-    if os.structural_hash != ns.structural_hash {
+    if os.key != ns.key {
         return None;
     }
     let (a, b) = (body_tokens(old), body_tokens(new));
@@ -84,16 +136,6 @@ pub(crate) fn exact_source_rename(old: &SemanticNode, new: &SemanticNode, source
         if !old_line.contains(&old.label) || !new_line.contains(&new.label) { return false; }
         (os, ns)
     } else { (before.as_str(), after.as_str()) };
-    fn split_name<'a>(source: &'a str, name: &str) -> Option<(&'a str, &'a str)> {
-        let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
-        let mut matches = source.match_indices(name).filter(|(i, _)| {
-            !source[..*i].chars().next_back().is_some_and(word)
-                && !source[*i + name.len()..].chars().next().is_some_and(word)
-        });
-        let (i, _) = matches.next()?;
-        if matches.next().is_some() { return None; }
-        Some((&source[..i], &source[i + name.len()..]))
-    }
     match (split_name(before, &old.label), split_name(after, &new.label)) {
         (Some(a), Some(b)) => a == b,
         _ => false,
@@ -188,6 +230,13 @@ pub(crate) fn seed_renamed_callables<'a>(
     }
 }
 
+fn subtree_ids(node: &SemanticNode, out: &mut Vec<String>) {
+    out.push(node.id.clone());
+    for child in &node.children {
+        subtree_ids(child, out);
+    }
+}
+
 pub(crate) fn promote_rename_updates(changes: &mut Vec<ChangeDraft<'_>>, sources: Option<(&str, &str)>) {
     let mut name_pairs = Vec::new();
     for change in changes.iter_mut() {
@@ -209,6 +258,13 @@ pub(crate) fn promote_rename_updates(changes: &mut Vec<ChangeDraft<'_>>, sources
             "Rename {}('{}') -> ('{}')",
             old.node_type, old.label, new.label
         );
+        // With equal signatures, the child spelling the name differs in nothing else.
+        if let (Some(os), Some(ns)) = (signature(old), signature(new)) {
+            if os.holds_name && ns.holds_name && os.key == ns.key {
+                let ids = |root| { let mut out = Vec::new(); subtree_ids(root, &mut out); out };
+                name_pairs.extend(ids(os.child).into_iter().zip(ids(ns.child)));
+            }
+        }
         for o in &old.children {
             for n in &new.children {
                 if anchor_is_name(o)

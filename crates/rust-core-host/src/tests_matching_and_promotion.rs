@@ -29,6 +29,57 @@ fn callable_renames_accept_actual_parser_shapes_without_parameter_children() {
     }
 }
 
+/// Real parser trees of a function renamed AND edited: Ruby (`method_parameters`), Kotlin and
+/// Swift (header as one text leaf), C (parameters inside the declarator).
+fn rename_with_body_edit_cases() -> Vec<Value> {
+    serde_json::from_str(include_str!("../tests/fixtures/callable_rename_body_edit_shapes.json")).unwrap()
+}
+
+fn review_case(case: &Value) -> Value {
+    serde_json::from_str(&finalize_review_impl(
+        &case["old_tree"].to_string(), &case["new_tree"].to_string(),
+        case["old_source"].as_str().unwrap(), case["new_source"].as_str().unwrap(),
+        case["language"].as_str().unwrap(), "{}",
+    ).unwrap()).unwrap()
+}
+
+#[test]
+fn a_renamed_callable_keeps_its_identity_when_its_body_changes_too() {
+    for case in rename_with_body_edit_cases() {
+        let result = review_case(&case);
+        let changes = result["changes"].as_array().unwrap();
+        let renames = changes.iter().filter(|c| c["refactoring_kind"] == "RENAME_SYMBOL"
+            && c["old_node"]["label"] == "total" && c["new_node"]["label"] == "subtotal").count();
+        assert_eq!(renames, 1, "{}: {result}", case["language"]);
+        // The rename is stated once: no second change for the header or the name inside it.
+        // The body edit is still reported, as something other than a rename.
+        assert_eq!(changes.len(), 2, "{}: {result}", case["language"]);
+        assert!(changes.iter().any(|c| c["change_type"] == "MODIFICATION"), "{}: {result}", case["language"]);
+    }
+}
+
+#[test]
+fn a_changed_signature_is_still_not_called_a_rename() {
+    for mut case in rename_with_body_edit_cases() {
+        fn retype(node: &mut Value) {
+            let kind = node["node_type"].as_str().unwrap_or_default().to_owned();
+            if kind == "signature" {
+                node["label"] = json!(node["label"].as_str().unwrap().replace("Int", "Long"));
+            }
+            if matches!(kind.as_str(), "signature" | "parameter_list" | "method_parameters") {
+                node["structural_hash"] = json!("changed-signature");
+            }
+            for child in node["children"].as_array_mut().into_iter().flatten() {
+                retype(child);
+            }
+        }
+        retype(&mut case["new_tree"]);
+        let result = review_case(&case);
+        assert!(!result["changes"].as_array().unwrap().iter().any(|c| c["refactoring_kind"] == "RENAME_SYMBOL"),
+            "{}: {result}", case["language"]);
+    }
+}
+
 fn rename_review_routes(old: &str, new: &str) -> Vec<(&'static str, Value)> {
     let request = json!({
         "schema_version": 1, "python_parser_backend": "native",
