@@ -8,6 +8,8 @@
 //! - declaration/parameter nodes (`_DECL_NODE_TYPES` / `_PARAM_NODE_TYPES`) hover at their
 //!   first name-leaf descendant's position but store under the DECLARATION node's id — the
 //!   node refactoring rules read `type_info` from;
+//! - function and type declarations (any grammar, by the canonical vocabulary) hover at
+//!   their directly-held name and store under the declaration's id;
 //! - pre-order walk, result ids deduplicated (first occurrence wins).
 //!
 //! Works over the tree JSON (`serde_json::Value`) rather than the core's `SemanticNode`
@@ -77,6 +79,51 @@ fn start_position(node: &Value) -> (u32, u32) {
     (line, col)
 }
 
+/// Leaf types that spell a declared name as a DIRECT child of its declaration: the generic
+/// names plus the grammar-specific ones (`type_identifier` for a Rust struct or TypeScript
+/// class, `field_identifier` for a Go method, `property_identifier` for a JS method).
+const DECLARED_NAME_TYPES: [&str; 7] = [
+    "identifier",
+    "name",
+    "type_identifier",
+    "field_identifier",
+    "property_identifier",
+    "constant",
+    "simple_identifier",
+];
+
+/// Whether `ty` declares a function or a type, in any grammar.
+///
+/// Asked of the canonical vocabulary's global table, so `function_definition` (Python),
+/// `function_declaration` (Go), `function_item` (Rust) and `method_declaration` (Java) are one
+/// answer. Real trees name these nodes this way; the `function_name` / `class_name` leaves in
+/// [`NAME_TYPES`] are not emitted by any current parser, which left functions and classes
+/// with no hover target at all (measured 2026-12-23: Go 0 targets, Python and Rust parameters
+/// only).
+fn declares_function_or_type(ty: &str) -> bool {
+    matches!(
+        intentumdiff_ast::categorize(ty, ""),
+        intentumdiff_ast::Category::FunctionDeclaration | intentumdiff_ast::Category::ClassDeclaration
+    )
+}
+
+/// Whether `ty` declares a parameter in a grammar [`DECL_OR_PARAM_TYPES`] does not list
+/// (`parameter_declaration` in Go and C, `formal_parameter` in Java).
+fn declares_parameter(ty: &str) -> bool {
+    intentumdiff_ast::categorize(ty, "") == intentumdiff_ast::Category::ParameterDeclaration
+}
+
+/// The declared name of a function or type: its first DIRECT child leaf that is a name.
+///
+/// Direct children only. A Go method `func (s *Server) Run()` holds its receiver `s` deeper,
+/// inside a parameter list, and a depth-first search would reach it before the method name -
+/// the hover would then describe the receiver and be stored as the method's type.
+fn direct_name_leaf(node: &Value) -> Option<&Value> {
+    children(node)
+        .iter()
+        .find(|child| is_leaf(child) && DECLARED_NAME_TYPES.contains(&node_type(child)))
+}
+
 /// `_first_name_leaf`: the first LEAF descendant (children order, depth-first) whose
 /// node_type is a name type. NB the walk inspects children only, never the node itself.
 fn first_name_leaf<'a>(node: &'a Value) -> Option<&'a Value> {
@@ -106,7 +153,13 @@ pub fn collect_hover_targets(root: &Value) -> Vec<(String, u32, u32)> {
                 seen.insert(id.to_owned());
                 let (line, col) = start_position(node);
                 targets.push((id.to_owned(), line, col));
-            } else if DECL_OR_PARAM_TYPES.contains(&ty) {
+            } else if declares_function_or_type(ty) {
+                if let Some(leaf) = direct_name_leaf(node) {
+                    seen.insert(id.to_owned());
+                    let (line, col) = start_position(leaf);
+                    targets.push((id.to_owned(), line, col));
+                }
+            } else if DECL_OR_PARAM_TYPES.contains(&ty) || declares_parameter(ty) {
                 if let Some(leaf) = first_name_leaf(node) {
                     seen.insert(id.to_owned());
                     let (line, col) = start_position(leaf);
@@ -212,6 +265,45 @@ mod tests {
             "position": {"start_line": 0, "start_col": 0, "end_line": 9, "end_col": 0},
             "structural_hash": "h", "children": children,
         })
+    }
+
+    #[test]
+    fn a_function_or_type_declaration_is_hovered_at_its_own_name() {
+        // Go `func (s *Server) Run(port int)`: the receiver `s` comes first in the source but
+        // sits inside a parameter list, so the method's own name is what is hovered.
+        let tree = parent("root", "source_file", vec![
+            parent("fn", "function_declaration", vec![leaf("fn.name", "identifier", 0, 5)]),
+            parent("method", "method_declaration", vec![
+                parent("recv", "parameter_list", vec![
+                    parent("recv.p", "parameter_declaration", vec![leaf("recv.s", "identifier", 2, 6)]),
+                ]),
+                leaf("method.name", "field_identifier", 2, 17),
+            ]),
+            parent("st", "struct_item", vec![leaf("st.name", "type_identifier", 4, 7)]),
+            parent("py", "function_definition", vec![leaf("py.name", "identifier", 6, 4)]),
+        ]);
+        let targets = collect_hover_targets(&tree);
+        assert_eq!(
+            targets,
+            vec![
+                ("fn".to_owned(), 0, 5),
+                ("method".to_owned(), 2, 17),
+                // The receiver is a parameter in its own right, hovered at its own name.
+                ("recv.p".to_owned(), 2, 6),
+                ("st".to_owned(), 4, 7),
+                ("py".to_owned(), 6, 4),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_declaration_with_no_directly_held_name_is_not_guessed() {
+        // An anonymous function has no name child; a name deeper inside it belongs to
+        // something else and must not be reported as the function's.
+        let tree = parent("root", "source_file", vec![parent("anon", "function_declaration", vec![
+            parent("body", "block", vec![leaf("inner", "identifier", 1, 4)]),
+        ])]);
+        assert!(collect_hover_targets(&tree).is_empty());
     }
 
     #[test]
