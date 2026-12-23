@@ -2,6 +2,14 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- New live operation `rename_check`: after a rename, an editor sends what its language server
+  answered about each place that still says the old name, and the engine decides which belong
+  to a different symbol and which stay unconfirmed. It reads no files and runs no server.
+- A function that is renamed and edited in the same change is reported as a rename plus the edit
+  in Ruby, Kotlin, Swift and C, as it already was in the other languages checked. It used to be
+  a deletion and an addition (an update in Ruby), because the matcher only recognised a
+  parameter list directly under the function. The parameters must still be
+  unchanged; a changed C++ qualifier such as `const` is reported next to the rename.
 - LSP enrichment asks the language server about functions and types, not only parameters. The
   hover-target walk looked for `function_name` / `class_name` leaves, which no current parser
   emits; measured against real servers, Go had no targets at all and Python none that

@@ -28,3 +28,9 @@ Artifact ZIP SHA256 digests were verified against GitHub's artifact metadata bef
 | `hcl_*` | buchochelliq-labs/intentumdiff-terraform-parser (`process_impl`, native build) | `4c53dfd04d06bcb7d9f7c6461092e55565b43590` |
 
 Do not regenerate to hide a regression: inspect every changed tree and keep the expectations in `src/declarative_block_tests.rs` independent of it.
+
+# Callable rename with body edit
+
+`callable_rename_body_edit_shapes.json` holds complete trees (absent fields omitted) for one function renamed `total` to `subtotal` with its last literal changed from 1 to 2, in Ruby, Kotlin, Swift and C. They were captured on 2026-12-23 with `SemanticDiffer.parse` and the parser components intentumdiff-python `d1cfc1d` provisions. These four are the grammars whose signature is not one of the parameter-list nodes the matcher first knew.
+
+`callable_rename_declarator_changes.json` holds four C++ cases captured the same way: a renamed and edited method whose trailing qualifier is kept, removed, added, or swapped (`const` to `volatile`). Each must give one rename, with the qualifier change reported beside it.

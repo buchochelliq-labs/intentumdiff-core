@@ -331,6 +331,11 @@ pub fn dispatch(name: &str, args: &[Value]) -> String {
             arg_str(args, 2, "request_json")?,
             arg_i64(args, 3, "seq")?,
         )),
+        // Leftover uses of a renamed symbol. Also a whole protocol response, never an error.
+        "live_handle_rename_check" => Ok(crate::live_server::live_handle_rename_check_impl(
+            arg_str(args, 0, "request_json")?,
+            arg_i64(args, 1, "seq")?,
+        )),
         "live_handle_review" => crate::live_server::live_handle_review_impl(
             arg_str(args, 0, "repo_path")?,
             arg_str(args, 1, "old_ref")?,
@@ -1934,6 +1939,23 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("not a perceptually comparable image path"));
+    }
+
+    #[test]
+    fn rename_check_dispatches_as_a_protocol_response() {
+        let request = json!({"old_name": "total", "new_name": "subtotal",
+            "references": {"found": 2, "includes_declaration": true},
+            "places": [{"definitions": ["function total() {"]}, {}]});
+        let env = call("live_handle_rename_check", json!([request.to_string(), 5]));
+        assert_eq!(env["ok"], true, "{env}");
+        let response = match &env["result"] {
+            Value::String(text) => serde_json::from_str(text).unwrap(),
+            other => other.clone(),
+        };
+        assert_eq!((&response["seq"], &response["ok"]), (&json!(5), &json!(true)));
+        assert_eq!(response["result"]["places"], json!(["other_symbol", "unconfirmed"]));
+        let env = call("live_handle_rename_check", json!(["{}", 6]));
+        assert!(env.to_string().contains("invalid_request"), "{env}");
     }
 
     #[test]

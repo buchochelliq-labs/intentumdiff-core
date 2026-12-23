@@ -102,7 +102,7 @@ pub fn live_limits_impl() -> String {
 /// python `LiveServer._capabilities` (pure Rust).
 pub fn live_capabilities_impl() -> String {
     json!({
-        "operations": ["hello", "diff", "review", "cancel", "asset_diff"],
+        "operations": ["hello", "diff", "review", "cancel", "asset_diff", "rename_check"],
         "legacy_diff": true,
         "stream": true,
         "per_request_ref": true,
@@ -1343,6 +1343,21 @@ pub fn live_handle_review_impl(
 }
 
 // ---------------------------------------------------------------------------
+// Leftover uses of a renamed symbol (op "rename_check")
+// ---------------------------------------------------------------------------
+
+/// The whole protocol response for op `rename_check`, served for BOTH servers from one
+/// implementation. The editor supplies what its language server answered; the verdict is made
+/// in [`crate::rename_check`]. Touches no files. Never fails: a bad request is a response.
+pub fn live_handle_rename_check_impl(request_json: &str, seq: i64) -> String {
+    match crate::rename_check::rename_check_impl(request_json) {
+        Ok(result) => json!({"op": "rename_check", "seq": seq, "ok": true, "result": result, "done": true}),
+        Err(message) => error_obj(seq, "invalid_request", &message, "rename_check"),
+    }
+    .to_string()
+}
+
+// ---------------------------------------------------------------------------
 // Perceptual asset diff (op "asset_diff")
 // ---------------------------------------------------------------------------
 
@@ -2061,16 +2076,15 @@ mod tests {
     /// Advertised capability and served op have to agree, or a client that trusts the ready
     /// line asks for something that comes back as `invalid_op`.
     #[test]
-    fn capabilities_advertise_the_asset_diff_op() {
+    fn capabilities_advertise_the_single_answer_ops() {
         let capabilities: Value =
             serde_json::from_str(&live_capabilities_impl()).expect("capabilities json");
         let operations = capabilities["operations"]
             .as_array()
             .expect("operations list");
-        assert!(
-            operations.iter().any(|op| op == "asset_diff"),
-            "asset_diff must be advertised: {operations:?}"
-        );
+        for name in ["asset_diff", "rename_check"] {
+            assert!(operations.iter().any(|op| op == name), "{name} must be advertised: {operations:?}");
+        }
     }
 
     #[test]

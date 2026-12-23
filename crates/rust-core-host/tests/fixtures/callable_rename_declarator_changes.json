@@ -1,0 +1,3268 @@
+[
+ {
+  "name": "const_kept",
+  "language": "cpp",
+  "qualifier": null,
+  "old_source": "class A {\n  int total(int x) const {\n    int a = x * 2;\n    int b = x * 3;\n    return a + b + 1;\n  }\n};\n",
+  "new_source": "class A {\n  int subtotal(int x) const {\n    int a = x * 2;\n    int b = x * 3;\n    return a + b + 2;\n  }\n};\n",
+  "old_tree": {
+   "id": "0",
+   "node_type": "translation_unit",
+   "label": "translation_unit",
+   "position": {
+    "start_line": 0,
+    "start_col": 0,
+    "end_line": 7,
+    "end_col": 0
+   },
+   "structural_hash": "211c92a414fe049ef9112083e8558f48b8d9b733e4d21bbf7d43ef0978dfdbed",
+   "children": [
+    {
+     "id": "0.0",
+     "node_type": "class_specifier",
+     "label": "A",
+     "position": {
+      "start_line": 0,
+      "start_col": 0,
+      "end_line": 6,
+      "end_col": 1
+     },
+     "structural_hash": "c44a7244d85350822128e96baecd9b2840c701375a6d15aae262a996386d1255",
+     "children": [
+      {
+       "id": "0.0.0",
+       "node_type": "type_identifier",
+       "label": "A",
+       "position": {
+        "start_line": 0,
+        "start_col": 6,
+        "end_line": 0,
+        "end_col": 7
+       },
+       "structural_hash": "010266a11a380fddfd55ecf83d76d227e424b4f901bbdd34e92ca70c456f5a52",
+       "children": []
+      },
+      {
+       "id": "0.0.1",
+       "node_type": "field_declaration_list",
+       "label": "field_declaration_list",
+       "position": {
+        "start_line": 0,
+        "start_col": 8,
+        "end_line": 6,
+        "end_col": 1
+       },
+       "structural_hash": "3185a950294d768069c9432c09355acbf4ad4ba9b509afc7d4fafa911f2ccf8b",
+       "children": [
+        {
+         "id": "0.0.1.0",
+         "node_type": "function_definition",
+         "label": "total",
+         "position": {
+          "start_line": 1,
+          "start_col": 2,
+          "end_line": 5,
+          "end_col": 3
+         },
+         "structural_hash": "fbe33f53ec4ed3d125fb3517d0670ec94c11d742b0817abebb81c5b35d389d1f",
+         "children": [
+          {
+           "id": "0.0.1.0.1",
+           "node_type": "function_declarator",
+           "label": "total",
+           "position": {
+            "start_line": 1,
+            "start_col": 6,
+            "end_line": 1,
+            "end_col": 24
+           },
+           "structural_hash": "b7a940d88aaef3372f5ece53fb74f40ed3b59c503e8fb7098083bb48dbef22a6",
+           "children": [
+            {
+             "id": "0.0.1.0.1.0",
+             "node_type": "field_identifier",
+             "label": "total",
+             "position": {
+              "start_line": 1,
+              "start_col": 6,
+              "end_line": 1,
+              "end_col": 11
+             },
+             "structural_hash": "edf02abbbec8623f0fd2397631ea45a365dc2ad5d5cfd71a5244c550601c0fb0",
+             "children": []
+            },
+            {
+             "id": "0.0.1.0.1.1",
+             "node_type": "parameter_list",
+             "label": "parameter_list",
+             "position": {
+              "start_line": 1,
+              "start_col": 11,
+              "end_line": 1,
+              "end_col": 18
+             },
+             "structural_hash": "ecfd7de3127fefc895af002055e99b7f3f9712e13ee3c9bf2a7ee1d25aa776cb",
+             "children": [
+              {
+               "id": "0.0.1.0.1.1.0",
+               "node_type": "parameter_declaration",
+               "label": "x",
+               "position": {
+                "start_line": 1,
+                "start_col": 12,
+                "end_line": 1,
+                "end_col": 17
+               },
+               "structural_hash": "c66ce9a5e9ee28b188a8519d1bda46c95c032388d8991b773dc9677ad1944585",
+               "children": [
+                {
+                 "id": "0.0.1.0.1.1.0.1",
+                 "node_type": "identifier",
+                 "label": "x",
+                 "position": {
+                  "start_line": 1,
+                  "start_col": 16,
+                  "end_line": 1,
+                  "end_col": 17
+                 },
+                 "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.1.2",
+             "node_type": "type_qualifier",
+             "label": "const",
+             "position": {
+              "start_line": 1,
+              "start_col": 19,
+              "end_line": 1,
+              "end_col": 24
+             },
+             "structural_hash": "fb6fa0cccca4c0c09de4c3b25391d80a5b3d3b588213e6bdd14552a9a5971d09",
+             "children": []
+            }
+           ]
+          },
+          {
+           "id": "0.0.1.0.2",
+           "node_type": "compound_statement",
+           "label": "compound_statement",
+           "position": {
+            "start_line": 1,
+            "start_col": 25,
+            "end_line": 5,
+            "end_col": 3
+           },
+           "structural_hash": "9a1bb2600c3212fc24ed463a09a39fbf89d5934fa0572f68d0d9934ef314cc06",
+           "children": [
+            {
+             "id": "0.0.1.0.2.0",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 2,
+              "start_col": 4,
+              "end_line": 2,
+              "end_col": 18
+             },
+             "structural_hash": "1ff0f8b710b66f254564ba129b58eddf32be445d4858913a78aa3d44326d3816",
+             "children": [
+              {
+               "id": "0.0.1.0.2.0.1",
+               "node_type": "init_declarator",
+               "label": "a",
+               "position": {
+                "start_line": 2,
+                "start_col": 8,
+                "end_line": 2,
+                "end_col": 17
+               },
+               "structural_hash": "7e845aa0cf851cf2eb499bc86c891b8bd6f73f0c4f5b06b5d58c13e99e19c225",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.0.1.0",
+                 "node_type": "identifier",
+                 "label": "a",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 8,
+                  "end_line": 2,
+                  "end_col": 9
+                 },
+                 "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.0.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 12,
+                  "end_line": 2,
+                  "end_col": 17
+                 },
+                 "structural_hash": "b8ca5cb2215a1e8580260a0b6bfa8f56e25d788efefa7f0d7c9539a3c0870612",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.0.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 12,
+                    "end_line": 2,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.0.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "2",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 16,
+                    "end_line": 2,
+                    "end_col": 17
+                   },
+                   "structural_hash": "296a0d8b5cf2dcbebfc421a75ee3669629a1c03b1b0f262909b035b96c462e76",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.1",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 3,
+              "start_col": 4,
+              "end_line": 3,
+              "end_col": 18
+             },
+             "structural_hash": "03fca316ab4b8d4d2e03f56fb807d2c9a786ac33876c5b30d8d18ccf761e1253",
+             "children": [
+              {
+               "id": "0.0.1.0.2.1.1",
+               "node_type": "init_declarator",
+               "label": "b",
+               "position": {
+                "start_line": 3,
+                "start_col": 8,
+                "end_line": 3,
+                "end_col": 17
+               },
+               "structural_hash": "23beb8e467061412a184535a5026466fff8c5182c97f35c1232a35519c40de9d",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.1.1.0",
+                 "node_type": "identifier",
+                 "label": "b",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 8,
+                  "end_line": 3,
+                  "end_col": 9
+                 },
+                 "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.1.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 12,
+                  "end_line": 3,
+                  "end_col": 17
+                 },
+                 "structural_hash": "73af5d609437db4809d15cfafe9908634bc9809b1f13a84ae1049e2203508da9",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.1.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 12,
+                    "end_line": 3,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.1.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "3",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 16,
+                    "end_line": 3,
+                    "end_col": 17
+                   },
+                   "structural_hash": "a5307fa7aeadebca4397528066b1c4ef003e2d49bbc9bb7eff94fef77beb06da",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.2",
+             "node_type": "return_statement",
+             "label": "return_statement",
+             "position": {
+              "start_line": 4,
+              "start_col": 4,
+              "end_line": 4,
+              "end_col": 21
+             },
+             "structural_hash": "fdcdad0d9b0faf0199d9b3cd95caed4360cad75e1d064e72ac3c6e6461944ebf",
+             "children": [
+              {
+               "id": "0.0.1.0.2.2.0",
+               "node_type": "binary_expression",
+               "label": "binary_expression",
+               "position": {
+                "start_line": 4,
+                "start_col": 11,
+                "end_line": 4,
+                "end_col": 20
+               },
+               "structural_hash": "770b821cf67de7f5be53a1e13c2a97942e3e80d73e86db6ca6f61120edd65548",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.2.0.0",
+                 "node_type": "binary_expression",
+                 "label": "a",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 11,
+                  "end_line": 4,
+                  "end_col": 16
+                 },
+                 "structural_hash": "53ed50a80c9e3b1c51f957efc97f08928eb095f29937527cebcf9faab9faaff0",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.2.0.0.0",
+                   "node_type": "identifier",
+                   "label": "a",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 11,
+                    "end_line": 4,
+                    "end_col": 12
+                   },
+                   "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.2.0.0.1",
+                   "node_type": "identifier",
+                   "label": "b",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 15,
+                    "end_line": 4,
+                    "end_col": 16
+                   },
+                   "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                   "children": []
+                  }
+                 ]
+                },
+                {
+                 "id": "0.0.1.0.2.2.0.1",
+                 "node_type": "number_literal",
+                 "label": "1",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 19,
+                  "end_line": 4,
+                  "end_col": 20
+                 },
+                 "structural_hash": "de1bd8db493bc5edbc46a3fe587af60cbc594e4b80b58909e24fb2d9ad4d4fd7",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ],
+         "parent_type": "A"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "new_tree": {
+   "id": "0",
+   "node_type": "translation_unit",
+   "label": "translation_unit",
+   "position": {
+    "start_line": 0,
+    "start_col": 0,
+    "end_line": 7,
+    "end_col": 0
+   },
+   "structural_hash": "900f5dca6e46575adb389116b3a61859a1b8507281d423773e21937421bb1a18",
+   "children": [
+    {
+     "id": "0.0",
+     "node_type": "class_specifier",
+     "label": "A",
+     "position": {
+      "start_line": 0,
+      "start_col": 0,
+      "end_line": 6,
+      "end_col": 1
+     },
+     "structural_hash": "6891acaf3c9b1dc7fea2b77b8422d7827611230656430156ea3dbb544a7b4b13",
+     "children": [
+      {
+       "id": "0.0.0",
+       "node_type": "type_identifier",
+       "label": "A",
+       "position": {
+        "start_line": 0,
+        "start_col": 6,
+        "end_line": 0,
+        "end_col": 7
+       },
+       "structural_hash": "010266a11a380fddfd55ecf83d76d227e424b4f901bbdd34e92ca70c456f5a52",
+       "children": []
+      },
+      {
+       "id": "0.0.1",
+       "node_type": "field_declaration_list",
+       "label": "field_declaration_list",
+       "position": {
+        "start_line": 0,
+        "start_col": 8,
+        "end_line": 6,
+        "end_col": 1
+       },
+       "structural_hash": "1a34ddc45bafdbe88feb253aae9502399edf9ad6e60f2fd93a1723dcd080e3b5",
+       "children": [
+        {
+         "id": "0.0.1.0",
+         "node_type": "function_definition",
+         "label": "subtotal",
+         "position": {
+          "start_line": 1,
+          "start_col": 2,
+          "end_line": 5,
+          "end_col": 3
+         },
+         "structural_hash": "11025b5bfd632e4de018f822fe72fce2bcc8dd64e6c33d9bc963170392728a43",
+         "children": [
+          {
+           "id": "0.0.1.0.1",
+           "node_type": "function_declarator",
+           "label": "subtotal",
+           "position": {
+            "start_line": 1,
+            "start_col": 6,
+            "end_line": 1,
+            "end_col": 27
+           },
+           "structural_hash": "3a40c38bcd66ce11f23c5c6b649906a7567e5db1108ac7c4d8e07db5a8cfeb63",
+           "children": [
+            {
+             "id": "0.0.1.0.1.0",
+             "node_type": "field_identifier",
+             "label": "subtotal",
+             "position": {
+              "start_line": 1,
+              "start_col": 6,
+              "end_line": 1,
+              "end_col": 14
+             },
+             "structural_hash": "d5f469eaa2ea6ca043324a9fcba0078c80154043e425772aeffddcaff68c0dcb",
+             "children": []
+            },
+            {
+             "id": "0.0.1.0.1.1",
+             "node_type": "parameter_list",
+             "label": "parameter_list",
+             "position": {
+              "start_line": 1,
+              "start_col": 14,
+              "end_line": 1,
+              "end_col": 21
+             },
+             "structural_hash": "ecfd7de3127fefc895af002055e99b7f3f9712e13ee3c9bf2a7ee1d25aa776cb",
+             "children": [
+              {
+               "id": "0.0.1.0.1.1.0",
+               "node_type": "parameter_declaration",
+               "label": "x",
+               "position": {
+                "start_line": 1,
+                "start_col": 15,
+                "end_line": 1,
+                "end_col": 20
+               },
+               "structural_hash": "c66ce9a5e9ee28b188a8519d1bda46c95c032388d8991b773dc9677ad1944585",
+               "children": [
+                {
+                 "id": "0.0.1.0.1.1.0.1",
+                 "node_type": "identifier",
+                 "label": "x",
+                 "position": {
+                  "start_line": 1,
+                  "start_col": 19,
+                  "end_line": 1,
+                  "end_col": 20
+                 },
+                 "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.1.2",
+             "node_type": "type_qualifier",
+             "label": "const",
+             "position": {
+              "start_line": 1,
+              "start_col": 22,
+              "end_line": 1,
+              "end_col": 27
+             },
+             "structural_hash": "fb6fa0cccca4c0c09de4c3b25391d80a5b3d3b588213e6bdd14552a9a5971d09",
+             "children": []
+            }
+           ]
+          },
+          {
+           "id": "0.0.1.0.2",
+           "node_type": "compound_statement",
+           "label": "compound_statement",
+           "position": {
+            "start_line": 1,
+            "start_col": 28,
+            "end_line": 5,
+            "end_col": 3
+           },
+           "structural_hash": "065a93372017545ec816a1c6ce818e7047cfa8e2e63743adf1e81518bb740809",
+           "children": [
+            {
+             "id": "0.0.1.0.2.0",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 2,
+              "start_col": 4,
+              "end_line": 2,
+              "end_col": 18
+             },
+             "structural_hash": "1ff0f8b710b66f254564ba129b58eddf32be445d4858913a78aa3d44326d3816",
+             "children": [
+              {
+               "id": "0.0.1.0.2.0.1",
+               "node_type": "init_declarator",
+               "label": "a",
+               "position": {
+                "start_line": 2,
+                "start_col": 8,
+                "end_line": 2,
+                "end_col": 17
+               },
+               "structural_hash": "7e845aa0cf851cf2eb499bc86c891b8bd6f73f0c4f5b06b5d58c13e99e19c225",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.0.1.0",
+                 "node_type": "identifier",
+                 "label": "a",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 8,
+                  "end_line": 2,
+                  "end_col": 9
+                 },
+                 "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.0.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 12,
+                  "end_line": 2,
+                  "end_col": 17
+                 },
+                 "structural_hash": "b8ca5cb2215a1e8580260a0b6bfa8f56e25d788efefa7f0d7c9539a3c0870612",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.0.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 12,
+                    "end_line": 2,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.0.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "2",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 16,
+                    "end_line": 2,
+                    "end_col": 17
+                   },
+                   "structural_hash": "296a0d8b5cf2dcbebfc421a75ee3669629a1c03b1b0f262909b035b96c462e76",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.1",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 3,
+              "start_col": 4,
+              "end_line": 3,
+              "end_col": 18
+             },
+             "structural_hash": "03fca316ab4b8d4d2e03f56fb807d2c9a786ac33876c5b30d8d18ccf761e1253",
+             "children": [
+              {
+               "id": "0.0.1.0.2.1.1",
+               "node_type": "init_declarator",
+               "label": "b",
+               "position": {
+                "start_line": 3,
+                "start_col": 8,
+                "end_line": 3,
+                "end_col": 17
+               },
+               "structural_hash": "23beb8e467061412a184535a5026466fff8c5182c97f35c1232a35519c40de9d",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.1.1.0",
+                 "node_type": "identifier",
+                 "label": "b",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 8,
+                  "end_line": 3,
+                  "end_col": 9
+                 },
+                 "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.1.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 12,
+                  "end_line": 3,
+                  "end_col": 17
+                 },
+                 "structural_hash": "73af5d609437db4809d15cfafe9908634bc9809b1f13a84ae1049e2203508da9",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.1.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 12,
+                    "end_line": 3,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.1.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "3",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 16,
+                    "end_line": 3,
+                    "end_col": 17
+                   },
+                   "structural_hash": "a5307fa7aeadebca4397528066b1c4ef003e2d49bbc9bb7eff94fef77beb06da",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.2",
+             "node_type": "return_statement",
+             "label": "return_statement",
+             "position": {
+              "start_line": 4,
+              "start_col": 4,
+              "end_line": 4,
+              "end_col": 21
+             },
+             "structural_hash": "fe1a394d98693368ba9100bd0d07c76a9c24c0da423426de6504af6fda5e99dd",
+             "children": [
+              {
+               "id": "0.0.1.0.2.2.0",
+               "node_type": "binary_expression",
+               "label": "binary_expression",
+               "position": {
+                "start_line": 4,
+                "start_col": 11,
+                "end_line": 4,
+                "end_col": 20
+               },
+               "structural_hash": "f79f0f02570842547bccddaa5c10bb8f05f62cbd476d44b721d7f3105d1311f4",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.2.0.0",
+                 "node_type": "binary_expression",
+                 "label": "a",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 11,
+                  "end_line": 4,
+                  "end_col": 16
+                 },
+                 "structural_hash": "53ed50a80c9e3b1c51f957efc97f08928eb095f29937527cebcf9faab9faaff0",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.2.0.0.0",
+                   "node_type": "identifier",
+                   "label": "a",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 11,
+                    "end_line": 4,
+                    "end_col": 12
+                   },
+                   "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.2.0.0.1",
+                   "node_type": "identifier",
+                   "label": "b",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 15,
+                    "end_line": 4,
+                    "end_col": 16
+                   },
+                   "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                   "children": []
+                  }
+                 ]
+                },
+                {
+                 "id": "0.0.1.0.2.2.0.1",
+                 "node_type": "number_literal",
+                 "label": "2",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 19,
+                  "end_line": 4,
+                  "end_col": 20
+                 },
+                 "structural_hash": "296a0d8b5cf2dcbebfc421a75ee3669629a1c03b1b0f262909b035b96c462e76",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ],
+         "parent_type": "A"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "const_removed",
+  "language": "cpp",
+  "qualifier": "const",
+  "old_source": "class A {\n  int total(int x) const {\n    int a = x * 2;\n    int b = x * 3;\n    return a + b + 1;\n  }\n};\n",
+  "new_source": "class A {\n  int subtotal(int x) {\n    int a = x * 2;\n    int b = x * 3;\n    return a + b + 2;\n  }\n};\n",
+  "old_tree": {
+   "id": "0",
+   "node_type": "translation_unit",
+   "label": "translation_unit",
+   "position": {
+    "start_line": 0,
+    "start_col": 0,
+    "end_line": 7,
+    "end_col": 0
+   },
+   "structural_hash": "211c92a414fe049ef9112083e8558f48b8d9b733e4d21bbf7d43ef0978dfdbed",
+   "children": [
+    {
+     "id": "0.0",
+     "node_type": "class_specifier",
+     "label": "A",
+     "position": {
+      "start_line": 0,
+      "start_col": 0,
+      "end_line": 6,
+      "end_col": 1
+     },
+     "structural_hash": "c44a7244d85350822128e96baecd9b2840c701375a6d15aae262a996386d1255",
+     "children": [
+      {
+       "id": "0.0.0",
+       "node_type": "type_identifier",
+       "label": "A",
+       "position": {
+        "start_line": 0,
+        "start_col": 6,
+        "end_line": 0,
+        "end_col": 7
+       },
+       "structural_hash": "010266a11a380fddfd55ecf83d76d227e424b4f901bbdd34e92ca70c456f5a52",
+       "children": []
+      },
+      {
+       "id": "0.0.1",
+       "node_type": "field_declaration_list",
+       "label": "field_declaration_list",
+       "position": {
+        "start_line": 0,
+        "start_col": 8,
+        "end_line": 6,
+        "end_col": 1
+       },
+       "structural_hash": "3185a950294d768069c9432c09355acbf4ad4ba9b509afc7d4fafa911f2ccf8b",
+       "children": [
+        {
+         "id": "0.0.1.0",
+         "node_type": "function_definition",
+         "label": "total",
+         "position": {
+          "start_line": 1,
+          "start_col": 2,
+          "end_line": 5,
+          "end_col": 3
+         },
+         "structural_hash": "fbe33f53ec4ed3d125fb3517d0670ec94c11d742b0817abebb81c5b35d389d1f",
+         "children": [
+          {
+           "id": "0.0.1.0.1",
+           "node_type": "function_declarator",
+           "label": "total",
+           "position": {
+            "start_line": 1,
+            "start_col": 6,
+            "end_line": 1,
+            "end_col": 24
+           },
+           "structural_hash": "b7a940d88aaef3372f5ece53fb74f40ed3b59c503e8fb7098083bb48dbef22a6",
+           "children": [
+            {
+             "id": "0.0.1.0.1.0",
+             "node_type": "field_identifier",
+             "label": "total",
+             "position": {
+              "start_line": 1,
+              "start_col": 6,
+              "end_line": 1,
+              "end_col": 11
+             },
+             "structural_hash": "edf02abbbec8623f0fd2397631ea45a365dc2ad5d5cfd71a5244c550601c0fb0",
+             "children": []
+            },
+            {
+             "id": "0.0.1.0.1.1",
+             "node_type": "parameter_list",
+             "label": "parameter_list",
+             "position": {
+              "start_line": 1,
+              "start_col": 11,
+              "end_line": 1,
+              "end_col": 18
+             },
+             "structural_hash": "ecfd7de3127fefc895af002055e99b7f3f9712e13ee3c9bf2a7ee1d25aa776cb",
+             "children": [
+              {
+               "id": "0.0.1.0.1.1.0",
+               "node_type": "parameter_declaration",
+               "label": "x",
+               "position": {
+                "start_line": 1,
+                "start_col": 12,
+                "end_line": 1,
+                "end_col": 17
+               },
+               "structural_hash": "c66ce9a5e9ee28b188a8519d1bda46c95c032388d8991b773dc9677ad1944585",
+               "children": [
+                {
+                 "id": "0.0.1.0.1.1.0.1",
+                 "node_type": "identifier",
+                 "label": "x",
+                 "position": {
+                  "start_line": 1,
+                  "start_col": 16,
+                  "end_line": 1,
+                  "end_col": 17
+                 },
+                 "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.1.2",
+             "node_type": "type_qualifier",
+             "label": "const",
+             "position": {
+              "start_line": 1,
+              "start_col": 19,
+              "end_line": 1,
+              "end_col": 24
+             },
+             "structural_hash": "fb6fa0cccca4c0c09de4c3b25391d80a5b3d3b588213e6bdd14552a9a5971d09",
+             "children": []
+            }
+           ]
+          },
+          {
+           "id": "0.0.1.0.2",
+           "node_type": "compound_statement",
+           "label": "compound_statement",
+           "position": {
+            "start_line": 1,
+            "start_col": 25,
+            "end_line": 5,
+            "end_col": 3
+           },
+           "structural_hash": "9a1bb2600c3212fc24ed463a09a39fbf89d5934fa0572f68d0d9934ef314cc06",
+           "children": [
+            {
+             "id": "0.0.1.0.2.0",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 2,
+              "start_col": 4,
+              "end_line": 2,
+              "end_col": 18
+             },
+             "structural_hash": "1ff0f8b710b66f254564ba129b58eddf32be445d4858913a78aa3d44326d3816",
+             "children": [
+              {
+               "id": "0.0.1.0.2.0.1",
+               "node_type": "init_declarator",
+               "label": "a",
+               "position": {
+                "start_line": 2,
+                "start_col": 8,
+                "end_line": 2,
+                "end_col": 17
+               },
+               "structural_hash": "7e845aa0cf851cf2eb499bc86c891b8bd6f73f0c4f5b06b5d58c13e99e19c225",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.0.1.0",
+                 "node_type": "identifier",
+                 "label": "a",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 8,
+                  "end_line": 2,
+                  "end_col": 9
+                 },
+                 "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.0.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 12,
+                  "end_line": 2,
+                  "end_col": 17
+                 },
+                 "structural_hash": "b8ca5cb2215a1e8580260a0b6bfa8f56e25d788efefa7f0d7c9539a3c0870612",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.0.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 12,
+                    "end_line": 2,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.0.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "2",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 16,
+                    "end_line": 2,
+                    "end_col": 17
+                   },
+                   "structural_hash": "296a0d8b5cf2dcbebfc421a75ee3669629a1c03b1b0f262909b035b96c462e76",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.1",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 3,
+              "start_col": 4,
+              "end_line": 3,
+              "end_col": 18
+             },
+             "structural_hash": "03fca316ab4b8d4d2e03f56fb807d2c9a786ac33876c5b30d8d18ccf761e1253",
+             "children": [
+              {
+               "id": "0.0.1.0.2.1.1",
+               "node_type": "init_declarator",
+               "label": "b",
+               "position": {
+                "start_line": 3,
+                "start_col": 8,
+                "end_line": 3,
+                "end_col": 17
+               },
+               "structural_hash": "23beb8e467061412a184535a5026466fff8c5182c97f35c1232a35519c40de9d",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.1.1.0",
+                 "node_type": "identifier",
+                 "label": "b",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 8,
+                  "end_line": 3,
+                  "end_col": 9
+                 },
+                 "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.1.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 12,
+                  "end_line": 3,
+                  "end_col": 17
+                 },
+                 "structural_hash": "73af5d609437db4809d15cfafe9908634bc9809b1f13a84ae1049e2203508da9",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.1.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 12,
+                    "end_line": 3,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.1.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "3",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 16,
+                    "end_line": 3,
+                    "end_col": 17
+                   },
+                   "structural_hash": "a5307fa7aeadebca4397528066b1c4ef003e2d49bbc9bb7eff94fef77beb06da",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.2",
+             "node_type": "return_statement",
+             "label": "return_statement",
+             "position": {
+              "start_line": 4,
+              "start_col": 4,
+              "end_line": 4,
+              "end_col": 21
+             },
+             "structural_hash": "fdcdad0d9b0faf0199d9b3cd95caed4360cad75e1d064e72ac3c6e6461944ebf",
+             "children": [
+              {
+               "id": "0.0.1.0.2.2.0",
+               "node_type": "binary_expression",
+               "label": "binary_expression",
+               "position": {
+                "start_line": 4,
+                "start_col": 11,
+                "end_line": 4,
+                "end_col": 20
+               },
+               "structural_hash": "770b821cf67de7f5be53a1e13c2a97942e3e80d73e86db6ca6f61120edd65548",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.2.0.0",
+                 "node_type": "binary_expression",
+                 "label": "a",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 11,
+                  "end_line": 4,
+                  "end_col": 16
+                 },
+                 "structural_hash": "53ed50a80c9e3b1c51f957efc97f08928eb095f29937527cebcf9faab9faaff0",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.2.0.0.0",
+                   "node_type": "identifier",
+                   "label": "a",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 11,
+                    "end_line": 4,
+                    "end_col": 12
+                   },
+                   "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.2.0.0.1",
+                   "node_type": "identifier",
+                   "label": "b",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 15,
+                    "end_line": 4,
+                    "end_col": 16
+                   },
+                   "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                   "children": []
+                  }
+                 ]
+                },
+                {
+                 "id": "0.0.1.0.2.2.0.1",
+                 "node_type": "number_literal",
+                 "label": "1",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 19,
+                  "end_line": 4,
+                  "end_col": 20
+                 },
+                 "structural_hash": "de1bd8db493bc5edbc46a3fe587af60cbc594e4b80b58909e24fb2d9ad4d4fd7",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ],
+         "parent_type": "A"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "new_tree": {
+   "id": "0",
+   "node_type": "translation_unit",
+   "label": "translation_unit",
+   "position": {
+    "start_line": 0,
+    "start_col": 0,
+    "end_line": 7,
+    "end_col": 0
+   },
+   "structural_hash": "f3eeb994c91bb9f21f07452b7975a6e88daa032bb7b28ef5f3eafac672c54a77",
+   "children": [
+    {
+     "id": "0.0",
+     "node_type": "class_specifier",
+     "label": "A",
+     "position": {
+      "start_line": 0,
+      "start_col": 0,
+      "end_line": 6,
+      "end_col": 1
+     },
+     "structural_hash": "3e150a9d51e52fb6ddf40a63fdaefc60973b6ae07bdf67c68ca65c7ddb7441d6",
+     "children": [
+      {
+       "id": "0.0.0",
+       "node_type": "type_identifier",
+       "label": "A",
+       "position": {
+        "start_line": 0,
+        "start_col": 6,
+        "end_line": 0,
+        "end_col": 7
+       },
+       "structural_hash": "010266a11a380fddfd55ecf83d76d227e424b4f901bbdd34e92ca70c456f5a52",
+       "children": []
+      },
+      {
+       "id": "0.0.1",
+       "node_type": "field_declaration_list",
+       "label": "field_declaration_list",
+       "position": {
+        "start_line": 0,
+        "start_col": 8,
+        "end_line": 6,
+        "end_col": 1
+       },
+       "structural_hash": "01b358dcb1eb10f70e501e3bf1f39a099c0ad0b1f0460a3c501d1f01b7f28bd4",
+       "children": [
+        {
+         "id": "0.0.1.0",
+         "node_type": "function_definition",
+         "label": "subtotal",
+         "position": {
+          "start_line": 1,
+          "start_col": 2,
+          "end_line": 5,
+          "end_col": 3
+         },
+         "structural_hash": "1554be7b7bde07e536a0e9fb2bdcddc19eb1bb8a4bfdd16c3f2b754450671c9b",
+         "children": [
+          {
+           "id": "0.0.1.0.1",
+           "node_type": "function_declarator",
+           "label": "subtotal",
+           "position": {
+            "start_line": 1,
+            "start_col": 6,
+            "end_line": 1,
+            "end_col": 21
+           },
+           "structural_hash": "c051782a71bd2906850e931cc498e375d929a456734543deddc58f5f6e624162",
+           "children": [
+            {
+             "id": "0.0.1.0.1.0",
+             "node_type": "field_identifier",
+             "label": "subtotal",
+             "position": {
+              "start_line": 1,
+              "start_col": 6,
+              "end_line": 1,
+              "end_col": 14
+             },
+             "structural_hash": "d5f469eaa2ea6ca043324a9fcba0078c80154043e425772aeffddcaff68c0dcb",
+             "children": []
+            },
+            {
+             "id": "0.0.1.0.1.1",
+             "node_type": "parameter_list",
+             "label": "parameter_list",
+             "position": {
+              "start_line": 1,
+              "start_col": 14,
+              "end_line": 1,
+              "end_col": 21
+             },
+             "structural_hash": "ecfd7de3127fefc895af002055e99b7f3f9712e13ee3c9bf2a7ee1d25aa776cb",
+             "children": [
+              {
+               "id": "0.0.1.0.1.1.0",
+               "node_type": "parameter_declaration",
+               "label": "x",
+               "position": {
+                "start_line": 1,
+                "start_col": 15,
+                "end_line": 1,
+                "end_col": 20
+               },
+               "structural_hash": "c66ce9a5e9ee28b188a8519d1bda46c95c032388d8991b773dc9677ad1944585",
+               "children": [
+                {
+                 "id": "0.0.1.0.1.1.0.1",
+                 "node_type": "identifier",
+                 "label": "x",
+                 "position": {
+                  "start_line": 1,
+                  "start_col": 19,
+                  "end_line": 1,
+                  "end_col": 20
+                 },
+                 "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "id": "0.0.1.0.2",
+           "node_type": "compound_statement",
+           "label": "compound_statement",
+           "position": {
+            "start_line": 1,
+            "start_col": 22,
+            "end_line": 5,
+            "end_col": 3
+           },
+           "structural_hash": "065a93372017545ec816a1c6ce818e7047cfa8e2e63743adf1e81518bb740809",
+           "children": [
+            {
+             "id": "0.0.1.0.2.0",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 2,
+              "start_col": 4,
+              "end_line": 2,
+              "end_col": 18
+             },
+             "structural_hash": "1ff0f8b710b66f254564ba129b58eddf32be445d4858913a78aa3d44326d3816",
+             "children": [
+              {
+               "id": "0.0.1.0.2.0.1",
+               "node_type": "init_declarator",
+               "label": "a",
+               "position": {
+                "start_line": 2,
+                "start_col": 8,
+                "end_line": 2,
+                "end_col": 17
+               },
+               "structural_hash": "7e845aa0cf851cf2eb499bc86c891b8bd6f73f0c4f5b06b5d58c13e99e19c225",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.0.1.0",
+                 "node_type": "identifier",
+                 "label": "a",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 8,
+                  "end_line": 2,
+                  "end_col": 9
+                 },
+                 "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.0.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 12,
+                  "end_line": 2,
+                  "end_col": 17
+                 },
+                 "structural_hash": "b8ca5cb2215a1e8580260a0b6bfa8f56e25d788efefa7f0d7c9539a3c0870612",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.0.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 12,
+                    "end_line": 2,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.0.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "2",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 16,
+                    "end_line": 2,
+                    "end_col": 17
+                   },
+                   "structural_hash": "296a0d8b5cf2dcbebfc421a75ee3669629a1c03b1b0f262909b035b96c462e76",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.1",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 3,
+              "start_col": 4,
+              "end_line": 3,
+              "end_col": 18
+             },
+             "structural_hash": "03fca316ab4b8d4d2e03f56fb807d2c9a786ac33876c5b30d8d18ccf761e1253",
+             "children": [
+              {
+               "id": "0.0.1.0.2.1.1",
+               "node_type": "init_declarator",
+               "label": "b",
+               "position": {
+                "start_line": 3,
+                "start_col": 8,
+                "end_line": 3,
+                "end_col": 17
+               },
+               "structural_hash": "23beb8e467061412a184535a5026466fff8c5182c97f35c1232a35519c40de9d",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.1.1.0",
+                 "node_type": "identifier",
+                 "label": "b",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 8,
+                  "end_line": 3,
+                  "end_col": 9
+                 },
+                 "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.1.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 12,
+                  "end_line": 3,
+                  "end_col": 17
+                 },
+                 "structural_hash": "73af5d609437db4809d15cfafe9908634bc9809b1f13a84ae1049e2203508da9",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.1.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 12,
+                    "end_line": 3,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.1.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "3",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 16,
+                    "end_line": 3,
+                    "end_col": 17
+                   },
+                   "structural_hash": "a5307fa7aeadebca4397528066b1c4ef003e2d49bbc9bb7eff94fef77beb06da",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.2",
+             "node_type": "return_statement",
+             "label": "return_statement",
+             "position": {
+              "start_line": 4,
+              "start_col": 4,
+              "end_line": 4,
+              "end_col": 21
+             },
+             "structural_hash": "fe1a394d98693368ba9100bd0d07c76a9c24c0da423426de6504af6fda5e99dd",
+             "children": [
+              {
+               "id": "0.0.1.0.2.2.0",
+               "node_type": "binary_expression",
+               "label": "binary_expression",
+               "position": {
+                "start_line": 4,
+                "start_col": 11,
+                "end_line": 4,
+                "end_col": 20
+               },
+               "structural_hash": "f79f0f02570842547bccddaa5c10bb8f05f62cbd476d44b721d7f3105d1311f4",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.2.0.0",
+                 "node_type": "binary_expression",
+                 "label": "a",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 11,
+                  "end_line": 4,
+                  "end_col": 16
+                 },
+                 "structural_hash": "53ed50a80c9e3b1c51f957efc97f08928eb095f29937527cebcf9faab9faaff0",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.2.0.0.0",
+                   "node_type": "identifier",
+                   "label": "a",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 11,
+                    "end_line": 4,
+                    "end_col": 12
+                   },
+                   "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.2.0.0.1",
+                   "node_type": "identifier",
+                   "label": "b",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 15,
+                    "end_line": 4,
+                    "end_col": 16
+                   },
+                   "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                   "children": []
+                  }
+                 ]
+                },
+                {
+                 "id": "0.0.1.0.2.2.0.1",
+                 "node_type": "number_literal",
+                 "label": "2",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 19,
+                  "end_line": 4,
+                  "end_col": 20
+                 },
+                 "structural_hash": "296a0d8b5cf2dcbebfc421a75ee3669629a1c03b1b0f262909b035b96c462e76",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ],
+         "parent_type": "A"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "const_added",
+  "language": "cpp",
+  "qualifier": "const",
+  "old_source": "class A {\n  int total(int x) {\n    int a = x * 2;\n    int b = x * 3;\n    return a + b + 1;\n  }\n};\n",
+  "new_source": "class A {\n  int subtotal(int x) const {\n    int a = x * 2;\n    int b = x * 3;\n    return a + b + 2;\n  }\n};\n",
+  "old_tree": {
+   "id": "0",
+   "node_type": "translation_unit",
+   "label": "translation_unit",
+   "position": {
+    "start_line": 0,
+    "start_col": 0,
+    "end_line": 7,
+    "end_col": 0
+   },
+   "structural_hash": "2d0160feb5a0e38319e363dedff8ad0899cf372e81b7b6f2bf4bc6b484acb90f",
+   "children": [
+    {
+     "id": "0.0",
+     "node_type": "class_specifier",
+     "label": "A",
+     "position": {
+      "start_line": 0,
+      "start_col": 0,
+      "end_line": 6,
+      "end_col": 1
+     },
+     "structural_hash": "0362821536375c357889f7895478d50bc9066dd84ff33200d73e9c949e8f4094",
+     "children": [
+      {
+       "id": "0.0.0",
+       "node_type": "type_identifier",
+       "label": "A",
+       "position": {
+        "start_line": 0,
+        "start_col": 6,
+        "end_line": 0,
+        "end_col": 7
+       },
+       "structural_hash": "010266a11a380fddfd55ecf83d76d227e424b4f901bbdd34e92ca70c456f5a52",
+       "children": []
+      },
+      {
+       "id": "0.0.1",
+       "node_type": "field_declaration_list",
+       "label": "field_declaration_list",
+       "position": {
+        "start_line": 0,
+        "start_col": 8,
+        "end_line": 6,
+        "end_col": 1
+       },
+       "structural_hash": "664a5992b3df78f1bb9474fdeeb9d4fdbf6a9d97b2971321a1c397a84bb4e1c0",
+       "children": [
+        {
+         "id": "0.0.1.0",
+         "node_type": "function_definition",
+         "label": "total",
+         "position": {
+          "start_line": 1,
+          "start_col": 2,
+          "end_line": 5,
+          "end_col": 3
+         },
+         "structural_hash": "7be71bf0554fcb4e58f2d04f0769b00c146506007a13cd600fb4f8a9b3f7761a",
+         "children": [
+          {
+           "id": "0.0.1.0.1",
+           "node_type": "function_declarator",
+           "label": "total",
+           "position": {
+            "start_line": 1,
+            "start_col": 6,
+            "end_line": 1,
+            "end_col": 18
+           },
+           "structural_hash": "aa4836169a7a35b351ae3b366ac3b8708eb530d42a10d1eb71a3ff715dc55924",
+           "children": [
+            {
+             "id": "0.0.1.0.1.0",
+             "node_type": "field_identifier",
+             "label": "total",
+             "position": {
+              "start_line": 1,
+              "start_col": 6,
+              "end_line": 1,
+              "end_col": 11
+             },
+             "structural_hash": "edf02abbbec8623f0fd2397631ea45a365dc2ad5d5cfd71a5244c550601c0fb0",
+             "children": []
+            },
+            {
+             "id": "0.0.1.0.1.1",
+             "node_type": "parameter_list",
+             "label": "parameter_list",
+             "position": {
+              "start_line": 1,
+              "start_col": 11,
+              "end_line": 1,
+              "end_col": 18
+             },
+             "structural_hash": "ecfd7de3127fefc895af002055e99b7f3f9712e13ee3c9bf2a7ee1d25aa776cb",
+             "children": [
+              {
+               "id": "0.0.1.0.1.1.0",
+               "node_type": "parameter_declaration",
+               "label": "x",
+               "position": {
+                "start_line": 1,
+                "start_col": 12,
+                "end_line": 1,
+                "end_col": 17
+               },
+               "structural_hash": "c66ce9a5e9ee28b188a8519d1bda46c95c032388d8991b773dc9677ad1944585",
+               "children": [
+                {
+                 "id": "0.0.1.0.1.1.0.1",
+                 "node_type": "identifier",
+                 "label": "x",
+                 "position": {
+                  "start_line": 1,
+                  "start_col": 16,
+                  "end_line": 1,
+                  "end_col": 17
+                 },
+                 "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "id": "0.0.1.0.2",
+           "node_type": "compound_statement",
+           "label": "compound_statement",
+           "position": {
+            "start_line": 1,
+            "start_col": 19,
+            "end_line": 5,
+            "end_col": 3
+           },
+           "structural_hash": "9a1bb2600c3212fc24ed463a09a39fbf89d5934fa0572f68d0d9934ef314cc06",
+           "children": [
+            {
+             "id": "0.0.1.0.2.0",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 2,
+              "start_col": 4,
+              "end_line": 2,
+              "end_col": 18
+             },
+             "structural_hash": "1ff0f8b710b66f254564ba129b58eddf32be445d4858913a78aa3d44326d3816",
+             "children": [
+              {
+               "id": "0.0.1.0.2.0.1",
+               "node_type": "init_declarator",
+               "label": "a",
+               "position": {
+                "start_line": 2,
+                "start_col": 8,
+                "end_line": 2,
+                "end_col": 17
+               },
+               "structural_hash": "7e845aa0cf851cf2eb499bc86c891b8bd6f73f0c4f5b06b5d58c13e99e19c225",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.0.1.0",
+                 "node_type": "identifier",
+                 "label": "a",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 8,
+                  "end_line": 2,
+                  "end_col": 9
+                 },
+                 "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.0.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 12,
+                  "end_line": 2,
+                  "end_col": 17
+                 },
+                 "structural_hash": "b8ca5cb2215a1e8580260a0b6bfa8f56e25d788efefa7f0d7c9539a3c0870612",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.0.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 12,
+                    "end_line": 2,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.0.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "2",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 16,
+                    "end_line": 2,
+                    "end_col": 17
+                   },
+                   "structural_hash": "296a0d8b5cf2dcbebfc421a75ee3669629a1c03b1b0f262909b035b96c462e76",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.1",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 3,
+              "start_col": 4,
+              "end_line": 3,
+              "end_col": 18
+             },
+             "structural_hash": "03fca316ab4b8d4d2e03f56fb807d2c9a786ac33876c5b30d8d18ccf761e1253",
+             "children": [
+              {
+               "id": "0.0.1.0.2.1.1",
+               "node_type": "init_declarator",
+               "label": "b",
+               "position": {
+                "start_line": 3,
+                "start_col": 8,
+                "end_line": 3,
+                "end_col": 17
+               },
+               "structural_hash": "23beb8e467061412a184535a5026466fff8c5182c97f35c1232a35519c40de9d",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.1.1.0",
+                 "node_type": "identifier",
+                 "label": "b",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 8,
+                  "end_line": 3,
+                  "end_col": 9
+                 },
+                 "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.1.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 12,
+                  "end_line": 3,
+                  "end_col": 17
+                 },
+                 "structural_hash": "73af5d609437db4809d15cfafe9908634bc9809b1f13a84ae1049e2203508da9",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.1.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 12,
+                    "end_line": 3,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.1.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "3",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 16,
+                    "end_line": 3,
+                    "end_col": 17
+                   },
+                   "structural_hash": "a5307fa7aeadebca4397528066b1c4ef003e2d49bbc9bb7eff94fef77beb06da",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.2",
+             "node_type": "return_statement",
+             "label": "return_statement",
+             "position": {
+              "start_line": 4,
+              "start_col": 4,
+              "end_line": 4,
+              "end_col": 21
+             },
+             "structural_hash": "fdcdad0d9b0faf0199d9b3cd95caed4360cad75e1d064e72ac3c6e6461944ebf",
+             "children": [
+              {
+               "id": "0.0.1.0.2.2.0",
+               "node_type": "binary_expression",
+               "label": "binary_expression",
+               "position": {
+                "start_line": 4,
+                "start_col": 11,
+                "end_line": 4,
+                "end_col": 20
+               },
+               "structural_hash": "770b821cf67de7f5be53a1e13c2a97942e3e80d73e86db6ca6f61120edd65548",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.2.0.0",
+                 "node_type": "binary_expression",
+                 "label": "a",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 11,
+                  "end_line": 4,
+                  "end_col": 16
+                 },
+                 "structural_hash": "53ed50a80c9e3b1c51f957efc97f08928eb095f29937527cebcf9faab9faaff0",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.2.0.0.0",
+                   "node_type": "identifier",
+                   "label": "a",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 11,
+                    "end_line": 4,
+                    "end_col": 12
+                   },
+                   "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.2.0.0.1",
+                   "node_type": "identifier",
+                   "label": "b",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 15,
+                    "end_line": 4,
+                    "end_col": 16
+                   },
+                   "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                   "children": []
+                  }
+                 ]
+                },
+                {
+                 "id": "0.0.1.0.2.2.0.1",
+                 "node_type": "number_literal",
+                 "label": "1",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 19,
+                  "end_line": 4,
+                  "end_col": 20
+                 },
+                 "structural_hash": "de1bd8db493bc5edbc46a3fe587af60cbc594e4b80b58909e24fb2d9ad4d4fd7",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ],
+         "parent_type": "A"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "new_tree": {
+   "id": "0",
+   "node_type": "translation_unit",
+   "label": "translation_unit",
+   "position": {
+    "start_line": 0,
+    "start_col": 0,
+    "end_line": 7,
+    "end_col": 0
+   },
+   "structural_hash": "900f5dca6e46575adb389116b3a61859a1b8507281d423773e21937421bb1a18",
+   "children": [
+    {
+     "id": "0.0",
+     "node_type": "class_specifier",
+     "label": "A",
+     "position": {
+      "start_line": 0,
+      "start_col": 0,
+      "end_line": 6,
+      "end_col": 1
+     },
+     "structural_hash": "6891acaf3c9b1dc7fea2b77b8422d7827611230656430156ea3dbb544a7b4b13",
+     "children": [
+      {
+       "id": "0.0.0",
+       "node_type": "type_identifier",
+       "label": "A",
+       "position": {
+        "start_line": 0,
+        "start_col": 6,
+        "end_line": 0,
+        "end_col": 7
+       },
+       "structural_hash": "010266a11a380fddfd55ecf83d76d227e424b4f901bbdd34e92ca70c456f5a52",
+       "children": []
+      },
+      {
+       "id": "0.0.1",
+       "node_type": "field_declaration_list",
+       "label": "field_declaration_list",
+       "position": {
+        "start_line": 0,
+        "start_col": 8,
+        "end_line": 6,
+        "end_col": 1
+       },
+       "structural_hash": "1a34ddc45bafdbe88feb253aae9502399edf9ad6e60f2fd93a1723dcd080e3b5",
+       "children": [
+        {
+         "id": "0.0.1.0",
+         "node_type": "function_definition",
+         "label": "subtotal",
+         "position": {
+          "start_line": 1,
+          "start_col": 2,
+          "end_line": 5,
+          "end_col": 3
+         },
+         "structural_hash": "11025b5bfd632e4de018f822fe72fce2bcc8dd64e6c33d9bc963170392728a43",
+         "children": [
+          {
+           "id": "0.0.1.0.1",
+           "node_type": "function_declarator",
+           "label": "subtotal",
+           "position": {
+            "start_line": 1,
+            "start_col": 6,
+            "end_line": 1,
+            "end_col": 27
+           },
+           "structural_hash": "3a40c38bcd66ce11f23c5c6b649906a7567e5db1108ac7c4d8e07db5a8cfeb63",
+           "children": [
+            {
+             "id": "0.0.1.0.1.0",
+             "node_type": "field_identifier",
+             "label": "subtotal",
+             "position": {
+              "start_line": 1,
+              "start_col": 6,
+              "end_line": 1,
+              "end_col": 14
+             },
+             "structural_hash": "d5f469eaa2ea6ca043324a9fcba0078c80154043e425772aeffddcaff68c0dcb",
+             "children": []
+            },
+            {
+             "id": "0.0.1.0.1.1",
+             "node_type": "parameter_list",
+             "label": "parameter_list",
+             "position": {
+              "start_line": 1,
+              "start_col": 14,
+              "end_line": 1,
+              "end_col": 21
+             },
+             "structural_hash": "ecfd7de3127fefc895af002055e99b7f3f9712e13ee3c9bf2a7ee1d25aa776cb",
+             "children": [
+              {
+               "id": "0.0.1.0.1.1.0",
+               "node_type": "parameter_declaration",
+               "label": "x",
+               "position": {
+                "start_line": 1,
+                "start_col": 15,
+                "end_line": 1,
+                "end_col": 20
+               },
+               "structural_hash": "c66ce9a5e9ee28b188a8519d1bda46c95c032388d8991b773dc9677ad1944585",
+               "children": [
+                {
+                 "id": "0.0.1.0.1.1.0.1",
+                 "node_type": "identifier",
+                 "label": "x",
+                 "position": {
+                  "start_line": 1,
+                  "start_col": 19,
+                  "end_line": 1,
+                  "end_col": 20
+                 },
+                 "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.1.2",
+             "node_type": "type_qualifier",
+             "label": "const",
+             "position": {
+              "start_line": 1,
+              "start_col": 22,
+              "end_line": 1,
+              "end_col": 27
+             },
+             "structural_hash": "fb6fa0cccca4c0c09de4c3b25391d80a5b3d3b588213e6bdd14552a9a5971d09",
+             "children": []
+            }
+           ]
+          },
+          {
+           "id": "0.0.1.0.2",
+           "node_type": "compound_statement",
+           "label": "compound_statement",
+           "position": {
+            "start_line": 1,
+            "start_col": 28,
+            "end_line": 5,
+            "end_col": 3
+           },
+           "structural_hash": "065a93372017545ec816a1c6ce818e7047cfa8e2e63743adf1e81518bb740809",
+           "children": [
+            {
+             "id": "0.0.1.0.2.0",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 2,
+              "start_col": 4,
+              "end_line": 2,
+              "end_col": 18
+             },
+             "structural_hash": "1ff0f8b710b66f254564ba129b58eddf32be445d4858913a78aa3d44326d3816",
+             "children": [
+              {
+               "id": "0.0.1.0.2.0.1",
+               "node_type": "init_declarator",
+               "label": "a",
+               "position": {
+                "start_line": 2,
+                "start_col": 8,
+                "end_line": 2,
+                "end_col": 17
+               },
+               "structural_hash": "7e845aa0cf851cf2eb499bc86c891b8bd6f73f0c4f5b06b5d58c13e99e19c225",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.0.1.0",
+                 "node_type": "identifier",
+                 "label": "a",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 8,
+                  "end_line": 2,
+                  "end_col": 9
+                 },
+                 "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.0.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 12,
+                  "end_line": 2,
+                  "end_col": 17
+                 },
+                 "structural_hash": "b8ca5cb2215a1e8580260a0b6bfa8f56e25d788efefa7f0d7c9539a3c0870612",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.0.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 12,
+                    "end_line": 2,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.0.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "2",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 16,
+                    "end_line": 2,
+                    "end_col": 17
+                   },
+                   "structural_hash": "296a0d8b5cf2dcbebfc421a75ee3669629a1c03b1b0f262909b035b96c462e76",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.1",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 3,
+              "start_col": 4,
+              "end_line": 3,
+              "end_col": 18
+             },
+             "structural_hash": "03fca316ab4b8d4d2e03f56fb807d2c9a786ac33876c5b30d8d18ccf761e1253",
+             "children": [
+              {
+               "id": "0.0.1.0.2.1.1",
+               "node_type": "init_declarator",
+               "label": "b",
+               "position": {
+                "start_line": 3,
+                "start_col": 8,
+                "end_line": 3,
+                "end_col": 17
+               },
+               "structural_hash": "23beb8e467061412a184535a5026466fff8c5182c97f35c1232a35519c40de9d",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.1.1.0",
+                 "node_type": "identifier",
+                 "label": "b",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 8,
+                  "end_line": 3,
+                  "end_col": 9
+                 },
+                 "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.1.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 12,
+                  "end_line": 3,
+                  "end_col": 17
+                 },
+                 "structural_hash": "73af5d609437db4809d15cfafe9908634bc9809b1f13a84ae1049e2203508da9",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.1.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 12,
+                    "end_line": 3,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.1.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "3",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 16,
+                    "end_line": 3,
+                    "end_col": 17
+                   },
+                   "structural_hash": "a5307fa7aeadebca4397528066b1c4ef003e2d49bbc9bb7eff94fef77beb06da",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.2",
+             "node_type": "return_statement",
+             "label": "return_statement",
+             "position": {
+              "start_line": 4,
+              "start_col": 4,
+              "end_line": 4,
+              "end_col": 21
+             },
+             "structural_hash": "fe1a394d98693368ba9100bd0d07c76a9c24c0da423426de6504af6fda5e99dd",
+             "children": [
+              {
+               "id": "0.0.1.0.2.2.0",
+               "node_type": "binary_expression",
+               "label": "binary_expression",
+               "position": {
+                "start_line": 4,
+                "start_col": 11,
+                "end_line": 4,
+                "end_col": 20
+               },
+               "structural_hash": "f79f0f02570842547bccddaa5c10bb8f05f62cbd476d44b721d7f3105d1311f4",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.2.0.0",
+                 "node_type": "binary_expression",
+                 "label": "a",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 11,
+                  "end_line": 4,
+                  "end_col": 16
+                 },
+                 "structural_hash": "53ed50a80c9e3b1c51f957efc97f08928eb095f29937527cebcf9faab9faaff0",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.2.0.0.0",
+                   "node_type": "identifier",
+                   "label": "a",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 11,
+                    "end_line": 4,
+                    "end_col": 12
+                   },
+                   "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.2.0.0.1",
+                   "node_type": "identifier",
+                   "label": "b",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 15,
+                    "end_line": 4,
+                    "end_col": 16
+                   },
+                   "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                   "children": []
+                  }
+                 ]
+                },
+                {
+                 "id": "0.0.1.0.2.2.0.1",
+                 "node_type": "number_literal",
+                 "label": "2",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 19,
+                  "end_line": 4,
+                  "end_col": 20
+                 },
+                 "structural_hash": "296a0d8b5cf2dcbebfc421a75ee3669629a1c03b1b0f262909b035b96c462e76",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ],
+         "parent_type": "A"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "qualifier_swapped",
+  "language": "cpp",
+  "qualifier": "volatile",
+  "old_source": "class A {\n  int total(int x) const {\n    int a = x * 2;\n    int b = x * 3;\n    return a + b + 1;\n  }\n};\n",
+  "new_source": "class A {\n  int subtotal(int x) volatile {\n    int a = x * 2;\n    int b = x * 3;\n    return a + b + 2;\n  }\n};\n",
+  "old_tree": {
+   "id": "0",
+   "node_type": "translation_unit",
+   "label": "translation_unit",
+   "position": {
+    "start_line": 0,
+    "start_col": 0,
+    "end_line": 7,
+    "end_col": 0
+   },
+   "structural_hash": "211c92a414fe049ef9112083e8558f48b8d9b733e4d21bbf7d43ef0978dfdbed",
+   "children": [
+    {
+     "id": "0.0",
+     "node_type": "class_specifier",
+     "label": "A",
+     "position": {
+      "start_line": 0,
+      "start_col": 0,
+      "end_line": 6,
+      "end_col": 1
+     },
+     "structural_hash": "c44a7244d85350822128e96baecd9b2840c701375a6d15aae262a996386d1255",
+     "children": [
+      {
+       "id": "0.0.0",
+       "node_type": "type_identifier",
+       "label": "A",
+       "position": {
+        "start_line": 0,
+        "start_col": 6,
+        "end_line": 0,
+        "end_col": 7
+       },
+       "structural_hash": "010266a11a380fddfd55ecf83d76d227e424b4f901bbdd34e92ca70c456f5a52",
+       "children": []
+      },
+      {
+       "id": "0.0.1",
+       "node_type": "field_declaration_list",
+       "label": "field_declaration_list",
+       "position": {
+        "start_line": 0,
+        "start_col": 8,
+        "end_line": 6,
+        "end_col": 1
+       },
+       "structural_hash": "3185a950294d768069c9432c09355acbf4ad4ba9b509afc7d4fafa911f2ccf8b",
+       "children": [
+        {
+         "id": "0.0.1.0",
+         "node_type": "function_definition",
+         "label": "total",
+         "position": {
+          "start_line": 1,
+          "start_col": 2,
+          "end_line": 5,
+          "end_col": 3
+         },
+         "structural_hash": "fbe33f53ec4ed3d125fb3517d0670ec94c11d742b0817abebb81c5b35d389d1f",
+         "children": [
+          {
+           "id": "0.0.1.0.1",
+           "node_type": "function_declarator",
+           "label": "total",
+           "position": {
+            "start_line": 1,
+            "start_col": 6,
+            "end_line": 1,
+            "end_col": 24
+           },
+           "structural_hash": "b7a940d88aaef3372f5ece53fb74f40ed3b59c503e8fb7098083bb48dbef22a6",
+           "children": [
+            {
+             "id": "0.0.1.0.1.0",
+             "node_type": "field_identifier",
+             "label": "total",
+             "position": {
+              "start_line": 1,
+              "start_col": 6,
+              "end_line": 1,
+              "end_col": 11
+             },
+             "structural_hash": "edf02abbbec8623f0fd2397631ea45a365dc2ad5d5cfd71a5244c550601c0fb0",
+             "children": []
+            },
+            {
+             "id": "0.0.1.0.1.1",
+             "node_type": "parameter_list",
+             "label": "parameter_list",
+             "position": {
+              "start_line": 1,
+              "start_col": 11,
+              "end_line": 1,
+              "end_col": 18
+             },
+             "structural_hash": "ecfd7de3127fefc895af002055e99b7f3f9712e13ee3c9bf2a7ee1d25aa776cb",
+             "children": [
+              {
+               "id": "0.0.1.0.1.1.0",
+               "node_type": "parameter_declaration",
+               "label": "x",
+               "position": {
+                "start_line": 1,
+                "start_col": 12,
+                "end_line": 1,
+                "end_col": 17
+               },
+               "structural_hash": "c66ce9a5e9ee28b188a8519d1bda46c95c032388d8991b773dc9677ad1944585",
+               "children": [
+                {
+                 "id": "0.0.1.0.1.1.0.1",
+                 "node_type": "identifier",
+                 "label": "x",
+                 "position": {
+                  "start_line": 1,
+                  "start_col": 16,
+                  "end_line": 1,
+                  "end_col": 17
+                 },
+                 "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.1.2",
+             "node_type": "type_qualifier",
+             "label": "const",
+             "position": {
+              "start_line": 1,
+              "start_col": 19,
+              "end_line": 1,
+              "end_col": 24
+             },
+             "structural_hash": "fb6fa0cccca4c0c09de4c3b25391d80a5b3d3b588213e6bdd14552a9a5971d09",
+             "children": []
+            }
+           ]
+          },
+          {
+           "id": "0.0.1.0.2",
+           "node_type": "compound_statement",
+           "label": "compound_statement",
+           "position": {
+            "start_line": 1,
+            "start_col": 25,
+            "end_line": 5,
+            "end_col": 3
+           },
+           "structural_hash": "9a1bb2600c3212fc24ed463a09a39fbf89d5934fa0572f68d0d9934ef314cc06",
+           "children": [
+            {
+             "id": "0.0.1.0.2.0",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 2,
+              "start_col": 4,
+              "end_line": 2,
+              "end_col": 18
+             },
+             "structural_hash": "1ff0f8b710b66f254564ba129b58eddf32be445d4858913a78aa3d44326d3816",
+             "children": [
+              {
+               "id": "0.0.1.0.2.0.1",
+               "node_type": "init_declarator",
+               "label": "a",
+               "position": {
+                "start_line": 2,
+                "start_col": 8,
+                "end_line": 2,
+                "end_col": 17
+               },
+               "structural_hash": "7e845aa0cf851cf2eb499bc86c891b8bd6f73f0c4f5b06b5d58c13e99e19c225",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.0.1.0",
+                 "node_type": "identifier",
+                 "label": "a",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 8,
+                  "end_line": 2,
+                  "end_col": 9
+                 },
+                 "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.0.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 12,
+                  "end_line": 2,
+                  "end_col": 17
+                 },
+                 "structural_hash": "b8ca5cb2215a1e8580260a0b6bfa8f56e25d788efefa7f0d7c9539a3c0870612",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.0.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 12,
+                    "end_line": 2,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.0.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "2",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 16,
+                    "end_line": 2,
+                    "end_col": 17
+                   },
+                   "structural_hash": "296a0d8b5cf2dcbebfc421a75ee3669629a1c03b1b0f262909b035b96c462e76",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.1",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 3,
+              "start_col": 4,
+              "end_line": 3,
+              "end_col": 18
+             },
+             "structural_hash": "03fca316ab4b8d4d2e03f56fb807d2c9a786ac33876c5b30d8d18ccf761e1253",
+             "children": [
+              {
+               "id": "0.0.1.0.2.1.1",
+               "node_type": "init_declarator",
+               "label": "b",
+               "position": {
+                "start_line": 3,
+                "start_col": 8,
+                "end_line": 3,
+                "end_col": 17
+               },
+               "structural_hash": "23beb8e467061412a184535a5026466fff8c5182c97f35c1232a35519c40de9d",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.1.1.0",
+                 "node_type": "identifier",
+                 "label": "b",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 8,
+                  "end_line": 3,
+                  "end_col": 9
+                 },
+                 "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.1.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 12,
+                  "end_line": 3,
+                  "end_col": 17
+                 },
+                 "structural_hash": "73af5d609437db4809d15cfafe9908634bc9809b1f13a84ae1049e2203508da9",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.1.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 12,
+                    "end_line": 3,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.1.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "3",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 16,
+                    "end_line": 3,
+                    "end_col": 17
+                   },
+                   "structural_hash": "a5307fa7aeadebca4397528066b1c4ef003e2d49bbc9bb7eff94fef77beb06da",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.2",
+             "node_type": "return_statement",
+             "label": "return_statement",
+             "position": {
+              "start_line": 4,
+              "start_col": 4,
+              "end_line": 4,
+              "end_col": 21
+             },
+             "structural_hash": "fdcdad0d9b0faf0199d9b3cd95caed4360cad75e1d064e72ac3c6e6461944ebf",
+             "children": [
+              {
+               "id": "0.0.1.0.2.2.0",
+               "node_type": "binary_expression",
+               "label": "binary_expression",
+               "position": {
+                "start_line": 4,
+                "start_col": 11,
+                "end_line": 4,
+                "end_col": 20
+               },
+               "structural_hash": "770b821cf67de7f5be53a1e13c2a97942e3e80d73e86db6ca6f61120edd65548",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.2.0.0",
+                 "node_type": "binary_expression",
+                 "label": "a",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 11,
+                  "end_line": 4,
+                  "end_col": 16
+                 },
+                 "structural_hash": "53ed50a80c9e3b1c51f957efc97f08928eb095f29937527cebcf9faab9faaff0",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.2.0.0.0",
+                   "node_type": "identifier",
+                   "label": "a",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 11,
+                    "end_line": 4,
+                    "end_col": 12
+                   },
+                   "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.2.0.0.1",
+                   "node_type": "identifier",
+                   "label": "b",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 15,
+                    "end_line": 4,
+                    "end_col": 16
+                   },
+                   "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                   "children": []
+                  }
+                 ]
+                },
+                {
+                 "id": "0.0.1.0.2.2.0.1",
+                 "node_type": "number_literal",
+                 "label": "1",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 19,
+                  "end_line": 4,
+                  "end_col": 20
+                 },
+                 "structural_hash": "de1bd8db493bc5edbc46a3fe587af60cbc594e4b80b58909e24fb2d9ad4d4fd7",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ],
+         "parent_type": "A"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "new_tree": {
+   "id": "0",
+   "node_type": "translation_unit",
+   "label": "translation_unit",
+   "position": {
+    "start_line": 0,
+    "start_col": 0,
+    "end_line": 7,
+    "end_col": 0
+   },
+   "structural_hash": "1328f4898654cd419d571799b2ebef03b55e82459befd302342a6db2c6787158",
+   "children": [
+    {
+     "id": "0.0",
+     "node_type": "class_specifier",
+     "label": "A",
+     "position": {
+      "start_line": 0,
+      "start_col": 0,
+      "end_line": 6,
+      "end_col": 1
+     },
+     "structural_hash": "f9c3a060d73fd05de3e0f33bb7d410d74803eac708ee67adf0d898e28bd5ea4f",
+     "children": [
+      {
+       "id": "0.0.0",
+       "node_type": "type_identifier",
+       "label": "A",
+       "position": {
+        "start_line": 0,
+        "start_col": 6,
+        "end_line": 0,
+        "end_col": 7
+       },
+       "structural_hash": "010266a11a380fddfd55ecf83d76d227e424b4f901bbdd34e92ca70c456f5a52",
+       "children": []
+      },
+      {
+       "id": "0.0.1",
+       "node_type": "field_declaration_list",
+       "label": "field_declaration_list",
+       "position": {
+        "start_line": 0,
+        "start_col": 8,
+        "end_line": 6,
+        "end_col": 1
+       },
+       "structural_hash": "f19cf1752292e140829a1da4c1aeafc92c148eec5c88c5ed4b2f8c046b920a46",
+       "children": [
+        {
+         "id": "0.0.1.0",
+         "node_type": "function_definition",
+         "label": "subtotal",
+         "position": {
+          "start_line": 1,
+          "start_col": 2,
+          "end_line": 5,
+          "end_col": 3
+         },
+         "structural_hash": "6bb12d67e25793831d1b6b7307caa6a2c4df61d1af22c73caa047f07425a233d",
+         "children": [
+          {
+           "id": "0.0.1.0.1",
+           "node_type": "function_declarator",
+           "label": "subtotal",
+           "position": {
+            "start_line": 1,
+            "start_col": 6,
+            "end_line": 1,
+            "end_col": 30
+           },
+           "structural_hash": "8f924a3b08ce1334cadd92218541950c81552c32bc8742568e84cb3e9546bec7",
+           "children": [
+            {
+             "id": "0.0.1.0.1.0",
+             "node_type": "field_identifier",
+             "label": "subtotal",
+             "position": {
+              "start_line": 1,
+              "start_col": 6,
+              "end_line": 1,
+              "end_col": 14
+             },
+             "structural_hash": "d5f469eaa2ea6ca043324a9fcba0078c80154043e425772aeffddcaff68c0dcb",
+             "children": []
+            },
+            {
+             "id": "0.0.1.0.1.1",
+             "node_type": "parameter_list",
+             "label": "parameter_list",
+             "position": {
+              "start_line": 1,
+              "start_col": 14,
+              "end_line": 1,
+              "end_col": 21
+             },
+             "structural_hash": "ecfd7de3127fefc895af002055e99b7f3f9712e13ee3c9bf2a7ee1d25aa776cb",
+             "children": [
+              {
+               "id": "0.0.1.0.1.1.0",
+               "node_type": "parameter_declaration",
+               "label": "x",
+               "position": {
+                "start_line": 1,
+                "start_col": 15,
+                "end_line": 1,
+                "end_col": 20
+               },
+               "structural_hash": "c66ce9a5e9ee28b188a8519d1bda46c95c032388d8991b773dc9677ad1944585",
+               "children": [
+                {
+                 "id": "0.0.1.0.1.1.0.1",
+                 "node_type": "identifier",
+                 "label": "x",
+                 "position": {
+                  "start_line": 1,
+                  "start_col": 19,
+                  "end_line": 1,
+                  "end_col": 20
+                 },
+                 "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.1.2",
+             "node_type": "type_qualifier",
+             "label": "volatile",
+             "position": {
+              "start_line": 1,
+              "start_col": 22,
+              "end_line": 1,
+              "end_col": 30
+             },
+             "structural_hash": "c8688510fb41389729283b337600795832dc4c8da59dbf4c626df14be5b82631",
+             "children": []
+            }
+           ]
+          },
+          {
+           "id": "0.0.1.0.2",
+           "node_type": "compound_statement",
+           "label": "compound_statement",
+           "position": {
+            "start_line": 1,
+            "start_col": 31,
+            "end_line": 5,
+            "end_col": 3
+           },
+           "structural_hash": "065a93372017545ec816a1c6ce818e7047cfa8e2e63743adf1e81518bb740809",
+           "children": [
+            {
+             "id": "0.0.1.0.2.0",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 2,
+              "start_col": 4,
+              "end_line": 2,
+              "end_col": 18
+             },
+             "structural_hash": "1ff0f8b710b66f254564ba129b58eddf32be445d4858913a78aa3d44326d3816",
+             "children": [
+              {
+               "id": "0.0.1.0.2.0.1",
+               "node_type": "init_declarator",
+               "label": "a",
+               "position": {
+                "start_line": 2,
+                "start_col": 8,
+                "end_line": 2,
+                "end_col": 17
+               },
+               "structural_hash": "7e845aa0cf851cf2eb499bc86c891b8bd6f73f0c4f5b06b5d58c13e99e19c225",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.0.1.0",
+                 "node_type": "identifier",
+                 "label": "a",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 8,
+                  "end_line": 2,
+                  "end_col": 9
+                 },
+                 "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.0.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 2,
+                  "start_col": 12,
+                  "end_line": 2,
+                  "end_col": 17
+                 },
+                 "structural_hash": "b8ca5cb2215a1e8580260a0b6bfa8f56e25d788efefa7f0d7c9539a3c0870612",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.0.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 12,
+                    "end_line": 2,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.0.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "2",
+                   "position": {
+                    "start_line": 2,
+                    "start_col": 16,
+                    "end_line": 2,
+                    "end_col": 17
+                   },
+                   "structural_hash": "296a0d8b5cf2dcbebfc421a75ee3669629a1c03b1b0f262909b035b96c462e76",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.1",
+             "node_type": "declaration",
+             "label": "declaration",
+             "position": {
+              "start_line": 3,
+              "start_col": 4,
+              "end_line": 3,
+              "end_col": 18
+             },
+             "structural_hash": "03fca316ab4b8d4d2e03f56fb807d2c9a786ac33876c5b30d8d18ccf761e1253",
+             "children": [
+              {
+               "id": "0.0.1.0.2.1.1",
+               "node_type": "init_declarator",
+               "label": "b",
+               "position": {
+                "start_line": 3,
+                "start_col": 8,
+                "end_line": 3,
+                "end_col": 17
+               },
+               "structural_hash": "23beb8e467061412a184535a5026466fff8c5182c97f35c1232a35519c40de9d",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.1.1.0",
+                 "node_type": "identifier",
+                 "label": "b",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 8,
+                  "end_line": 3,
+                  "end_col": 9
+                 },
+                 "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                 "children": []
+                },
+                {
+                 "id": "0.0.1.0.2.1.1.1",
+                 "node_type": "binary_expression",
+                 "label": "x",
+                 "position": {
+                  "start_line": 3,
+                  "start_col": 12,
+                  "end_line": 3,
+                  "end_col": 17
+                 },
+                 "structural_hash": "73af5d609437db4809d15cfafe9908634bc9809b1f13a84ae1049e2203508da9",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.1.1.1.0",
+                   "node_type": "identifier",
+                   "label": "x",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 12,
+                    "end_line": 3,
+                    "end_col": 13
+                   },
+                   "structural_hash": "efd7def478f4085fc6e6a957a9c3b174d166c197b36624c5846cefc62bbc5f3e",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.1.1.1.1",
+                   "node_type": "number_literal",
+                   "label": "3",
+                   "position": {
+                    "start_line": 3,
+                    "start_col": 16,
+                    "end_line": 3,
+                    "end_col": 17
+                   },
+                   "structural_hash": "a5307fa7aeadebca4397528066b1c4ef003e2d49bbc9bb7eff94fef77beb06da",
+                   "children": []
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "id": "0.0.1.0.2.2",
+             "node_type": "return_statement",
+             "label": "return_statement",
+             "position": {
+              "start_line": 4,
+              "start_col": 4,
+              "end_line": 4,
+              "end_col": 21
+             },
+             "structural_hash": "fe1a394d98693368ba9100bd0d07c76a9c24c0da423426de6504af6fda5e99dd",
+             "children": [
+              {
+               "id": "0.0.1.0.2.2.0",
+               "node_type": "binary_expression",
+               "label": "binary_expression",
+               "position": {
+                "start_line": 4,
+                "start_col": 11,
+                "end_line": 4,
+                "end_col": 20
+               },
+               "structural_hash": "f79f0f02570842547bccddaa5c10bb8f05f62cbd476d44b721d7f3105d1311f4",
+               "children": [
+                {
+                 "id": "0.0.1.0.2.2.0.0",
+                 "node_type": "binary_expression",
+                 "label": "a",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 11,
+                  "end_line": 4,
+                  "end_col": 16
+                 },
+                 "structural_hash": "53ed50a80c9e3b1c51f957efc97f08928eb095f29937527cebcf9faab9faaff0",
+                 "children": [
+                  {
+                   "id": "0.0.1.0.2.2.0.0.0",
+                   "node_type": "identifier",
+                   "label": "a",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 11,
+                    "end_line": 4,
+                    "end_col": 12
+                   },
+                   "structural_hash": "56f446809dfaa9d999d29f3e4e8355aa26132419431c6d74ca062a657f07ba64",
+                   "children": []
+                  },
+                  {
+                   "id": "0.0.1.0.2.2.0.0.1",
+                   "node_type": "identifier",
+                   "label": "b",
+                   "position": {
+                    "start_line": 4,
+                    "start_col": 15,
+                    "end_line": 4,
+                    "end_col": 16
+                   },
+                   "structural_hash": "c6f6e7c77cdc954497224f96ee443fa576d9f35c2fd177fbc2a1a8580fa4a8a0",
+                   "children": []
+                  }
+                 ]
+                },
+                {
+                 "id": "0.0.1.0.2.2.0.1",
+                 "node_type": "number_literal",
+                 "label": "2",
+                 "position": {
+                  "start_line": 4,
+                  "start_col": 19,
+                  "end_line": 4,
+                  "end_col": 20
+                 },
+                 "structural_hash": "296a0d8b5cf2dcbebfc421a75ee3669629a1c03b1b0f262909b035b96c462e76",
+                 "children": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ],
+         "parent_type": "A"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

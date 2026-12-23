@@ -71,6 +71,7 @@ pub mod patch_source;
 pub use index_engine_lib as symbol_index;
 pub mod live_server;
 pub mod lsp_enrich;
+pub mod rename_check;
 pub mod lsp_server_shapes;
 mod parser_registry;
 mod vcs_backend;
