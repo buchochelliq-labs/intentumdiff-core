@@ -2,6 +2,15 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- Descriptions name the kind of thing that changed in place of the grammar's node type, where
+  the kind is the plainer word for the same thing: `Insert -> preproc_include('<stdbool.h>')`
+  reads `Insert -> import('<stdbool.h>')`, and `method_declaration('add')` reads
+  `function('add')`. On the playground examples 67 of 326 descriptions are reworded and those
+  showing a grammar node type fall from 161 to 106. The grammar's word is kept where the kind
+  would say less (`string_literal`, `select_item`) or mislead (an interface is not shown as a
+  class), and a quoted label is never changed. **Anything that matches description text on a
+  node type name must follow the new wording**; `old_node.node_type` and `new_node.node_type`
+  are unchanged. Evidence: `docs/evidence/2026-12-23-kind-in-descriptions/`.
 - A change's own old and new node carry a new fact, `construct_kind`: the node's kind in the
   canonical vocabulary (`call`, `assignment`, `parameter`, `binary_operation`, `literal`,
   `identifier`, `function`, `key_value`, ...), in the same words for every language. It is an
