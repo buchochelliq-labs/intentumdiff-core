@@ -469,6 +469,271 @@ fn annotate_construct_kinds_traced(changes: &mut [Value], language: &str, trace:
     }
 }
 
+/// The kind to show in a description in place of a grammar node type, if it reads at least
+/// as well.
+///
+/// Narrower than [`construct_kind`] on purpose. A description is what a reviewer reads, so a
+/// kind replaces the grammar's word only where it loses nothing:
+///
+/// - `preproc_include` -> `import`, `method_declaration` -> `function`,
+///   `formal_parameter` -> `parameter`, `binary_expression` -> `binary_operation`: the kind is
+///   the plainer word for the same thing.
+/// - `string_literal` -> `literal` would drop "string"; `variable_declaration` ->
+///   `assignment` would call a declaration an assignment; `select_item` -> `clause` and
+///   `rule_set` -> `mapping` are vaguer than the grammar. Those keep the grammar's word.
+fn description_kind(node_type: &str, language: &str) -> Option<&'static str> {
+    let category = intentumdiff_ast::categorize(node_type, language);
+    let readable = matches!(
+        category,
+        Category::FunctionDeclaration
+            | Category::ClassDeclaration
+            | Category::Conditional
+            | Category::Loop
+            | Category::Return
+            | Category::TryBlock
+            | Category::Call
+            | Category::Import
+            | Category::ParameterDeclaration
+            | Category::Switch
+            | Category::Throw
+            | Category::UnaryOperation
+            | Category::BinaryOperation
+            | Category::Comparison
+            | Category::LogicalOperation
+    );
+    if !readable {
+        return None;
+    }
+    // The vocabulary is allowed to be lossy; a description is not. Keep the grammar's word
+    // where the kind would say something the source does not:
+    // - an interface, struct, enum or trait is a "class" to the vocabulary, not to a reader;
+    // - an SCSS `@include` (a mixin call) is grouped with imports, and is not one;
+    // - `command`, `method`, `procedure` and `operation` are already plain words, and the
+    //   language's own (Q# has both `function` and `operation`).
+    let faithful = match category {
+        Category::ClassDeclaration => node_type.contains("class"),
+        Category::Import => {
+            node_type.contains("import") || node_type == "preproc_include" || node_type.starts_with("use_")
+        }
+        _ => !matches!(node_type, "command" | "method" | "procedure" | "operation"),
+    };
+    if !faithful {
+        return None;
+    }
+    construct_kind_name(category).filter(|kind| *kind != node_type)
+}
+
+/// Rewrite every `node_type('label')` in `description` to `kind('label')` where
+/// [`description_kind`] has a plainer word, leaving quoted labels untouched.
+///
+/// Everything outside a label is the engine's own wording, so an identifier there that is
+/// directly followed by `(` and an opening quote is a node type: the changed node, its
+/// parent, or a container named further up (`... in method_declaration('add')`). All of them
+/// are rewritten, so one description never mixes the two vocabularies.
+///
+/// A label is source text and may itself contain `call_expression('x')`; rewriting inside it
+/// would misquote the user's code. Labels are written `'...'` (or `"..."` by `{:?}`), so the
+/// scan tracks whether it is inside one.
+fn plain_description(description: &str, language: &str) -> String {
+    let bytes = description.as_bytes();
+    let mut out = String::with_capacity(description.len());
+    let mut quote: Option<u8> = None;
+    let mut after_paren = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            // A label holds source text, which may contain quotes of its own, so a quote
+            // closes it only where the engine's own wording resumes: see `label_ends`.
+            if b == q && label_ends(&description[i + 1..], after_paren) {
+                quote = None;
+            }
+        } else if b == b'\'' || b == b'"' {
+            quote = Some(b);
+            after_paren = i > 0 && bytes[i - 1] == b'(';
+        } else if is_ident_byte(b) && (i == 0 || !is_ident_byte(bytes[i - 1])) {
+            let end = i + bytes[i..].iter().take_while(|b| is_ident_byte(**b)).count();
+            let opens_label = bytes.get(end) == Some(&b'(')
+                && matches!(bytes.get(end + 1), Some(b'\'' | b'"'));
+            let word = &description[i..end];
+            match description_kind(word, language).filter(|_| opens_label) {
+                Some(kind) => out.push_str(kind),
+                None => out.push_str(word),
+            }
+            i = end;
+            continue;
+        }
+        // Copy one whole character, not one byte: labels are arbitrary UTF-8.
+        let ch_len = description[i..].chars().next().map_or(1, char::len_utf8);
+        out.push_str(&description[i..i + ch_len]);
+        i += ch_len;
+    }
+    if quote.is_some() {
+        // The scan ended inside a label, so it misread where one closed. Change nothing.
+        return description.to_owned();
+    }
+    out
+}
+
+/// Whether a label's closing quote has just been passed, given the text after the quote.
+///
+/// A label is the user's source and can contain any quote (`'print("dogs' x')`), so a quote
+/// alone does not close it. It closes only where the engine's wording resumes: at the end of
+/// the description or before one of the connectors the engine writes between parts. A label
+/// written as `type('label')` must also be followed by its `)`. Text this does not recognise
+/// stays inside the label, which costs a rewording and never changes quoted source.
+fn label_ends(rest: &str, after_paren: bool) -> bool {
+    let rest = if after_paren {
+        match rest.strip_prefix(')') {
+            Some(rest) => rest,
+            None => return false,
+        }
+    } else {
+        rest
+    };
+    rest.is_empty()
+        || [" -> ", " in ", " to ", " by ", " from ", ": ", ", ", "; "]
+            .iter()
+            .any(|connector| rest.starts_with(connector))
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// Name the kind of thing a description is about, in place of the grammar's node type.
+///
+/// `Insert -> preproc_include('<stdbool.h>')` becomes `Insert -> import('<stdbool.h>')`.
+/// See [`description_kind`] for which kinds are used and [`plain_description`] for why
+/// labels are left alone.
+pub(crate) fn name_kinds_in_descriptions(changes: &mut [Value], language: &str) {
+    for change in changes {
+        let Some(original) = change.get("description").and_then(Value::as_str) else {
+            continue;
+        };
+        let description = plain_description(original, language);
+        if description != original {
+            change["description"] = json!(description);
+        }
+    }
+}
+
+#[cfg(test)]
+mod description_kind_tests {
+    use super::*;
+
+    fn described(description: &str, old_type: Option<&str>, new_type: Option<&str>, language: &str) -> String {
+        let node = |t: &str| json!({"id": "0", "node_type": t, "label": "x", "children": []});
+        let mut c = json!({"change_type": "MODIFICATION", "description": description});
+        if let Some(t) = old_type {
+            c["old_node"] = node(t);
+        }
+        if let Some(t) = new_type {
+            c["new_node"] = node(t);
+        }
+        let mut changes = vec![c];
+        name_kinds_in_descriptions(&mut changes, language);
+        changes[0]["description"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn a_grammar_term_becomes_the_plain_word() {
+        assert_eq!(
+            described("Insert -> preproc_include('<stdbool.h>')", None, Some("preproc_include"), "c"),
+            "Insert -> import('<stdbool.h>')"
+        );
+        assert_eq!(
+            described("Add return type 'int' to method_declaration('add')", Some("method_declaration"), Some("method_declaration"), "groovy"),
+            "Add return type 'int' to function('add')"
+        );
+        assert_eq!(
+            described(
+                "Replace string concatenation with a format call: binary_expression('a .. b') -> function_call('fmt(a, b)')",
+                Some("binary_expression"), Some("function_call"), "lua"),
+            "Replace string concatenation with a format call: binary_operation('a .. b') -> call('fmt(a, b)')"
+        );
+    }
+
+    #[test]
+    fn a_word_that_would_lose_meaning_is_kept() {
+        for (description, node_type, language) in [
+            ("Update string_literal('\"a\"') -> string_literal('\"b\"')", "string_literal", "c"),
+            ("Insert -> variable_declaration('year')", "variable_declaration", "astro"),
+            ("Update select_item('id') -> select_item('u.id')", "select_item", "tsql"),
+            ("Insert -> rule_set('.button:focus')", "rule_set", "css"),
+            ("Insert -> pair('scripts')", "pair", "json"),
+            ("Insert -> mystery_node('x')", "mystery_node", "python"),
+            // The kind would say something the source does not.
+            ("Insert -> interface_declaration('User')", "interface_declaration", "typescript"),
+            ("Insert -> include_statement('button-base')", "include_statement", "scss"),
+            ("Insert -> command('set -euo pipefail')", "command", "bash"),
+            ("Insert -> operation('FlipBit')", "operation", "qsharp"),
+            ("Insert -> method('multiply')", "method", "ruby"),
+        ] {
+            assert_eq!(described(description, Some(node_type), Some(node_type), language), description);
+        }
+    }
+
+    #[test]
+    fn a_label_is_never_rewritten() {
+        // The label quotes the user's code, which happens to contain the node type's name.
+        let description = "Update call_expression('call_expression(\"x\")') -> call_expression('g()')";
+        assert_eq!(
+            described(description, Some("call_expression"), Some("call_expression"), "rust"),
+            "Update call('call_expression(\"x\")') -> call('g()')"
+        );
+        // Nor does a quote inside a label end it, even one followed by a space.
+        let description = "Insert -> expression_statement('print(\"dogs' call_expression('x')\")')";
+        assert_eq!(described(description, None, Some("expression_statement"), "python"), description);
+        let description = "Update 'say(\"dogs' call_expression('x')\")' -> 'g()' in call_expression('f()')";
+        assert_eq!(
+            described(description, Some("call_expression"), None, "rust"),
+            "Update 'say(\"dogs' call_expression('x')\")' -> 'g()' in call('f()')"
+        );
+        // A description the scan cannot make sense of is left exactly as it was.
+        let description = "Update call_expression('f()') then call_expression('unclosed";
+        assert_eq!(described(description, Some("call_expression"), None, "rust"), description);
+        // An apostrophe inside a label does not end it.
+        assert_eq!(
+            described("Insert -> call_expression('print(\"don't call_expression('x')\")')", None, Some("call_expression"), "rust"),
+            "Insert -> call('print(\"don't call_expression('x')\")')"
+        );
+    }
+
+    #[test]
+    fn only_whole_identifiers_before_a_label_are_rewritten() {
+        // `my_call_expression` is another identifier, and a node type's name used as a plain
+        // word (no label after it) is prose.
+        let description = "Update my_call_expression('a'); call_expression count: 2 (call_expression)";
+        assert_eq!(described(description, Some("call_expression"), None, "rust"), description);
+    }
+
+    #[test]
+    fn a_container_further_up_is_plain_too() {
+        assert_eq!(
+            described("Rename variable 'a' -> 'p' in method_declaration('add')", Some("identifier"), Some("identifier"), "java"),
+            "Rename variable 'a' -> 'p' in function('add')"
+        );
+    }
+
+    #[test]
+    fn the_parent_named_in_a_description_is_plain_too() {
+        let mut changes = vec![json!({
+            "change_type": "ADDITION",
+            "description": "Insert -> true('true') in call_expression('greet(\"x\", true)')",
+            "new_node": {"id": "0", "node_type": "true", "label": "true", "parent_type": "call_expression"},
+        })];
+        name_kinds_in_descriptions(&mut changes, "c");
+        assert_eq!(changes[0]["description"], "Insert -> true('true') in call('greet(\"x\", true)')");
+    }
+
+    #[test]
+    fn a_kind_equal_to_the_node_type_changes_nothing() {
+        let description = "Insert -> call('f()') — non-ascii label 'héllo'";
+        assert_eq!(described(description, None, Some("call"), "python"), description);
+    }
+}
+
 #[cfg(test)]
 mod construct_kind_tests {
     use super::*;

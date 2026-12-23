@@ -1,0 +1,201 @@
+assemblyscript
+  before: Insert -> function_declaration('cube')
+  after:  Insert -> function('cube')
+bash
+  before: Insert -> function_definition('greet')
+  after:  Insert -> function('greet')
+c
+  before: Insert -> preproc_include('<stdbool.h>')
+  after:  Insert -> import('<stdbool.h>')
+c
+  before: Update signature function_definition('greet'): 'void greet(const char *name)' -> 'void greet(const c
+  after:  Update signature function('greet'): 'void greet(const char *name)' -> 'void greet(const char *name, bool excited)'
+c
+  before: Insert -> conditional_expression('excited ? "!" : ""') in call_expression('printf("Hello, %s%s\n", n
+  after:  Insert -> conditional('excited ? "!" : ""') in call('printf("Hello, %s%s\n", name, excited ? "!" : "")')
+c
+  before: Insert -> true('true') in call_expression('greet("World", true)')
+  after:  Insert -> true('true') in call('greet("World", true)')
+cmake
+  before: Insert -> argument('utils.c') in normal_command('add_executable(app main.c utils.c)')
+  after:  Insert -> argument('utils.c') in call('add_executable(app main.c utils.c)')
+cpp
+  before: Insert -> preproc_include('<vector>')
+  after:  Insert -> import('<vector>')
+cpp
+  before: Pass 'name' by const reference: parameter_declaration('std::string name') -> parameter_declaration('
+  after:  Pass 'name' by const reference: parameter('std::string name') -> parameter('const std::string& name')
+cpp
+  before: Insert -> function_definition('greetMany')
+  after:  Insert -> function('greetMany')
+csharp
+  before: Replace string concatenation with interpolation: binary_expression('"Hello, " + name') -> interpolat
+  after:  Replace string concatenation with interpolation: binary_operation('"Hello, " + name') -> interpolated_string_expression('$"Hello, {name}!"')
+csharp
+  before: Insert -> method_declaration('GreetAll')
+  after:  Insert -> function('GreetAll')
+dart
+  before: Replace string concatenation with interpolation: additive_expression('"Hello, " + name') -> string_l
+  after:  Replace string concatenation with interpolation: binary_operation('"Hello, " + name') -> string_literal('"Hello, $name!"')
+dart
+  before: Insert -> function_definition('multiply')
+  after:  Insert -> function('multiply')
+elixir
+  before: Replace string concatenation with interpolation: binary_operator('"Hello, " <> name') -> string('"He
+  after:  Replace string concatenation with interpolation: binary_operation('"Hello, " <> name') -> string('"Hello, #{name}!"')
+go
+  before: Insert -> function_declaration('subtract')
+  after:  Insert -> function('subtract')
+groovy
+  before: Add type annotation 'String' to formal_parameter('String name')
+  after:  Add type annotation 'String' to parameter('String name')
+groovy
+  before: Add return type 'int' to method_declaration('add')
+  after:  Add return type 'int' to function('add')
+groovy
+  before: Insert -> method_declaration('multiply')
+  after:  Insert -> function('multiply')
+haskell
+  before: Insert -> infix('name ++ "!"')
+  after:  Insert -> binary_operation('name ++ "!"')
+java
+  before: Rename variable 'a' -> 'first' in method_declaration('add')
+  after:  Rename variable 'a' -> 'first' in function('add')
+java
+  before: Rename variable 'b' -> 'second' in method_declaration('add')
+  after:  Rename variable 'b' -> 'second' in function('add')
+java
+  before: Rename variable 'a' -> 'first' in method_declaration('multiply')
+  after:  Rename variable 'a' -> 'first' in function('multiply')
+java
+  before: Rename variable 'b' -> 'second' in method_declaration('multiply')
+  after:  Rename variable 'b' -> 'second' in function('multiply')
+java
+  before: Insert -> method_declaration('divide')
+  after:  Insert -> function('divide')
+javascript
+  before: Convert function to arrow function: function_declaration('circleArea') -> lexical_declaration('const
+  after:  Convert function to arrow function: function('circleArea') -> lexical_declaration('const circleArea = (radius) => PI * radius ** 2;')
+javascript
+  before: Convert function to arrow function: function_declaration('greet') -> lexical_declaration('const gree
+  after:  Convert function to arrow function: function('greet') -> lexical_declaration('const greet = (name) => `Hello, ${name}!`;')
+kotlin
+  before: Replace string concatenation with interpolation: call_expression('println("Hello, " + name)') -> cal
+  after:  Replace string concatenation with interpolation: call('println("Hello, " + name)') -> call('println("Hello, $name!")')
+kotlin
+  before: Convert block body to expression body: return_statement('return a + b') -> expression_statement('x +
+  after:  Convert block body to expression body: return('return a + b') -> expression_statement('x + y')
+kotlin
+  before: Insert -> function_declaration('multiply')
+  after:  Insert -> function('multiply')
+lua
+  before: Replace string concatenation with a format call: binary_expression('"Hello, " .. name') -> function_
+  after:  Replace string concatenation with a format call: binary_operation('"Hello, " .. name') -> call('string.format("Hello, %s!", name)')
+lua
+  before: Insert -> function_declaration('multiply')
+  after:  Insert -> function('multiply')
+mdx
+  before: Insert -> import_statement('./components')
+  after:  Insert -> import('./components')
+odin
+  before: Insert -> procedure_declaration('multiply')
+  after:  Insert -> function('multiply')
+odin
+  before: Insert -> call_expression('println')
+  after:  Insert -> call('println')
+perl
+  before: Insert -> use_statement('use strict;')
+  after:  Insert -> import('use strict;')
+perl
+  before: Insert -> use_statement('use warnings;')
+  after:  Insert -> import('use warnings;')
+php
+  before: Update signature function_definition('greet'): 'function greet($name)' -> 'function greet(string $na
+  after:  Update signature function('greet'): 'function greet($name)' -> 'function greet(string $name): void'
+php
+  before: Replace string concatenation with interpolation: binary_expression('"Hello, " . $name . "!\n"') -> e
+  after:  Replace string concatenation with interpolation: binary_operation('"Hello, " . $name . "!\n"') -> encapsed_string('"Hello, {$name}!\n"')
+php
+  before: Update signature function_definition('add'): 'function add($a, $b)' -> 'function add(int $a, int $b)
+  after:  Update signature function('add'): 'function add($a, $b)' -> 'function add(int $a, int $b): int'
+php
+  before: Insert -> function_definition('multiply')
+  after:  Insert -> function('multiply')
+plsql
+  before: Update call_statement('DBMS_OUTPUT.PUT_LINE(\'Hello, \' || p_name);') -> call_statement('DBMS_OUTPUT
+  after:  Update call('DBMS_OUTPUT.PUT_LINE(\'Hello, \' || p_name);') -> call('DBMS_OUTPUT.PUT_LINE(v_msg);')
+plsql
+  before: Insert -> create_or_replace_function_body('multiply_nums')
+  after:  Insert -> function('multiply_nums')
+powershell
+  before: Insert -> function_statement('Multiply-Numbers')
+  after:  Insert -> function('Multiply-Numbers')
+python
+  before: Change signature function_definition('greet'): 'def greet(name)' -> 'def greet(name: str) -> None'
+  after:  Change signature function('greet'): 'def greet(name)' -> 'def greet(name: str) -> None'
+python
+  before: Replace string concatenation with interpolation: binary_operator('"Hello, " + name') -> string('f"He
+  after:  Replace string concatenation with interpolation: binary_operation('"Hello, " + name') -> string('f"Hello, {name}"')
+python
+  before: Change signature function_definition('add'): 'def add(a, b)' -> 'def add(x: int, y: int) -> int'
+  after:  Change signature function('add'): 'def add(a, b)' -> 'def add(x: int, y: int) -> int'
+python
+  before: Change signature function_definition('__init__'): 'def __init__(self)' -> 'def __init__(self) -> Non
+  after:  Change signature function('__init__'): 'def __init__(self)' -> 'def __init__(self) -> None'
+python
+  before: Change signature function_definition('increment'): 'def increment(self)' -> 'def increment(self) -> 
+  after:  Change signature function('increment'): 'def increment(self)' -> 'def increment(self) -> None'
+r
+  before: Convert block body to expression body: braced_expression('{ a + b }') -> binary_operator('x + y')
+  after:  Convert block body to expression body: braced_expression('{ a + b }') -> binary_operation('x + y')
+ruby
+  before: Replace string concatenation with interpolation: binary('"Hello, " + name') -> string('"Hello, #{nam
+  after:  Replace string concatenation with interpolation: binary_operation('"Hello, " + name') -> string('"Hello, #{name}!"')
+rust
+  before: Replace self-multiplication with a power: binary_expression('n * n') -> call_expression('n.pow(2)')
+  after:  Replace self-multiplication with a power: binary_operation('n * n') -> call('n.pow(2)')
+rust
+  before: Insert -> function_item('cube')
+  after:  Insert -> function('cube')
+scala
+  before: Replace string concatenation with interpolation: infix_expression('"Hello, " + name') -> interpolate
+  after:  Replace string concatenation with interpolation: binary_operation('"Hello, " + name') -> interpolated_string_expression('s"Hello, $name!"')
+scala
+  before: Insert -> function_definition('multiply')
+  after:  Insert -> function('multiply')
+sql
+  before: Update binary_expression('active = 1') -> binary_expression('u.active = 1')
+  after:  Update binary_operation('active = 1') -> binary_operation('u.active = 1')
+squirrel
+  before: Replace string concatenation with a format call: binary_expression('"Hello, " + name + "\n"') -> cal
+  after:  Replace string concatenation with a format call: binary_operation('"Hello, " + name + "\n"') -> call('format("Hello, %s!\n", name)')
+squirrel
+  before: Insert -> function_declaration('multiply')
+  after:  Insert -> function('multiply')
+svelte
+  before: Insert -> function_declaration('increment')
+  after:  Insert -> function('increment')
+swift
+  before: Replace string concatenation with interpolation: function_call_expression('print("Hello, " + name)')
+  after:  Replace string concatenation with interpolation: call('print("Hello, " + name)') -> call('print("Hello, \(name)!")')
+swift
+  before: Insert -> function_declaration('multiply')
+  after:  Insert -> function('multiply')
+vbnet
+  before: Replace string concatenation with interpolation: invocation_expression('Console.WriteLine("Hello, " 
+  after:  Replace string concatenation with interpolation: call('Console.WriteLine("Hello, " & name)') -> call('Console.WriteLine($"Hello, {name}!")')
+vbnet
+  before: Insert -> function_statement('Multiply')
+  after:  Insert -> function('Multiply')
+vue
+  before: Insert -> method_declaration('changeGreeting')
+  after:  Insert -> function('changeGreeting')
+wast
+  before: Insert -> func('$multiply')
+  after:  Insert -> function('$multiply')
+wat
+  before: Insert -> func('$multiply')
+  after:  Insert -> function('$multiply')
+zig
+  before: Insert -> function_declaration('multiply')
+  after:  Insert -> function('multiply')

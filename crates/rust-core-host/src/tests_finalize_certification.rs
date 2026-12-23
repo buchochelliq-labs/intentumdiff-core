@@ -262,7 +262,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Move function_definition('discount') -> function_definition('discount')"
+                "description": "Move function('discount') -> function('discount')"
             },
             {
                 // #297: `discount` gained an optional parameter (`vip=False`), so the moved
@@ -283,7 +283,7 @@ use crate::*;
                     "position": {"start_line": 0, "start_col": 0, "end_line": 5, "end_col": 12}
                 },
                 "refactoring_kind": "CHANGE_SIGNATURE",
-                "description": "Change signature function_definition('discount'): 'def discount(subtotal)' -> 'def discount(subtotal, vip=False)'"
+                "description": "Change signature function('discount'): 'def discount(subtotal)' -> 'def discount(subtotal, vip=False)'"
             },
             {
                 "old_filename": "billing.py",
@@ -345,7 +345,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Update return_statement('return 0') -> return_statement('return subtotal * 0.2')"
+                "description": "Update return('return 0') -> return('return subtotal * 0.2')"
             },
             {
                 // The call site gained a new argument (`order.get("vip", False)`). Before the
@@ -455,7 +455,7 @@ use crate::*;
                 },
                 "new": null,
                 "refactoring_kind": "",
-                "description": "Delete function_definition('calculate_discount')"
+                "description": "Delete function('calculate_discount')"
             },
             {
                 "old_filename": "src/billing.py",
@@ -474,7 +474,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Insert -> import_from_statement('from src.pricing import calculate_discount_for_customer')"
+                "description": "Insert -> import('from src.pricing import calculate_discount_for_customer')"
             },
             {
                 "old_filename": "src/billing.py",
@@ -551,7 +551,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Insert -> function_definition('calculate_discount_for_customer')"
+                "description": "Insert -> function('calculate_discount_for_customer')"
             }
         ]);
 
