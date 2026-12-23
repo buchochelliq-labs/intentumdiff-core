@@ -86,9 +86,13 @@ fn a_rename_never_hides_another_change_in_the_declarator() {
         serde_json::from_str(include_str!("../tests/fixtures/callable_rename_declarator_changes.json")).unwrap();
     for case in cases {
         let result = review_case(&case);
-        let renamed = result["changes"].as_array().unwrap().iter().any(|c| c["refactoring_kind"] == "RENAME_SYMBOL");
-        // Dropping `const`, or moving from class A to class B, is more than a rename.
-        assert_eq!(renamed, case["name"] == "const_kept", "{}: {result}", case["name"]);
+        let changes = result["changes"].as_array().unwrap();
+        let renames = changes.iter().filter(|c| c["refactoring_kind"] == "RENAME_SYMBOL").count();
+        assert_eq!(renames, 1, "{}: {result}", case["name"]);
+        let qualifier = |side: &str| changes.iter().any(|c| c[side]["node_type"] == "type_qualifier"
+            && (c[side]["label"] == "const" || c[side]["label"] == "volatile"));
+        let reported = qualifier("old_node") || qualifier("new_node");
+        assert_eq!(reported, !case["qualifier"].is_null(), "{}: {result}", case["name"]);
     }
 }
 

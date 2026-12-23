@@ -5,7 +5,8 @@
 - A function that is renamed and edited in the same change is reported as a rename plus the edit
   in Ruby, Kotlin, Swift and C, as it already was in the other languages checked. It used to be
   a deletion and an addition (an update in Ruby), because the matcher only recognised a
-  parameter list directly under the function. The signature must still be unchanged.
+  parameter list directly under the function. The parameters must still be
+  unchanged; a changed C++ qualifier such as `const` is reported next to the rename.
 - LSP enrichment asks the language server about functions and types, not only parameters. The
   hover-target walk looked for `function_name` / `class_name` leaves, which no current parser
   emits; measured against real servers, Go had no targets at all and Python none that
