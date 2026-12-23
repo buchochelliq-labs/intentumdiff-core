@@ -251,6 +251,7 @@ pub fn dispatch(name: &str, args: &[Value]) -> String {
     let outcome: Result<String, String> = (|| match name {
         "version" => Ok(crate::VERSION.to_owned()),
         "render_cli_review" => crate::cli_presentation::render_cli_review_impl(arg_str(args,0,"request_json")?),
+        "render_cli_impact" => crate::cli_presentation::render_cli_impact_impl(arg_str(args, 0, "request_json")?),
         "review_text" => crate::review_text(arg_str(args,0,"old_source")?,arg_str(args,1,"new_source")?,
             arg_str(args,2,"old_filename")?,arg_str(args,3,"new_filename")?).map(|v|v.to_string()),
         "reconcile_markdown" => serde_json::to_string(&crate::markdown_review::reconcile(
@@ -982,6 +983,9 @@ mod tests {
         assert!(style_only.contains("Style-only change"));
         assert!(style_only.contains("Formatting changed"));
         assert_eq!(call("render_cli_review", json!(["{}"]))["ok"], false);
+        assert_eq!(call("render_cli_impact", json!(["{}"]))["ok"], false);
+        let graph = json!({"nodes": [], "edges": [], "not_followed": [], "unread_files": []});
+        assert_eq!(call("render_cli_impact", json!([json!({"graph": graph, "width": 80, "color": false}).to_string()]))["ok"], true);
         assert_eq!(call("render_cli_review", json!([]))["ok"], false);
     }
 

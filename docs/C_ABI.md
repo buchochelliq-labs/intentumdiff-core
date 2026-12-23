@@ -665,6 +665,10 @@ JSON/patch/HTML/LLM/SARIF exports do not pass through it. Strings are literal te
 not rich markup, and terminal controls are escaped.
 
 
+`render_cli_impact(request_json: str) -> str` does the same for an impact graph: the request holds
+`graph` (from `impact_review` or `impact_graph`), `width` and `color`. It shows lines counting from
+1 and says what was not followed.
+
 ### Compatibility-only diff configuration (0.0.2)
 
 The shared Rust diff configuration accepts the following compatibility fields only at

@@ -4,7 +4,8 @@
 
 - New operation `impact_review` (#378): the impact graph for a Git change. The core reads the
   repository, works out the deleted, renamed and re-signed functions itself, and says where a
-  renamed or moved one went. It takes the same refs as a review.
+  renamed or moved one went. It takes the same refs as a review. `render_cli_impact` turns the
+  graph into terminal text.
 - Reading many files from Git at once no longer hangs. The requests were written in full before
   any answer was read, so a large batch filled both pipes and neither side could continue.
 - New operation `impact_graph` (#378): given deleted, renamed or re-signed functions and the
