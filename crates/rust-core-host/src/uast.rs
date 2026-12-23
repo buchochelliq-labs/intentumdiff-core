@@ -538,21 +538,19 @@ fn plain_description(description: &str, language: &str) -> String {
     let bytes = description.as_bytes();
     let mut out = String::with_capacity(description.len());
     let mut quote: Option<u8> = None;
+    let mut after_paren = false;
     let mut i = 0;
     while i < bytes.len() {
         let b = bytes[i];
         if let Some(q) = quote {
-            // A label closes at its quote when what follows ends the `type('label')` form.
-            // An apostrophe inside a label (`'don't'`) is followed by a letter and so stays
-            // inside it.
-            if b == q && (i == 0 || bytes[i - 1] != b'\\') {
-                let next = bytes.get(i + 1);
-                if next.is_none() || matches!(next, Some(b')' | b' ' | b',' | b':')) {
-                    quote = None;
-                }
+            // A label holds source text, which may contain quotes of its own, so a quote
+            // closes it only where the engine's own wording resumes: see `label_ends`.
+            if b == q && label_ends(&description[i + 1..], after_paren) {
+                quote = None;
             }
         } else if b == b'\'' || b == b'"' {
             quote = Some(b);
+            after_paren = i > 0 && bytes[i - 1] == b'(';
         } else if is_ident_byte(b) && (i == 0 || !is_ident_byte(bytes[i - 1])) {
             let end = i + bytes[i..].iter().take_while(|b| is_ident_byte(**b)).count();
             let opens_label = bytes.get(end) == Some(&b'(')
@@ -570,7 +568,33 @@ fn plain_description(description: &str, language: &str) -> String {
         out.push_str(&description[i..i + ch_len]);
         i += ch_len;
     }
+    if quote.is_some() {
+        // The scan ended inside a label, so it misread where one closed. Change nothing.
+        return description.to_owned();
+    }
     out
+}
+
+/// Whether a label's closing quote has just been passed, given the text after the quote.
+///
+/// A label is the user's source and can contain any quote (`'print("dogs' x')`), so a quote
+/// alone does not close it. It closes only where the engine's wording resumes: at the end of
+/// the description or before one of the connectors the engine writes between parts. A label
+/// written as `type('label')` must also be followed by its `)`. Text this does not recognise
+/// stays inside the label, which costs a rewording and never changes quoted source.
+fn label_ends(rest: &str, after_paren: bool) -> bool {
+    let rest = if after_paren {
+        match rest.strip_prefix(')') {
+            Some(rest) => rest,
+            None => return false,
+        }
+    } else {
+        rest
+    };
+    rest.is_empty()
+        || [" -> ", " in ", " to ", " by ", " from ", ": ", ", ", "; "]
+            .iter()
+            .any(|connector| rest.starts_with(connector))
 }
 
 fn is_ident_byte(b: u8) -> bool {
@@ -658,6 +682,17 @@ mod description_kind_tests {
             described(description, Some("call_expression"), Some("call_expression"), "rust"),
             "Update call('call_expression(\"x\")') -> call('g()')"
         );
+        // Nor does a quote inside a label end it, even one followed by a space.
+        let description = "Insert -> expression_statement('print(\"dogs' call_expression('x')\")')";
+        assert_eq!(described(description, None, Some("expression_statement"), "python"), description);
+        let description = "Update 'say(\"dogs' call_expression('x')\")' -> 'g()' in call_expression('f()')";
+        assert_eq!(
+            described(description, Some("call_expression"), None, "rust"),
+            "Update 'say(\"dogs' call_expression('x')\")' -> 'g()' in call('f()')"
+        );
+        // A description the scan cannot make sense of is left exactly as it was.
+        let description = "Update call_expression('f()') then call_expression('unclosed";
+        assert_eq!(described(description, Some("call_expression"), None, "rust"), description);
         // An apostrophe inside a label does not end it.
         assert_eq!(
             described("Insert -> call_expression('print(\"don't call_expression('x')\")')", None, Some("call_expression"), "rust"),
