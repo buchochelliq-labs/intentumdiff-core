@@ -129,6 +129,8 @@ pub fn complete(request: &Value) -> Result<Value, String> {
         // the invariances compared changes for equality, and here only: this is where the
         // certified and component routes converge with the language in hand.
         crate::uast::annotate_construct_kinds(&mut changes, language);
+        // And say it in the description, where the plain word loses nothing.
+        crate::uast::name_kinds_in_descriptions(&mut changes, language);
         reconcile_groups_to_final_changes(&changes, &mut groups);
         let mut diff = json!({"old_filename":old_filename,"new_filename":new_filename,"language":language,
             "has_semantic_changes":!changes.is_empty() && !style,"is_style_only":style,

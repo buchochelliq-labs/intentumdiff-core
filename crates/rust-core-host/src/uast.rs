@@ -469,6 +469,216 @@ fn annotate_construct_kinds_traced(changes: &mut [Value], language: &str, trace:
     }
 }
 
+/// The kind to show in a description in place of a grammar node type, if it reads at least
+/// as well.
+///
+/// Narrower than [`construct_kind`] on purpose. A description is what a reviewer reads, so a
+/// kind replaces the grammar's word only where it loses nothing:
+///
+/// - `preproc_include` -> `import`, `method_declaration` -> `function`,
+///   `formal_parameter` -> `parameter`, `binary_expression` -> `binary_operation`: the kind is
+///   the plainer word for the same thing.
+/// - `string_literal` -> `literal` would drop "string"; `variable_declaration` ->
+///   `assignment` would call a declaration an assignment; `select_item` -> `clause` and
+///   `rule_set` -> `mapping` are vaguer than the grammar. Those keep the grammar's word.
+fn description_kind(node_type: &str, language: &str) -> Option<&'static str> {
+    let category = intentumdiff_ast::categorize(node_type, language);
+    let readable = matches!(
+        category,
+        Category::FunctionDeclaration
+            | Category::ClassDeclaration
+            | Category::Conditional
+            | Category::Loop
+            | Category::Return
+            | Category::TryBlock
+            | Category::Call
+            | Category::Import
+            | Category::ParameterDeclaration
+            | Category::Switch
+            | Category::Throw
+            | Category::UnaryOperation
+            | Category::BinaryOperation
+            | Category::Comparison
+            | Category::LogicalOperation
+    );
+    if !readable {
+        return None;
+    }
+    construct_kind_name(category).filter(|kind| *kind != node_type)
+}
+
+/// Replace `node_type(` with `kind(` in `description`, outside quoted labels only.
+///
+/// A label is source text and may itself contain `call_expression(`; rewriting inside it
+/// would misquote the user's code. Labels are written `'...'` (or `"..."` by `{:?}`), so the
+/// scan tracks whether it is inside one and only rewrites a whole identifier that is
+/// immediately followed by `(` and then an opening quote.
+fn replace_node_type(description: &str, node_type: &str, kind: &str) -> String {
+    let bytes = description.as_bytes();
+    let mut out = String::with_capacity(description.len());
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            // A label closes at its quote when what follows ends the `type('label')` form.
+            // An apostrophe inside a label (`'don't'`) is followed by a letter and so stays
+            // inside it.
+            if b == q && bytes.get(i.wrapping_sub(1)) != Some(&b'\\') {
+                let next = bytes.get(i + 1);
+                if next.is_none() || matches!(next, Some(b')' | b' ' | b',' | b':')) {
+                    quote = None;
+                }
+            }
+        } else if b == b'\'' || b == b'"' {
+            quote = Some(b);
+        } else if description[i..].starts_with(node_type) {
+            let end = i + node_type.len();
+            let starts_word = i == 0 || !is_ident_byte(bytes[i - 1]);
+            let opens_label = bytes.get(end) == Some(&b'(')
+                && matches!(bytes.get(end + 1), Some(b'\'' | b'"'));
+            if starts_word && opens_label {
+                out.push_str(kind);
+                i = end;
+                continue;
+            }
+        }
+        // Copy one whole character, not one byte: labels are arbitrary UTF-8.
+        let ch_len = description[i..].chars().next().map_or(1, char::len_utf8);
+        out.push_str(&description[i..i + ch_len]);
+        i += ch_len;
+    }
+    out
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// Name the kind of thing a description is about, in place of the grammar's node type.
+///
+/// `Insert -> preproc_include('<stdbool.h>')` becomes `Insert -> import('<stdbool.h>')`.
+/// Only the node types a change actually carries are considered - its old and new node and
+/// their recorded parents - so nothing is guessed from the text. See [`description_kind`]
+/// for which kinds are used and [`replace_node_type`] for why labels are left alone.
+pub(crate) fn name_kinds_in_descriptions(changes: &mut [Value], language: &str) {
+    for change in changes {
+        let mut node_types: Vec<String> = Vec::new();
+        for side in ["old_node", "new_node"] {
+            for field in ["node_type", "parent_type"] {
+                if let Some(node_type) = change[side][field].as_str() {
+                    if !node_types.iter().any(|seen| seen == node_type) {
+                        node_types.push(node_type.to_owned());
+                    }
+                }
+            }
+        }
+        let Some(original) = change.get("description").and_then(Value::as_str) else {
+            continue;
+        };
+        let mut description = original.to_owned();
+        for node_type in &node_types {
+            if let Some(kind) = description_kind(node_type, language) {
+                description = replace_node_type(&description, node_type, kind);
+            }
+        }
+        if description != original {
+            change["description"] = json!(description);
+        }
+    }
+}
+
+#[cfg(test)]
+mod description_kind_tests {
+    use super::*;
+
+    fn described(description: &str, old_type: Option<&str>, new_type: Option<&str>, language: &str) -> String {
+        let node = |t: &str| json!({"id": "0", "node_type": t, "label": "x", "children": []});
+        let mut c = json!({"change_type": "MODIFICATION", "description": description});
+        if let Some(t) = old_type {
+            c["old_node"] = node(t);
+        }
+        if let Some(t) = new_type {
+            c["new_node"] = node(t);
+        }
+        let mut changes = vec![c];
+        name_kinds_in_descriptions(&mut changes, language);
+        changes[0]["description"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn a_grammar_term_becomes_the_plain_word() {
+        assert_eq!(
+            described("Insert -> preproc_include('<stdbool.h>')", None, Some("preproc_include"), "c"),
+            "Insert -> import('<stdbool.h>')"
+        );
+        assert_eq!(
+            described("Add return type 'int' to method_declaration('add')", Some("method_declaration"), Some("method_declaration"), "groovy"),
+            "Add return type 'int' to function('add')"
+        );
+        assert_eq!(
+            described(
+                "Replace string concatenation with a format call: binary_expression('a .. b') -> function_call('fmt(a, b)')",
+                Some("binary_expression"), Some("function_call"), "lua"),
+            "Replace string concatenation with a format call: binary_operation('a .. b') -> call('fmt(a, b)')"
+        );
+    }
+
+    #[test]
+    fn a_word_that_would_lose_meaning_is_kept() {
+        for (description, node_type, language) in [
+            ("Update string_literal('\"a\"') -> string_literal('\"b\"')", "string_literal", "c"),
+            ("Insert -> variable_declaration('year')", "variable_declaration", "astro"),
+            ("Update select_item('id') -> select_item('u.id')", "select_item", "tsql"),
+            ("Insert -> rule_set('.button:focus')", "rule_set", "css"),
+            ("Insert -> pair('scripts')", "pair", "json"),
+            ("Insert -> mystery_node('x')", "mystery_node", "python"),
+        ] {
+            assert_eq!(described(description, Some(node_type), Some(node_type), language), description);
+        }
+    }
+
+    #[test]
+    fn a_label_is_never_rewritten() {
+        // The label quotes the user's code, which happens to contain the node type's name.
+        let description = "Update call_expression('call_expression(\"x\")') -> call_expression('g()')";
+        assert_eq!(
+            described(description, Some("call_expression"), Some("call_expression"), "rust"),
+            "Update call('call_expression(\"x\")') -> call('g()')"
+        );
+        // An apostrophe inside a label does not end it.
+        assert_eq!(
+            described("Insert -> call_expression('print(\"don't call_expression('x')\")')", None, Some("call_expression"), "rust"),
+            "Insert -> call('print(\"don't call_expression('x')\")')"
+        );
+    }
+
+    #[test]
+    fn only_whole_identifiers_the_change_carries_are_rewritten() {
+        // `my_call_expression(` is another identifier; `return_statement` is not a node of
+        // this change, so its text is not touched even though the vocabulary knows it.
+        let description = "Update my_call_expression('a') near return_statement('b')";
+        assert_eq!(described(description, Some("call_expression"), None, "rust"), description);
+    }
+
+    #[test]
+    fn the_parent_named_in_a_description_is_plain_too() {
+        let mut changes = vec![json!({
+            "change_type": "ADDITION",
+            "description": "Insert -> true('true') in call_expression('greet(\"x\", true)')",
+            "new_node": {"id": "0", "node_type": "true", "label": "true", "parent_type": "call_expression"},
+        })];
+        name_kinds_in_descriptions(&mut changes, "c");
+        assert_eq!(changes[0]["description"], "Insert -> true('true') in call('greet(\"x\", true)')");
+    }
+
+    #[test]
+    fn a_kind_equal_to_the_node_type_changes_nothing() {
+        let description = "Insert -> call('f()') — non-ascii label 'héllo'";
+        assert_eq!(described(description, None, Some("call"), "python"), description);
+    }
+}
+
 #[cfg(test)]
 mod construct_kind_tests {
     use super::*;
