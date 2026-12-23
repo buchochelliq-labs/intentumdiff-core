@@ -2,6 +2,12 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- `construct_kind` is right for two cases the playground sweep showed wrong: an Elixir `def` is
+  `function` (was `call`) and `defmodule` is `class`, because the kind now looks at the word a
+  macro call starts with; an SCSS `@include` is `call` (was `import`), and its description
+  reads `Insert -> call('button-base')`. An SCSS `@mixin` is kind `function` and keeps
+  `mixin_statement` in descriptions, since SCSS also has `@function`. `intentumdiff-ast` is
+  pinned to `4424d39` (`main` after intentumdiff-ast#13).
 - Descriptions name the kind of thing that changed in place of the grammar's node type, where
   the kind is the plainer word for the same thing: `Insert -> preproc_include('<stdbool.h>')`
   reads `Insert -> import('<stdbool.h>')`, and `method_declaration('add')` reads

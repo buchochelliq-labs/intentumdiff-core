@@ -433,11 +433,21 @@ fn annotate_construct_kinds_traced(changes: &mut [Value], language: &str, trace:
             let Some(node) = change.get_mut(side).and_then(Value::as_object_mut) else {
                 continue;
             };
-            let Some(kind) = node
-                .get("node_type")
-                .and_then(Value::as_str)
-                .and_then(|node_type| construct_kind(node_type, language))
-            else {
+            let Some(kind) = node.get("node_type").and_then(Value::as_str).and_then(|node_type| {
+                // Some grammars declare with a macro call (Elixir `def add(a, b)` is a
+                // `call`), so the word the node starts with decides what it is.
+                let head = node
+                    .get("children")
+                    .and_then(|children| children.get(0))
+                    .and_then(|first| first.get("label"))
+                    .and_then(Value::as_str);
+                match head {
+                    Some(head) => construct_kind_name(intentumdiff_ast::categorize_with_head(
+                        node_type, language, head,
+                    )),
+                    None => construct_kind(node_type, language),
+                }
+            }) else {
                 continue;
             };
             match node.get_mut("facts").and_then(Value::as_object_mut) {
@@ -507,7 +517,7 @@ fn description_kind(node_type: &str, language: &str) -> Option<&'static str> {
     // The vocabulary is allowed to be lossy; a description is not. Keep the grammar's word
     // where the kind would say something the source does not:
     // - an interface, struct, enum or trait is a "class" to the vocabulary, not to a reader;
-    // - an SCSS `@include` (a mixin call) is grouped with imports, and is not one;
+    // - an include that the vocabulary does not call an import is left to its own kind;
     // - `command`, `method`, `procedure` and `operation` are already plain words, and the
     //   language's own (Q# has both `function` and `operation`).
     let faithful = match category {
@@ -515,6 +525,8 @@ fn description_kind(node_type: &str, language: &str) -> Option<&'static str> {
         Category::Import => {
             node_type.contains("import") || node_type == "preproc_include" || node_type.starts_with("use_")
         }
+        // SCSS has `@function` as well as `@mixin`, so a mixin is not shown as a function.
+        Category::FunctionDeclaration if node_type.contains("mixin") => false,
         _ => !matches!(node_type, "command" | "method" | "procedure" | "operation"),
     };
     if !faithful {
@@ -665,7 +677,7 @@ mod description_kind_tests {
             ("Insert -> mystery_node('x')", "mystery_node", "python"),
             // The kind would say something the source does not.
             ("Insert -> interface_declaration('User')", "interface_declaration", "typescript"),
-            ("Insert -> include_statement('button-base')", "include_statement", "scss"),
+            ("Insert -> mixin_statement('button-base')", "mixin_statement", "scss"),
             ("Insert -> command('set -euo pipefail')", "command", "bash"),
             ("Insert -> operation('FlipBit')", "operation", "qsharp"),
             ("Insert -> method('multiply')", "method", "ruby"),
@@ -832,6 +844,35 @@ mod construct_kind_tests {
         annotate_construct_kinds(&mut changes, "elixir");
         assert!(changes[0]["old_node"].get("facts").is_none());
         assert!(changes[0]["new_node"].get("facts").is_none());
+    }
+
+    #[test]
+    fn a_macro_definition_is_named_by_its_head_word() {
+        // Elixir `def multiply(a, b)` and `multiply(1, 2)` are both `call` nodes; the first
+        // child is the word that decides.
+        let call = |head: &str| {
+            json!({
+                "change_type": "ADDITION",
+                "new_node": {"id": "0", "node_type": "call", "label": "multiply",
+                    "children": [{"id": "0.0", "node_type": "identifier", "label": head, "children": []}]},
+            })
+        };
+        let mut changes = vec![call("def"), call("defmodule"), call("multiply")];
+        annotate_construct_kinds(&mut changes, "elixir");
+        assert_eq!(changes[0]["new_node"]["facts"]["construct_kind"], "function");
+        assert_eq!(changes[1]["new_node"]["facts"]["construct_kind"], "class");
+        assert_eq!(changes[2]["new_node"]["facts"]["construct_kind"], "call");
+        // The head word means nothing outside Elixir.
+        let mut python = vec![call("def")];
+        annotate_construct_kinds(&mut python, "python");
+        assert_eq!(python[0]["new_node"]["facts"]["construct_kind"], "call");
+    }
+
+    #[test]
+    fn an_scss_include_is_a_call_not_an_import() {
+        let mut changes = vec![change(None, Some("include_statement"))];
+        annotate_construct_kinds(&mut changes, "scss");
+        assert_eq!(changes[0]["new_node"]["facts"]["construct_kind"], "call");
     }
 
     #[test]
