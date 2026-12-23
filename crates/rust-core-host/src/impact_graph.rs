@@ -99,6 +99,17 @@ struct ImportLine {
     import: Import,
 }
 
+/// What `__all__` says about the names a `*` import brings in.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum ExportList {
+    #[default]
+    Absent,
+    /// `exported` is the whole list.
+    Literal,
+    /// Built at run time, at least in part.
+    Computed,
+}
+
 #[derive(Default)]
 struct Facts {
     scopes: Vec<Scope>,
@@ -108,6 +119,7 @@ struct Facts {
     stars: Vec<Import>,
     /// Names listed in `__all__`.
     exported: Vec<(String, usize)>,
+    all: ExportList,
     /// The parser had to skip something, so uses may be missing.
     syntax_error: bool,
 }
@@ -193,8 +205,20 @@ impl<'a> Reader<'a> {
                 self.field(node, "body", At { scope, ..at })?;
             }
             "list_comprehension" | "set_comprehension" | "dictionary_comprehension" | "generator_expression" => {
-                let scope = self.scope(ScopeKind::Comprehension, at.scope);
-                self.children(node, At { scope, ..at })?;
+                let inside = At { scope: self.scope(ScopeKind::Comprehension, at.scope), ..at };
+                let mut cursor = node.walk();
+                let mut first = true;
+                for child in node.named_children(&mut cursor) {
+                    if child.kind() == "for_in_clause" && std::mem::take(&mut first) {
+                        // Python reads the first iterable before it enters the comprehension.
+                        if let Some(left) = child.child_by_field_name("left") {
+                            self.target(left, inside)?;
+                        }
+                        self.field(child, "right", at)?;
+                    } else {
+                        self.walk(child, inside)?;
+                    }
+                }
             }
             "assignment" | "augmented_assignment" => {
                 if let Some(left) = node.child_by_field_name("left") {
@@ -273,6 +297,9 @@ impl<'a> Reader<'a> {
         let mut names: Vec<String> = path.into_iter().map(|(name, _)| name).collect();
         if base.kind() == "identifier" {
             names.insert(0, self.text(base));
+            if names[0] == "__all__" {
+                self.facts.all = ExportList::Computed; // `__all__.append(...)`
+            }
         } else {
             names.insert(0, String::new());
             self.walk(base, at)?;
@@ -356,6 +383,14 @@ impl<'a> Reader<'a> {
     }
 
     fn exports(&mut self, value: Node) {
+        let mut cursor = value.walk();
+        let literal = matches!(value.kind(), "list" | "tuple")
+            && value.named_children(&mut cursor).all(|n| matches!(n.kind(), "string" | "comment"));
+        if !literal {
+            self.facts.all = ExportList::Computed;
+        } else if self.facts.all == ExportList::Absent {
+            self.facts.all = ExportList::Literal;
+        }
         let mut cursor = value.walk();
         for item in value.named_children(&mut cursor).filter(|n| n.kind() == "string") {
             let name = self.text(item).trim_matches(['"', '\'']).to_owned();
@@ -533,6 +568,16 @@ impl<'a> Project<'a> {
         found
     }
 
+    /// Whether `from module import *` brings in `name`.
+    fn star_exports(&mut self, module: &str, name: &str) -> bool {
+        let Some(&file) = self.modules.get(module) else { return false };
+        self.load(file).is_some_and(|facts| match facts.all {
+            ExportList::Absent => !name.starts_with('_'),
+            ExportList::Literal => facts.exported.iter().any(|(exported, _)| exported == name),
+            ExportList::Computed => true,
+        })
+    }
+
     /// What a file's own top level means by `name`.
     fn top_level(&mut self, file: usize, name: &str, hops: usize) -> Found {
         let is_target = self.targets.contains_key(&(file, name.to_owned()));
@@ -548,7 +593,7 @@ impl<'a> Project<'a> {
         }
         for star in stars {
             if hops > MAX_HOPS { break; }
-            if let Some(module) = self.module(file, &star) {
+            if let Some(module) = self.module(file, &star).filter(|module| self.star_exports(module, name)) {
                 found.extend(self.member(&module, name, hops + 1).into_iter().map(|(entity, _)| (entity, true)));
             }
         }
@@ -651,7 +696,7 @@ pub fn impact_graph_impl(request_json: &str) -> Result<Value, String> {
             if !file.source.as_deref().is_none_or(|source| mentions(source, &names)) { continue; }
             selected.insert(index);
             let Some(facts) = project.load(index) else { continue };
-            let aliases: Vec<(String, Vec<Import>)> = facts.scopes[0].names.iter()
+            let aliases: Vec<(String, Vec<Import>)> = facts.scopes.iter().flat_map(|scope| &scope.names)
                 .filter(|(local, b)| b.imports.iter().any(|i| i.name.as_ref().is_some_and(|n| n != *local)))
                 .map(|(local, b)| (local.clone(), b.imports.clone())).collect();
             for (local, imports) in aliases {
@@ -826,6 +871,40 @@ mod tests {
         assert_eq!(users("from price import total\ndef bill():\n    [0 for x in [] if (total := x)]\n    return total\n"),
             Vec::<String>::new());
         assert_eq!(users("from price import total\ndef bill():\n    global total\n    total(1)\n"), ["app.py::bill import [3]"]);
+    }
+
+    #[test]
+    fn an_alias_made_inside_a_function_is_followed() {
+        assert_eq!(users("def bill():\n    from price import total as t\n    return t()\n"), ["app.py::bill import [2]"]);
+    }
+
+    #[test]
+    fn the_first_iterable_of_a_comprehension_is_read_outside_it() {
+        for app in ["return [total for total in total()]", "return {total: 1 for total in total() if total}"] {
+            assert_eq!(users(&format!("from price import total\ndef bill():\n    {app}\n")), ["app.py::bill import [2]"], "{app}");
+        }
+        // Later clauses run inside, where the name is already the loop's own.
+        assert_eq!(users("from price import total\ndef bill():\n    return [x for total in [] for x in total()]\n"),
+            Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_star_import_brings_in_only_what_the_module_exports() {
+        for (price, name, linked) in [
+            ("def total(): ...\n", "total", true),
+            ("__all__ = ['total']\ndef total(): ...\n", "total", true),
+            ("__all__ = ['_total']\ndef _total(): ...\n", "_total", true),
+            ("__all__ = []\ndef total(): ...\n", "total", false),
+            ("__all__ = ('other',)\ndef total(): ...\n", "total", false),
+            ("def _total(): ...\n", "_total", false),
+            // Built at run time, so it may well be listed.
+            ("__all__ = []\n__all__ += names()\ndef total(): ...\n", "total", true),
+            ("__all__ = []\n__all__.append('total')\ndef total(): ...\n", "total", true),
+        ] {
+            let app = format!("from price import *\ndef bill(): {name}()\n");
+            let found = edges(&graph(("price.py", name, "signature"), &[("price.py", price), ("app.py", &app)]));
+            assert_eq!(!found.is_empty(), linked, "{price}: {found:?}");
+        }
     }
 
     #[test]
