@@ -2,6 +2,16 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- A change's own old and new node carry a new fact, `construct_kind`: the node's kind in the
+  canonical vocabulary (`call`, `assignment`, `parameter`, `binary_operation`, `literal`,
+  `identifier`, `function`, `key_value`, ...), in the same words for every language. It is an
+  enum only, absent where the vocabulary has no category, and set on the changed node, not its
+  subtree. On the playground examples 202 of 326 changes carry it and changes with no facts at
+  all fall from 276 to 122 (`docs/evidence/2026-12-22-construct-kind-fact`). Descriptions and
+  grouping are unchanged. **Hosts that validate facts strictly must accept the new key**:
+  intentumdiff-python's `NodeFacts` forbids unknown keys and needs the field before it pins
+  this commit. Under `INTENTUMDIFF_TRACE_FACTS` the pass records itself as `kind` in
+  `facts_trace`. `intentumdiff-ast` is pinned by commit (its `main` after #11 and #12), not by tag.
 - A T-SQL select list is reported by its columns only. A column added beside a column edited
   (`SELECT a, b` -> `SELECT x.a, b, c`) is `Update select_item('a') -> select_item('x.a')` plus
   `Insert -> select_item('c')`; before, the insertion was dropped and a whole

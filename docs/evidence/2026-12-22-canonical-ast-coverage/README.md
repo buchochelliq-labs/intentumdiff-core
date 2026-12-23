@@ -29,10 +29,14 @@ ruby 68%, swift 74%, json 99.5%, ini 100%.
 Uncategorised nodes grouped by what their type name says they are. A group with no category in
 the vocabulary needs a new one; the others need more type names mapped.
 
+Correction (same day): the block / body group is not a gap. `intentumdiff-ast` treats those
+types as wrappers and collapses them during normalisation (`is_wrapper_type`), so they are
+uncategorised on purpose. The headline percentages count them as uncategorised all the same.
+
 | Group | Nodes | Languages | Category today | Examples |
 | --- | --- | --- | --- | --- |
 | literal | 1,624 | 28 | `Literal` | `string_field`, `literal`, `string_lit`, `template_literal` |
-| block / body | 999 | 37 | none | `block`, `compound_statement`, `statement_list` |
+| block / body | 999 | 37 | none, by design | `block`, `compound_statement`, `statement_list` |
 | argument | 727 | 22 | none | `argument`, `argument_list`, `arguments` |
 | operator expression | 698 | 27 | none | `binary_expression`, `operator`, `unary_expression` |
 | declaration / assignment | 622 | 26 | `Assignment` | `variable_declaration`, `lexical_declaration` |
