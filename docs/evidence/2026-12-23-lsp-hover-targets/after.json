@@ -1,0 +1,95 @@
+[
+ {
+  "language": "python",
+  "server": "pylsp",
+  "hover_targets": 9,
+  "start_seconds": 0.26,
+  "hover_seconds": 0.19,
+  "hover_answered": 5,
+  "hover_errors": 0,
+  "hover_samples": [
+   "greet(name: str) -> None",
+   "add(x: int, y: int) -> int",
+   "Counter()",
+   "__init__(self) -> None"
+  ],
+  "hover_mean_chars": 21,
+  "document_symbols": 7,
+  "symbol_samples": [
+   "greet:12",
+   "add:12",
+   "Counter:5",
+   "__init__:6",
+   "increment:6"
+  ],
+  "reference_counts_first_targets": [
+   0,
+   1,
+   0,
+   1,
+   1,
+   0
+  ],
+  "total_seconds": 5.46
+ },
+ {
+  "language": "go",
+  "server": "gopls",
+  "hover_targets": 5,
+  "start_seconds": 0.02,
+  "hover_seconds": 0.0,
+  "hover_answered": 5,
+  "hover_errors": 0,
+  "hover_samples": [
+   "func add(x int, y int) int",
+   "var x int",
+   "func subtract(x int, y int) int",
+   "var x int"
+  ],
+  "hover_mean_chars": 17,
+  "document_symbols": 3,
+  "symbol_samples": [
+   "add:12",
+   "subtract:12",
+   "main:12"
+  ],
+  "reference_counts_first_targets": [
+   1,
+   1,
+   1,
+   1,
+   0
+  ],
+  "total_seconds": 5.04
+ },
+ {
+  "language": "rust",
+  "server": "rust-analyzer",
+  "hover_targets": 5,
+  "start_seconds": 0.01,
+  "hover_seconds": 0.37,
+  "hover_answered": 5,
+  "hover_errors": 0,
+  "hover_samples": [
+   "```rust example ```  ```rust fn square(n: i32) -> i32 ```",
+   "```rust n: i32 ```  ---  size = 4, align = 0x4, no Drop",
+   "```rust example ```  ```rust fn cube(n: i32) -> i32 ```",
+   "```rust n: i32 ```  ---  size = 4, align = 0x4, no Drop"
+  ],
+  "hover_mean_chars": 53,
+  "document_symbols": 3,
+  "symbol_samples": [
+   "square:12",
+   "cube:12",
+   "main:12"
+  ],
+  "reference_counts_first_targets": [
+   1,
+   1,
+   1,
+   1,
+   0
+  ],
+  "total_seconds": 5.45
+ }
+]
