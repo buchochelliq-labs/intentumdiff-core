@@ -7,9 +7,9 @@ the graph lists those only for deleted and renamed functions.
 
 | Package | Files | Functions | Both | Pyright only | Graph only | Time |
 |---|---:|---:|---:|---:|---:|---:|
-| rich | 100 | 93 | 212 | 13 | 29 | 0.16 s |
+| rich | 100 | 93 | 212 | 13 | 31 | 0.16 s |
 | click | 17 | 88 | 191 | 26 | 5 | 0.05 s |
-| intentumdiff (Python) | 77 | 100 | 206 | 22 | 0 | 0.13 s |
+| intentumdiff (Python) | 77 | 100 | 206 | 22 | 2 | 0.13 s |
 
 Time is for all the functions together, including parsing.
 
@@ -20,10 +20,10 @@ Time is for all the functions together, including parsing.
 - 2 are a function mentioning itself, left out on purpose.
 - 2 are a parameter `echo` in `getchar(echo)`, unrelated to `click.echo`.
 
-**Graph only (34).** All are real uses:
+**Graph only (38).** All are real uses:
 
 - 30 are in Windows-only code, which Pyright skips on Linux.
-- 4 call the function through an import alias (`from .markup import render as render_markup`).
+- 8 call the function through an import alias (`from .markup import render as render_markup`).
 
 **Name-only matches.** 374 places used the name as an attribute of something unknown
 (`cart.total()`). An earlier prototype offered 353 such places as possible uses; Pyright tied
