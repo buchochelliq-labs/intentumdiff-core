@@ -32,6 +32,11 @@ Function, type and parameter declarations are recognised through the canonical v
 name it holds directly: a Go method `func (s *Server) Run()` holds its receiver deeper, and a
 depth-first search would have described the receiver as the method.
 
+A `type_identifier` counts as the name only on a type declaration, and only when no plain name
+is present. On a function it is the return type (Java `String message()`), so it is never taken
+as the function's name. Where a grammar holds the function name inside a declarator (C, C++),
+the function gets no target rather than a wrong one.
+
 ## What this does not change
 
 Enrichment still runs only under `intentumdiff index --lsp`, and nothing in the diff path reads
@@ -48,4 +53,4 @@ itself.
 
 ## Checks
 
-`cargo test --locked --release` with every component staged: 849 passed, 0 failed.
+`cargo test --locked --release` with every component staged: 850 passed, 0 failed.

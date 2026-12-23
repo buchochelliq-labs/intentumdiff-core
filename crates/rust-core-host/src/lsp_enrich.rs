@@ -79,13 +79,10 @@ fn start_position(node: &Value) -> (u32, u32) {
     (line, col)
 }
 
-/// Leaf types that spell a declared name as a DIRECT child of its declaration: the generic
-/// names plus the grammar-specific ones (`type_identifier` for a Rust struct or TypeScript
-/// class, `field_identifier` for a Go method, `property_identifier` for a JS method).
-const DECLARED_NAME_TYPES: [&str; 7] = [
+/// Leaf types that spell the declared name of a function or a type as a DIRECT child.
+const DECLARED_NAME_TYPES: [&str; 6] = [
     "identifier",
     "name",
-    "type_identifier",
     "field_identifier",
     "property_identifier",
     "constant",
@@ -113,15 +110,29 @@ fn declares_parameter(ty: &str) -> bool {
     intentumdiff_ast::categorize(ty, "") == intentumdiff_ast::Category::ParameterDeclaration
 }
 
-/// The declared name of a function or type: its first DIRECT child leaf that is a name.
+/// The declared name of a function or type: a DIRECT child leaf that names it.
 ///
 /// Direct children only. A Go method `func (s *Server) Run()` holds its receiver `s` deeper,
 /// inside a parameter list, and a depth-first search would reach it before the method name -
 /// the hover would then describe the receiver and be stored as the method's type.
+///
+/// A `type_identifier` is the name only of a TYPE declaration (a Rust struct, a TypeScript
+/// class), and only when no plain name is present. On a function it is the return type:
+/// Java `String message()` holds `type_identifier('String')` before `identifier('message')`,
+/// and hovering it would describe `String` as the method. An `impl` block names the type it
+/// extends, not itself, so it has no declared name here.
 fn direct_name_leaf(node: &Value) -> Option<&Value> {
-    children(node)
-        .iter()
-        .find(|child| is_leaf(child) && DECLARED_NAME_TYPES.contains(&node_type(child)))
+    let direct_leaf = |types: &[&str]| {
+        children(node)
+            .iter()
+            .find(|child| is_leaf(child) && types.contains(&node_type(child)))
+    };
+    let ty = node_type(node);
+    direct_leaf(&DECLARED_NAME_TYPES).or_else(|| {
+        let names_a_type = intentumdiff_ast::categorize(ty, "") == intentumdiff_ast::Category::ClassDeclaration
+            && !ty.contains("impl");
+        names_a_type.then(|| direct_leaf(&["type_identifier"])).flatten()
+    })
 }
 
 /// `_first_name_leaf`: the first LEAF descendant (children order, depth-first) whose
@@ -294,6 +305,29 @@ mod tests {
                 ("py".to_owned(), 6, 4),
             ]
         );
+    }
+
+    #[test]
+    fn a_return_type_is_not_taken_for_the_function_name() {
+        // Java `String message()`: the return type is a direct child and comes first.
+        let java = parent("root", "program", vec![parent("m", "method_declaration", vec![
+            leaf("m.ret", "type_identifier", 0, 11),
+            leaf("m.name", "identifier", 0, 18),
+        ])]);
+        assert_eq!(collect_hover_targets(&java), vec![("m".to_owned(), 0, 18)]);
+        // C++ `Foo bar()`: the name is inside a declarator, so only the return type is a
+        // direct leaf. No target, rather than describing `Foo` as the function.
+        let cpp = parent("root", "translation_unit", vec![parent("f", "function_definition", vec![
+            leaf("f.ret", "type_identifier", 0, 0),
+            parent("f.decl", "function_declarator", vec![leaf("f.name", "identifier", 0, 4)]),
+        ])]);
+        assert!(collect_hover_targets(&cpp).is_empty());
+        // A type declaration is named by its type identifier; an impl block is not.
+        let rust = parent("root", "source_file", vec![
+            parent("s", "struct_item", vec![leaf("s.name", "type_identifier", 0, 7)]),
+            parent("i", "impl_item", vec![leaf("i.trait", "type_identifier", 2, 5)]),
+        ]);
+        assert_eq!(collect_hover_targets(&rust), vec![("s".to_owned(), 0, 7)]);
     }
 
     #[test]
