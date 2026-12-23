@@ -32,3 +32,5 @@ Do not regenerate to hide a regression: inspect every changed tree and keep the 
 # Callable rename with body edit
 
 `callable_rename_body_edit_shapes.json` holds complete trees (absent fields omitted) for one function renamed `total` to `subtotal` with its last literal changed from 1 to 2, in Ruby, Kotlin, Swift and C. They were captured on 2026-12-23 with `SemanticDiffer.parse` and the parser components intentumdiff-python `d1cfc1d` provisions. These four are the grammars whose signature is not one of the parameter-list nodes the matcher first knew.
+
+`callable_rename_declarator_changes.json` holds three C++ cases captured the same way: a renamed and edited method that keeps its trailing `const`, one that loses it, and an out-of-class definition that also changes class.

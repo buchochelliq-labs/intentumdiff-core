@@ -25,8 +25,7 @@ struct Signature<'a> {
 /// callable (most), the same list inside a declarator next to the name (C, C++), or a single
 /// text leaf holding the whole header (Kotlin, Swift).
 fn signature(node: &SemanticNode) -> Option<Signature<'_>> {
-    let is_list = |c: &&SemanticNode| PARAMETER_LISTS.contains(&c.node_type.as_str());
-    if let Some(list) = node.children.iter().find(is_list) {
+    if let Some(list) = node.children.iter().find(|c| is_parameter_list(c)) {
         return Some(Signature { child: list, key: list.structural_hash.clone(), holds_name: false });
     }
     for child in &node.children {
@@ -35,20 +34,43 @@ fn signature(node: &SemanticNode) -> Option<Signature<'_>> {
             let (before, after) = split_name(&child.label, &node.label)?;
             return Some(Signature { child, key: format!("{before}\0{after}"), holds_name: true });
         }
-        // `char *total(int x)` wraps the function declarator in a pointer declarator; the
-        // wrappers are part of the return type, so they stay in the key.
-        let mut wrappers = String::new();
-        let mut declarator = Some(child).filter(|c| c.node_type.ends_with("_declarator"));
-        while let Some(current) = declarator {
-            wrappers.push_str(&current.node_type);
-            wrappers.push('\0');
-            if let Some(list) = current.children.iter().find(is_list) {
-                return Some(Signature { child, key: wrappers + &list.structural_hash, holds_name: true });
-            }
-            declarator = current.children.iter().find(|c| c.node_type.ends_with("_declarator"));
+        // C, C++. Everything in the declarator but the name is signature: pointer wrappers,
+        // an enclosing class, trailing qualifiers.
+        if child.node_type.ends_with("_declarator") && holds_parameter_list(child) {
+            let mut key = String::new();
+            declarator_key(child, &node.label, &mut key);
+            return Some(Signature { child, key, holds_name: true });
         }
     }
     None
+}
+
+fn is_parameter_list(node: &SemanticNode) -> bool {
+    PARAMETER_LISTS.contains(&node.node_type.as_str())
+}
+
+fn holds_parameter_list(declarator: &SemanticNode) -> bool {
+    declarator.children.iter().any(|c| {
+        is_parameter_list(c) || (c.node_type.ends_with("_declarator") && holds_parameter_list(c))
+    })
+}
+
+/// Spell out a declarator with the callable's own name left blank. Parameter lists go in by
+/// hash, so a parameter that happens to share the callable's name is still compared.
+fn declarator_key(node: &SemanticNode, name: &str, key: &mut String) {
+    key.push_str(&node.node_type);
+    key.push('\0');
+    if is_parameter_list(node) {
+        key.push_str(&node.structural_hash);
+    } else {
+        key.push_str(if node.label == name { "" } else { &node.label });
+        key.push('(');
+        for child in &node.children {
+            declarator_key(child, name, key);
+        }
+        key.push(')');
+    }
+    key.push('\0');
 }
 
 /// The text around `name`, when it occurs in `source` exactly once as a whole word.

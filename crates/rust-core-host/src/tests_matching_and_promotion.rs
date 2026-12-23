@@ -80,6 +80,18 @@ fn a_changed_signature_is_still_not_called_a_rename() {
     }
 }
 
+#[test]
+fn a_rename_never_hides_another_change_in_the_declarator() {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../tests/fixtures/callable_rename_declarator_changes.json")).unwrap();
+    for case in cases {
+        let result = review_case(&case);
+        let renamed = result["changes"].as_array().unwrap().iter().any(|c| c["refactoring_kind"] == "RENAME_SYMBOL");
+        // Dropping `const`, or moving from class A to class B, is more than a rename.
+        assert_eq!(renamed, case["name"] == "const_kept", "{}: {result}", case["name"]);
+    }
+}
+
 fn rename_review_routes(old: &str, new: &str) -> Vec<(&'static str, Value)> {
     let request = json!({
         "schema_version": 1, "python_parser_backend": "native",
