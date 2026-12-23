@@ -1,0 +1,86 @@
+[
+ {
+  "language": "python",
+  "server": "pylsp",
+  "hover_targets": 4,
+  "start_seconds": 3.2,
+  "hover_seconds": 0.53,
+  "hover_answered": 0,
+  "hover_errors": 0,
+  "hover_samples": [],
+  "hover_mean_chars": 0,
+  "document_symbols": 7,
+  "symbol_samples": [
+   "greet:12",
+   "add:12",
+   "Counter:5",
+   "__init__:6",
+   "increment:6"
+  ],
+  "reference_counts_first_targets": [
+   1,
+   1,
+   1,
+   1
+  ],
+  "total_seconds": 6.74
+ },
+ {
+  "language": "typescript",
+  "server": "typescript-language-server --stdio",
+  "hover_targets": 2,
+  "failed": "LspConnectionError: Unexpected error while starting LSP client for typescript-language-server --stdio: LSP error -32603: Request initialize failed with message: Could not find a valid TypeScript installation. Please ensu",
+  "total_seconds": 0.06
+ },
+ {
+  "language": "javascript",
+  "server": "typescript-language-server --stdio",
+  "hover_targets": 3,
+  "failed": "LspConnectionError: Unexpected error while starting LSP client for typescript-language-server --stdio: LSP error -32603: Request initialize failed with message: Could not find a valid TypeScript installation. Please ensu",
+  "total_seconds": 0.06
+ },
+ {
+  "language": "go",
+  "server": "gopls",
+  "hover_targets": 0,
+  "start_seconds": 0.02,
+  "hover_seconds": 0.0,
+  "hover_answered": 0,
+  "hover_errors": 0,
+  "hover_samples": [],
+  "hover_mean_chars": 0,
+  "document_symbols": 3,
+  "symbol_samples": [
+   "add:12",
+   "subtract:12",
+   "main:12"
+  ],
+  "reference_counts_first_targets": [],
+  "total_seconds": 3.03
+ },
+ {
+  "language": "rust",
+  "server": "rust-analyzer",
+  "hover_targets": 2,
+  "start_seconds": 0.01,
+  "hover_seconds": 0.94,
+  "hover_answered": 1,
+  "hover_errors": 1,
+  "hover_samples": [
+   "<error RuntimeError>",
+   "```rust n: i32 ```  ---  size = 4, align = 0x4, no Drop"
+  ],
+  "hover_mean_chars": 38,
+  "document_symbols": 3,
+  "symbol_samples": [
+   "square:12",
+   "cube:12",
+   "main:12"
+  ],
+  "reference_counts_first_targets": [
+   1,
+   1
+  ],
+  "total_seconds": 3.99
+ }
+]

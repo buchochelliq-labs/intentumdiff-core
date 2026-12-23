@@ -2,6 +2,13 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- LSP enrichment asks the language server about functions and types, not only parameters. The
+  hover-target walk looked for `function_name` / `class_name` leaves, which no current parser
+  emits; measured against real servers, Go had no targets at all and Python none that
+  answered. Declarations are now recognised through the canonical vocabulary and hovered at
+  their own name: answered targets on the playground examples go from 0 to 5 (Python), 0 to 5
+  (Go) and 1 to 5 (Rust). Enrichment is still `intentumdiff index --lsp` only. Evidence:
+  `docs/evidence/2026-12-23-lsp-hover-targets/`.
 - `construct_kind` is right for two cases the playground sweep showed wrong: an Elixir `def` is
   `function` (was `call`) and `defmodule` is `class`, because the kind now looks at the word a
   macro call starts with; an SCSS `@include` is `call` (was `import`), and its description
