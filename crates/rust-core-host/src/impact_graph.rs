@@ -14,6 +14,8 @@ use tree_sitter::Node;
 
 const MAX_CHANGES: usize = 1_000;
 const MAX_FILES: usize = 50_000;
+/// A larger file is reported, not read.
+const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
 /// Nesting beyond this is generated or hostile input; the file is reported, not followed.
 const MAX_DEPTH: usize = 400;
 /// Re-exports followed for one name before giving up.
@@ -30,6 +32,15 @@ struct Change {
     file: String,
     name: String,
     change: ChangeKind,
+    /// Where the function went, when that is known.
+    #[serde(default)]
+    now: Option<Now>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Now {
+    file: String,
+    name: String,
 }
 
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq)]
@@ -120,6 +131,8 @@ struct Facts {
     /// Names listed in `__all__`.
     exported: Vec<(String, usize)>,
     all: ExportList,
+    /// How each function can be called, by qualified name; one entry per declaration.
+    signatures: BTreeMap<String, Vec<String>>,
     /// The parser had to skip something, so uses may be missing.
     syntax_error: bool,
 }
@@ -331,10 +344,36 @@ impl<'a> Reader<'a> {
         let scope = self.scope(kind, at.scope);
         if let Some(parameters) = node.child_by_field_name("parameters") {
             self.parameters(parameters, scope, outside)?;
+            let signature = self.signature(node, parameters);
+            let name = self.facts.owners[owner].name.clone();
+            self.facts.signatures.entry(name).or_default().push(signature);
         }
         self.field(node, "return_type", outside)?;
         self.field(node, "superclasses", outside)?;
         self.field(node, "body", At { scope, ..outside })
+    }
+
+    /// What a caller has to match: names, order, defaults and `async`. Type annotations are left
+    /// out, since changing one does not change how the function is called.
+    fn signature(&self, function: Node, parameters: Node) -> String {
+        let mut signature = String::new();
+        if function.child(0).is_some_and(|n| n.kind() == "async") {
+            signature.push_str("async");
+        }
+        let mut cursor = parameters.walk();
+        for parameter in parameters.named_children(&mut cursor).filter(|n| n.kind() != "comment") {
+            let name = parameter.child_by_field_name("name").or_else(|| {
+                (parameter.kind() == "typed_parameter").then(|| parameter.named_child(0)).flatten()
+            });
+            signature.push('(');
+            signature.push_str(&self.text(name.unwrap_or(parameter)));
+            if let Some(default) = parameter.child_by_field_name("value") {
+                signature.push('=');
+                signature.push_str(&self.text(default));
+            }
+            signature.push(')');
+        }
+        signature
     }
 
     /// Parameter names belong to the function; their defaults and types are read outside it.
@@ -656,12 +695,117 @@ fn mentions(source: &str, names: &BTreeSet<String>) -> bool {
     }))
 }
 
+/// The impact graph of a Git change: what was deleted, renamed or re-signed between two versions
+/// of a repository, and who uses it. `new_ref` takes the same values as a review: a commit, `""`
+/// for the working tree, `":staged"` or `":unpushed"`.
+///
+/// Adds two fields to the graph: `other_languages`, the changed files this version cannot
+/// follow, and entries in `not_followed` for changed methods and deleted classes.
+pub fn impact_review_impl(repo_path: &str, old_ref: &str, new_ref: &str) -> Result<Value, String> {
+    let rows = crate::git_source::changed_sources(repo_path, old_ref, new_ref)?;
+    let mut files: Vec<SourceFile> = crate::git_source::sources_at(repo_path, new_ref, MAX_SOURCE_BYTES, is_python)?
+        .into_iter().map(|(path, source)| SourceFile { path, source }).collect();
+    let mut present: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
+    let (mut changes, mut not_followed, mut unread) = (Vec::new(), Vec::new(), Vec::new());
+    let mut other_languages = BTreeSet::new();
+    for row in &rows {
+        let field = |at: usize| row.get(at).and_then(Value::as_str).unwrap_or("");
+        let (old_source, new_source, old_path, new_path) = (field(0), field(1), field(2), field(3));
+        if !is_python(old_path) {
+            // A new Python file has no earlier users; anything else is outside this version.
+            if !is_python(new_path) { other_languages.insert(new_path.to_owned()); }
+            continue;
+        }
+        if old_source.is_empty() { continue; }
+        // Whatever imported the old path no longer can, wherever the code went.
+        let moved = old_path != new_path;
+        if present.insert(old_path.to_owned()) {
+            files.push(SourceFile { path: old_path.to_owned(), source: Some(String::new()) });
+        }
+        let read = |source: &str| Reader::read(source)
+            .and_then(|facts| if facts.syntax_error { Err("syntax_error") } else { Ok(facts) });
+        let (old, new) = match (read(old_source), read(new_source)) {
+            (Ok(old), Ok(new)) => (old, new),
+            (Err(code), _) | (_, Err(code)) => {
+                // Half a file would look like deleted functions.
+                unread.push(json!({"path": if new_source.is_empty() { old_path } else { new_path }, "code": code}));
+                continue;
+            }
+        };
+        let gone = moved || new_source.is_empty();
+        let classes = |facts: &Facts| -> BTreeSet<String> {
+            facts.owners.iter().filter(|o| o.kind == "class").map(|o| o.name.clone()).collect()
+        };
+        let kept_classes = if gone { BTreeSet::new() } else { classes(&new) };
+        for class in classes(&old).difference(&kept_classes).filter(|name| !name.contains('.')) {
+            if !gone && new.scopes[0].names.contains_key(class) { continue; }
+            not_followed.push(json!({"file": old_path, "name": class, "reason": "class"}));
+        }
+        let mut renames: Option<HashMap<String, String>> = None;
+        for (name, signature) in &old.signatures {
+            let after = new.signatures.get(name);
+            if name.contains('.') {
+                // A method; a function inside a function has no users elsewhere.
+                let class = name.rsplit_once('.').map_or("", |(class, _)| class);
+                if kept_classes.contains(class) && after != Some(signature) {
+                    not_followed.push(json!({"file": old_path, "name": name, "reason": "not_a_top_level_function"}));
+                }
+                continue;
+            }
+            let (change, now) = if gone {
+                let now = after.filter(|_| moved).map(|_| Now { file: new_path.to_owned(), name: name.clone() });
+                (ChangeKind::Deleted, now)
+            } else if !new.scopes[0].names.contains_key(name) {
+                let renames = renames.get_or_insert_with(|| renamed(old_source, new_source, old_path));
+                match renames.get(name).filter(|new_name| !old.signatures.contains_key(*new_name)) {
+                    Some(new_name) => (ChangeKind::Renamed, Some(Now { file: new_path.to_owned(), name: new_name.clone() })),
+                    None => (ChangeKind::Deleted, None),
+                }
+            } else if after.is_some_and(|after| after != signature) {
+                (ChangeKind::Signature, None)
+            } else {
+                continue;
+            };
+            if changes.len() == MAX_CHANGES {
+                not_followed.push(json!({"file": old_path, "name": name, "reason": "too_many_changes"}));
+            } else {
+                changes.push(Change { file: old_path.to_owned(), name: name.clone(), change, now });
+            }
+        }
+    }
+    let mut result = graph(&Request { changes, files })?;
+    for (field, mut entries) in [("not_followed", not_followed), ("unread_files", unread)] {
+        let listed = result[field].as_array_mut().expect("the graph lists both");
+        entries.retain(|entry| !listed.contains(entry));
+        listed.extend(entries);
+        if !listed.is_empty() { result["status"] = json!("partial"); }
+    }
+    result["other_languages"] = json!(other_languages);
+    Ok(result)
+}
+
+/// Old name to new name for the functions the diff engine reports as renamed.
+fn renamed(old_source: &str, new_source: &str, path: &str) -> HashMap<String, String> {
+    let request = json!({"schema_version": 1, "mode": "commit_batch", "python_parser_backend": "native",
+        "files": [{"old_source": old_source, "new_source": new_source, "old_filename": path, "new_filename": path,
+            "language": "python", "parser_plugin_id": "python", "parser_wasm_path": ""}]});
+    let Ok(result) = crate::diff_batch_impl(&request.to_string()) else { return HashMap::new() };
+    let changes = result["diffs"][0]["diff"]["changes"].as_array().cloned().unwrap_or_default();
+    changes.iter().filter(|c| c["refactoring_kind"] == "RENAME_SYMBOL" && c["old_node"]["node_type"] == "function_definition")
+        .filter_map(|c| Some((c["old_node"]["label"].as_str()?.to_owned(), c["new_node"]["label"].as_str()?.to_owned())))
+        .collect()
+}
+
 /// Answer an `impact_graph` request. The error is a message for the caller.
 pub fn impact_graph_impl(request_json: &str) -> Result<Value, String> {
     let request: Request =
         serde_json::from_str(request_json).map_err(|e| format!("invalid impact_graph request: {e}"))?;
+    graph(&request)
+}
+
+fn graph(request: &Request) -> Result<Value, String> {
     if request.changes.len() > MAX_CHANGES || request.files.len() > MAX_FILES {
-        return Err(format!("impact_graph takes at most {MAX_CHANGES} changes and {MAX_FILES} files"));
+        return Err(format!("the impact graph takes at most {MAX_CHANGES} changes and {MAX_FILES} files"));
     }
     let mut project = Project::new(&request.files);
     let by_path: HashMap<&str, usize> = request.files.iter().enumerate().map(|(i, f)| (f.path.as_str(), i)).collect();
@@ -671,20 +815,26 @@ pub fn impact_graph_impl(request_json: &str) -> Result<Value, String> {
     let mut not_followed = Vec::new();
     // A deleted file is sent with an empty source: its users still import the module it was.
     let mut names = BTreeSet::new();
+    let mut targets = HashMap::new();
     for (index, change) in request.changes.iter().enumerate() {
         let reason = if !is_python(&change.file) {
             "unsupported_language"
         } else if change.name.is_empty() || change.name.contains('.') {
             "not_a_top_level_function"
         } else if let Some(&file) = by_path.get(change.file.as_str()) {
-            project.targets.insert((file, change.name.clone()), index);
-            names.insert(change.name.clone());
+            // Gone from here but still importable from here, through a re-export: nobody notices.
+            let kept = change.change != ChangeKind::Signature && !project.top_level(file, &change.name, 0).is_empty();
+            if !kept {
+                targets.insert((file, change.name.clone()), index);
+                names.insert(change.name.clone());
+            }
             continue;
         } else {
             "file_not_sent"
         };
         not_followed.push(json!({"file": change.file, "name": change.name, "reason": reason}));
     }
+    project.targets = targets;
 
     // An alias hides the original name from the files behind it (`from a import f as g`), so
     // each one found is searched for as well.
@@ -761,11 +911,11 @@ pub fn impact_graph_impl(request_json: &str) -> Result<Value, String> {
     }
     for (index, change) in request.changes.iter().enumerate() {
         let Some(&file) = by_path.get(change.file.as_str()) else { continue };
-        if !project.targets.contains_key(&(file, change.name.clone())) { continue; }
+        if !is_python(&change.file) || change.name.is_empty() || change.name.contains('.') { continue; }
         let line = project.load(file).and_then(|f| f.owners.iter().find(|o| o.name == change.name)).map(|o| o.line);
         let id = changed_id(change);
         nodes.insert(id.clone(), json!({"id": id, "file": change.file, "name": change.name, "kind": "function",
-            "start_line": line, "change": change.change, "name_only_matches": name_only[index]}));
+            "start_line": line, "change": change.change, "now": change.now, "name_only_matches": name_only[index]}));
     }
 
     let unread: Vec<Value> = project.facts.iter().zip(&request.files).filter_map(|(read, file)| {
@@ -959,6 +1109,90 @@ mod tests {
         let found = graph(("c.py", "total", "signature"), &[("a.py", "from b import *\nfrom b import total\ntotal()\n"),
             ("b.py", "from a import *\nfrom a import total\ntotal()\n"), ("c.py", "def total(): ...\n")]);
         assert_eq!(edges(&found), Vec::<String>::new());
+    }
+
+    fn git(dir: &std::path::Path, args: &[&str]) {
+        let done = Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+            .args(args).output().expect("git");
+        assert!(done.status.success(), "{args:?}: {}", String::from_utf8_lossy(&done.stderr));
+    }
+
+    /// Commit `before`, then put `after` in the working tree (`None` removes a file).
+    fn repository(before: &[(&str, &str)], after: &[(&str, Option<&str>)]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("idf_impact_{}", uuid::Uuid::new_v4()));
+        let write = |path: &str, source: &str| {
+            fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+            fs::write(dir.join(path), source).unwrap();
+        };
+        fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q"]);
+        before.iter().for_each(|(path, source)| write(path, source));
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "before"]);
+        for (path, source) in after {
+            match source {
+                Some(source) => write(path, source),
+                None => fs::remove_file(dir.join(path)).unwrap(),
+            }
+        }
+        dir
+    }
+
+    #[test]
+    fn a_git_change_is_turned_into_starting_points() {
+        let price = "def total(rows):\n    kept = [r for r in rows if r]\n    return sum(kept)\n\
+            def tax(x): return x\ndef old(): return 1\ndef same(a: int): return a\nclass Cart:\n    def add(self): ...\n";
+        let after = "def grand_total(rows):\n    kept = [r for r in rows if r]\n    return sum(kept)\n\
+            def tax(x, rate): return x\ndef same(a: str): return a + a\nclass Cart:\n    def add(self, n): ...\n";
+        let app = "from price import total, tax, old, same\ndef bill(): return total([]), tax(1), old(), same(1)\n";
+        let dir = repository(&[("price.py", price), ("app.py", app), ("a.ts", "1")],
+            &[("price.py", Some(after)), ("a.ts", Some("2"))]);
+        let path = dir.to_str().unwrap();
+        let check = |found: &Value| {
+            let changed: Vec<String> = found["nodes"].as_array().unwrap().iter().filter(|n| !n["change"].is_null())
+                .map(|n| format!("{} {} {}", n["name"].as_str().unwrap(), n["change"].as_str().unwrap(), n["now"])).collect();
+            assert_eq!(changed, ["old deleted null", "tax signature null",
+                "total renamed {\"file\":\"price.py\",\"name\":\"grand_total\"}"], "{found:#}");
+            assert_eq!(edges(found).iter().filter(|e| e.starts_with("app.py::bill import")).count(), 3);
+            assert_eq!(found["not_followed"], json!([{"file": "price.py", "name": "Cart.add", "reason": "not_a_top_level_function"}]));
+            assert_eq!(found["other_languages"], json!(["a.ts"]));
+            assert_eq!(found["status"], "partial");
+        };
+        check(&impact_review_impl(path, "HEAD", "").unwrap());
+        git(&dir, &["add", "."]);
+        check(&impact_review_impl(path, "HEAD", ":staged").unwrap());
+        git(&dir, &["commit", "-qm", "after"]);
+        check(&impact_review_impl(path, "HEAD~1", "HEAD").unwrap());
+        assert_eq!(impact_review_impl(path, "HEAD", "").unwrap()["edges"], json!([]));
+        assert!(impact_review_impl(path, "nowhere", "").is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn moving_a_file_breaks_what_imported_it() {
+        let source = "def total(rows):\n    return sum(rows)\n";
+        let dir = repository(&[("price.py", source), ("app.py", "from price import total\n")],
+            &[("price.py", None), ("sums.py", Some(source))]);
+        git(&dir, &["add", "."]);
+        let found = impact_review_impl(dir.to_str().unwrap(), "HEAD", ":staged").unwrap();
+        assert_eq!(edges(&found), ["app.py:: import_statement [0]"]);
+        assert_eq!(found["nodes"][1]["now"], json!({"file": "sums.py", "name": "total"}), "{found:#}");
+        // Left behind for compatibility, so nothing breaks.
+        fs::write(dir.join("price.py"), "from sums import *\n").unwrap();
+        git(&dir, &["add", "."]);
+        assert_eq!(impact_review_impl(dir.to_str().unwrap(), "HEAD", ":staged").unwrap()["edges"], json!([]));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_that_does_not_parse_has_no_deleted_functions() {
+        let dir = repository(&[("price.py", "def total(): ...\n"), ("app.py", "from price import total\n")],
+            &[("price.py", Some("def total(: ...\n"))]);
+        let found = impact_review_impl(dir.to_str().unwrap(), "HEAD", "").unwrap();
+        assert_eq!(found["edges"], json!([]));
+        assert_eq!(found["unread_files"], json!([{"path": "price.py", "code": "syntax_error"}]));
+        assert_eq!(found["status"], "partial");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

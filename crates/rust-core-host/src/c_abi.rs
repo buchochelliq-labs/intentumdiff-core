@@ -422,6 +422,12 @@ pub fn dispatch(name: &str, args: &[Value]) -> String {
         "impact_graph" => {
             crate::impact_graph::impact_graph_impl(arg_str(args, 0, "request_json")?).map(|v| v.to_string())
         }
+        "impact_review" => crate::impact_graph::impact_review_impl(
+            arg_str(args, 0, "repo_path")?,
+            arg_str(args, 1, "old_ref")?,
+            arg_str(args, 2, "new_ref")?,
+        )
+        .map(|v| v.to_string()),
         "commit_cross_file_index" => {
             crate::commit_cross_file_index_impl(arg_str(args, 0, "files_json")?)
         }
@@ -1969,6 +1975,7 @@ mod tests {
         assert_eq!(env["ok"], true, "{env}");
         assert!(env.to_string().contains("import_statement"), "{env}");
         assert_eq!(call("impact_graph", json!(["{}"]))["ok"], false);
+        assert_eq!(call("impact_review", json!(["/no/such/repo", "HEAD", ""]))["ok"], false);
     }
 
     #[test]

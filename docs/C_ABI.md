@@ -144,6 +144,20 @@ function also `import_statement` and `exported_name` (`__all__`). `confidence` i
 `likely` for a `*` import. A match on the name alone is never an edge. Affected means "uses it",
 not "is broken". A function's use of itself is left out.
 
+`impact_review(repo_path, old_ref, new_ref)` starts from a Git change instead. The core reads the
+repository, works out which functions were deleted, renamed or re-signed, and returns the same
+graph. `new_ref` takes the values a review takes: a commit, `""` (working tree), `":staged"` or
+`":unpushed"`. Differences from the table above:
+
+- A changed node has `now`: `{file, name}` when it is known where the function went, else null.
+- A moved file counts as its functions deleted from the old path, since imports of it fail. A
+  function that can still be imported from its old place, through a re-export, affects nobody.
+- A signature is the parameter names, order, defaults and `async`. Annotations do not count.
+- `not_followed` also lists changed methods (`not_a_top_level_function`), classes that are gone
+  (`class`) and functions past the 1,000 limit (`too_many_changes`).
+- `other_languages` lists changed files that are not Python. `status` does not speak for them.
+- Files over 4 MiB are reported as `unreadable`.
+
 Not seen: names built at run time (`getattr`), strings such as quoted annotations, and methods.
 
 ### Incomplete-source review (core #21)

@@ -115,17 +115,25 @@ pub(crate) fn run_git<const N: usize>(
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|exc| format!("spawn git: {exc}"))?;
-    if let Some(input) = input {
-        child
-            .stdin
-            .as_mut()
-            .ok_or_else(|| "git stdin unavailable".to_owned())?
-            .write_all(input)
-            .map_err(|exc| format!("write git stdin: {exc}"))?;
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|exc| format!("wait for git: {exc}"))?;
+    // Git answers while it is still being asked, so both sides have to move at once: with
+    // enough requests each would otherwise wait for the other to empty a full pipe.
+    let stdin = child.stdin.take();
+    let output = std::thread::scope(|scope| {
+        let writer = input.map(|input| {
+            scope.spawn(move || {
+                stdin.ok_or_else(|| "git stdin unavailable".to_owned())?
+                    .write_all(input)
+                    .map_err(|exc| format!("write git stdin: {exc}"))
+            })
+        });
+        let output = child.wait_with_output().map_err(|exc| format!("wait for git: {exc}"));
+        let written = writer.map_or(Ok(()), |writer| writer.join().unwrap_or_else(|_| Err("write git stdin".to_owned())));
+        output.and_then(|output| {
+            // Git's own message explains a pipe it closed early.
+            if output.status.success() { written?; }
+            Ok(output)
+        })
+    })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("git failed: {stderr}"));
@@ -719,6 +727,24 @@ mod strict_git_inventory_tests {
             parse_name_status_z("R100\0old.py\0café.py\0".as_bytes()).unwrap(),
             vec![("R".to_owned(), "old.py".to_owned(), "café.py".to_owned())]
         );
+    }
+
+    #[test]
+    fn a_large_batch_is_read_without_blocking() {
+        let dir = std::env::temp_dir().join(format!("idf_batch_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q"]);
+        // Both the requests and the answers are larger than a pipe holds.
+        let paths: Vec<String> = (0..3_000).map(|i| format!("a_rather_long_file_name_for_the_request_{i:05}.py")).collect();
+        for path in &paths {
+            std::fs::write(dir.join(path), "x = 1\n".repeat(20)).unwrap();
+        }
+        git(&dir, &["add", "."]);
+        git(&dir, &["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "x"]);
+        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let read = read_commit_paths_batch_rust(dir.to_str().unwrap(), "HEAD", &refs, 1_000).unwrap();
+        assert_eq!(read.len(), paths.len());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn git(repo: &Path, args: &[&str]) {

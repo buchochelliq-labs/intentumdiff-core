@@ -32,4 +32,18 @@ none of them to the function. They are therefore counted and never linked.
 **Scale.** 5,365 files (79 MB, the Python 3.13 standard library and installed packages), one
 widely used function (`textwrap.dedent`): 2.0 s, 165 edges, every file parsed.
 
-Not measured: deleted and renamed functions on real history, methods, and any other language.
+## Real history
+
+`impact_review` over the last 150 non-merge commits of intentumdiff-python that touch Python:
+141 functions deleted, 7 renamed, 14 re-signed.
+
+- **Deleted and renamed:** no edges. The commits were already reviewed and tested, so an edge
+  here would most likely have been a false alarm.
+- **Re-signed:** 24 edges to their users.
+- **Time:** median 0.05 s a commit, at most 2.8 s.
+- **Not followed:** 36 changed methods and 8 classes, reported in 14 commits marked `partial`.
+
+This checks for false alarms, not for missed breakage: that rests on the comparison above, which
+uses the same resolution, and on unit tests.
+
+Not measured: methods, classes and any other language.
