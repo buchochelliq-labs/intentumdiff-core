@@ -507,13 +507,18 @@ fn description_kind(node_type: &str, language: &str) -> Option<&'static str> {
     construct_kind_name(category).filter(|kind| *kind != node_type)
 }
 
-/// Replace `node_type(` with `kind(` in `description`, outside quoted labels only.
+/// Rewrite every `node_type('label')` in `description` to `kind('label')` where
+/// [`description_kind`] has a plainer word, leaving quoted labels untouched.
 ///
-/// A label is source text and may itself contain `call_expression(`; rewriting inside it
+/// Everything outside a label is the engine's own wording, so an identifier there that is
+/// directly followed by `(` and an opening quote is a node type: the changed node, its
+/// parent, or a container named further up (`... in method_declaration('add')`). All of them
+/// are rewritten, so one description never mixes the two vocabularies.
+///
+/// A label is source text and may itself contain `call_expression('x')`; rewriting inside it
 /// would misquote the user's code. Labels are written `'...'` (or `"..."` by `{:?}`), so the
-/// scan tracks whether it is inside one and only rewrites a whole identifier that is
-/// immediately followed by `(` and then an opening quote.
-fn replace_node_type(description: &str, node_type: &str, kind: &str) -> String {
+/// scan tracks whether it is inside one.
+fn plain_description(description: &str, language: &str) -> String {
     let bytes = description.as_bytes();
     let mut out = String::with_capacity(description.len());
     let mut quote: Option<u8> = None;
@@ -524,7 +529,7 @@ fn replace_node_type(description: &str, node_type: &str, kind: &str) -> String {
             // A label closes at its quote when what follows ends the `type('label')` form.
             // An apostrophe inside a label (`'don't'`) is followed by a letter and so stays
             // inside it.
-            if b == q && bytes.get(i.wrapping_sub(1)) != Some(&b'\\') {
+            if b == q && (i == 0 || bytes[i - 1] != b'\\') {
                 let next = bytes.get(i + 1);
                 if next.is_none() || matches!(next, Some(b')' | b' ' | b',' | b':')) {
                     quote = None;
@@ -532,16 +537,17 @@ fn replace_node_type(description: &str, node_type: &str, kind: &str) -> String {
             }
         } else if b == b'\'' || b == b'"' {
             quote = Some(b);
-        } else if description[i..].starts_with(node_type) {
-            let end = i + node_type.len();
-            let starts_word = i == 0 || !is_ident_byte(bytes[i - 1]);
+        } else if is_ident_byte(b) && (i == 0 || !is_ident_byte(bytes[i - 1])) {
+            let end = i + bytes[i..].iter().take_while(|b| is_ident_byte(**b)).count();
             let opens_label = bytes.get(end) == Some(&b'(')
                 && matches!(bytes.get(end + 1), Some(b'\'' | b'"'));
-            if starts_word && opens_label {
-                out.push_str(kind);
-                i = end;
-                continue;
+            let word = &description[i..end];
+            match description_kind(word, language).filter(|_| opens_label) {
+                Some(kind) => out.push_str(kind),
+                None => out.push_str(word),
             }
+            i = end;
+            continue;
         }
         // Copy one whole character, not one byte: labels are arbitrary UTF-8.
         let ch_len = description[i..].chars().next().map_or(1, char::len_utf8);
@@ -558,30 +564,14 @@ fn is_ident_byte(b: u8) -> bool {
 /// Name the kind of thing a description is about, in place of the grammar's node type.
 ///
 /// `Insert -> preproc_include('<stdbool.h>')` becomes `Insert -> import('<stdbool.h>')`.
-/// Only the node types a change actually carries are considered - its old and new node and
-/// their recorded parents - so nothing is guessed from the text. See [`description_kind`]
-/// for which kinds are used and [`replace_node_type`] for why labels are left alone.
+/// See [`description_kind`] for which kinds are used and [`plain_description`] for why
+/// labels are left alone.
 pub(crate) fn name_kinds_in_descriptions(changes: &mut [Value], language: &str) {
     for change in changes {
-        let mut node_types: Vec<String> = Vec::new();
-        for side in ["old_node", "new_node"] {
-            for field in ["node_type", "parent_type"] {
-                if let Some(node_type) = change[side][field].as_str() {
-                    if !node_types.iter().any(|seen| seen == node_type) {
-                        node_types.push(node_type.to_owned());
-                    }
-                }
-            }
-        }
         let Some(original) = change.get("description").and_then(Value::as_str) else {
             continue;
         };
-        let mut description = original.to_owned();
-        for node_type in &node_types {
-            if let Some(kind) = description_kind(node_type, language) {
-                description = replace_node_type(&description, node_type, kind);
-            }
-        }
+        let description = plain_description(original, language);
         if description != original {
             change["description"] = json!(description);
         }
@@ -654,11 +644,19 @@ mod description_kind_tests {
     }
 
     #[test]
-    fn only_whole_identifiers_the_change_carries_are_rewritten() {
-        // `my_call_expression(` is another identifier; `return_statement` is not a node of
-        // this change, so its text is not touched even though the vocabulary knows it.
-        let description = "Update my_call_expression('a') near return_statement('b')";
+    fn only_whole_identifiers_before_a_label_are_rewritten() {
+        // `my_call_expression` is another identifier, and a node type's name used as a plain
+        // word (no label after it) is prose.
+        let description = "Update my_call_expression('a'); call_expression count: 2 (call_expression)";
         assert_eq!(described(description, Some("call_expression"), None, "rust"), description);
+    }
+
+    #[test]
+    fn a_container_further_up_is_plain_too() {
+        assert_eq!(
+            described("Rename variable 'a' -> 'p' in method_declaration('add')", Some("identifier"), Some("identifier"), "java"),
+            "Rename variable 'a' -> 'p' in function('add')"
+        );
     }
 
     #[test]

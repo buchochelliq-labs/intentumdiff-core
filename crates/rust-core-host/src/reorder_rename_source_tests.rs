@@ -146,7 +146,7 @@ fn js_unexported_function_swap_stays_a_move() {
     let new = "function b(){return 2;}\nfunction a(){return 1;}\n";
     let records = records(&review("code.js", old, new));
     assert_no_reorder_modification(&records);
-    assert!(has_move_of(&records, "function_declaration"), "{records:#?}");
+    assert!(has_move_of(&records, "function("), "{records:#?}");
 }
 
 #[test]
@@ -372,9 +372,9 @@ fn block_body_to_expression_body_is_named() {
          "defmodule M do\n  def add(x, y), do: x + y\nend\n",
          "Convert block body to expression body: do_block('do a + b end') -> keywords('do: x + y')"),
         ("a.r", "add <- function(a, b) {\n  a + b\n}\n", "add <- function(x, y) x + y\n",
-         "Convert block body to expression body: braced_expression('{ a + b }') -> binary_operator('x + y')"),
+         "Convert block body to expression body: braced_expression('{ a + b }') -> binary_operation('x + y')"),
         ("a.kt", "fun add(a: Int, b: Int): Int {\n    return a + b\n}\n", "fun add(x: Int, y: Int): Int = x + y\n",
-         "Convert block body to expression body: return_statement('return a + b') -> expression_statement('x + y')"),
+         "Convert block body to expression body: return('return a + b') -> expression_statement('x + y')"),
     ] {
         let records = records(&review(file, old, new));
         assert!(records.iter().any(|r| r.ends_with(expected)), "{file}: {records:?}");
@@ -392,19 +392,19 @@ fn block_body_to_expression_body_is_named() {
 fn signature_changes_say_what_the_signature_became() {
     let python = records(&review("a.py", "def greet(name):\n    print(name)\n",
         "def greet(name: str) -> None:\n    print(name)\n"));
-    assert_eq!(python, vec!["REFACTORING CHANGE_SIGNATURE Change signature function_definition('greet'): \
+    assert_eq!(python, vec!["REFACTORING CHANGE_SIGNATURE Change signature function('greet'): \
         'def greet(name)' -> 'def greet(name: str) -> None'"], "{python:?}");
 
     // A parameter added outright, and the argument added at its call site.
     let c = records(&review("a.c", "void greet(const char *name) {\n    puts(name);\n}\n\nint main(void) {\n    greet(\"W\");\n    return 0;\n}\n",
         "void greet(const char *name, bool excited) {\n    puts(name);\n}\n\nint main(void) {\n    greet(\"W\", true);\n    return 0;\n}\n"));
-    assert!(c.iter().any(|r| r.ends_with("Update signature function_definition('greet'): \
+    assert!(c.iter().any(|r| r.ends_with("Update signature function('greet'): \
         'void greet(const char *name)' -> 'void greet(const char *name, bool excited)'")), "{c:?}");
-    assert!(c.iter().any(|r| r.ends_with("Insert -> true('true') in call_expression('greet(\"W\", true)')")), "{c:?}");
+    assert!(c.iter().any(|r| r.ends_with("Insert -> true('true') in call('greet(\"W\", true)')")), "{c:?}");
 
     let php = records(&review("a.php", "<?php\nfunction greet($name) {\n    echo $name;\n}\n",
         "<?php\nfunction greet(string $name): void {\n    echo $name;\n}\n"));
-    assert_eq!(php, vec!["MODIFICATION - Update signature function_definition('greet'): \
+    assert_eq!(php, vec!["MODIFICATION - Update signature function('greet'): \
         'function greet($name)' -> 'function greet(string $name): void'"], "{php:?}");
 }
 
@@ -420,20 +420,20 @@ fn renames_and_inlinings_are_reported_once() {
 
     let call = records(&review("a.lua", "function greet(name)\n    print(\"Hello, \" .. name)\nend\n",
         "function greet(name)\n    print(string.format(\"Hello, %s!\", name))\nend\n"));
-    assert_eq!(call, vec!["MODIFICATION - Replace string concatenation with a format call: binary_expression('\"Hello, \" .. name') -> \
-        function_call('string.format(\"Hello, %s!\", name)')"], "{call:?}");
+    assert_eq!(call, vec!["MODIFICATION - Replace string concatenation with a format call: binary_operation('\"Hello, \" .. name') -> \
+        call('string.format(\"Hello, %s!\", name)')"], "{call:?}");
 
     let java = records(&review("A.java",
         "class C {\n  int add(int a, int b) { return a + b; }\n  int mul(int a, int b) { return a * b; }\n}\n",
         "class C {\n  int add(int p, int q) { return p + q; }\n  int mul(int p, int q) { return p * q; }\n}\n"));
-    assert!(java.iter().any(|r| r.ends_with("Rename variable 'a' -> 'p' in method_declaration('add')")), "{java:?}");
-    assert!(java.iter().any(|r| r.ends_with("Rename variable 'a' -> 'p' in method_declaration('mul')")), "{java:?}");
+    assert!(java.iter().any(|r| r.ends_with("Rename variable 'a' -> 'p' in function('add')")), "{java:?}");
+    assert!(java.iter().any(|r| r.ends_with("Rename variable 'a' -> 'p' in function('mul')")), "{java:?}");
 
     let go = records(&review("a.go",
         "package main\n\nfunc main() {\n\tresult := add(3, 4)\n\tfmt.Println(result)\n}\n",
         "package main\n\nfunc main() {\n\tfmt.Println(add(3, 4))\n}\n"));
-    assert_eq!(go, vec!["MODIFICATION - Inline variable 'result': call_expression('fmt.Println(result)') -> \
-        call_expression('fmt.Println(add(3, 4))')"], "{go:?}");
+    assert_eq!(go, vec!["MODIFICATION - Inline variable 'result': call('fmt.Println(result)') -> \
+        call('fmt.Println(add(3, 4))')"], "{go:?}");
     // The same inlining beside an added statement arrives as two deletes and an insert.
     let go = records(&review("a.go",
         "package main\n\nfunc main() {\n\tresult := add(3, 4)\n\tfmt.Println(result)\n}\n",
@@ -474,8 +474,8 @@ fn renamed_slots_and_inserted_expressions_are_named() {
 
     let hs = records(&review("a.hs", "greet :: String -> String\ngreet name = \"Hello, \" ++ name\n",
         "greet :: String -> String\ngreet name = \"Hello, \" ++ name ++ \"!\"\n"));
-    assert!(!hs.iter().any(|r| r.contains("infix('name')")), "{hs:?}");
-    assert!(hs.iter().any(|r| r.contains("infix('name ++ \"!\"')")), "{hs:?}");
+    assert!(!hs.iter().any(|r| r.contains("binary_operation('name')")), "{hs:?}");
+    assert!(hs.iter().any(|r| r.contains("binary_operation('name ++ \"!\"')")), "{hs:?}");
 }
 
 /// Playground sweep, pattern 6: wrapping existing content in a new element said only
@@ -604,7 +604,7 @@ fn quoted_expression_rewrite_is_not_repeated_in_pieces() {
     let records = records_of("a.rs",
         "fn square(n: i32) -> i32 {\n    n * n\n}\n",
         "fn square(n: i32) -> i32 {\n    n.pow(2)\n}\n");
-    assert!(records.iter().any(|r| r.contains("binary_expression('n * n') -> call_expression('n.pow(2)')")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("binary_operation('n * n') -> call('n.pow(2)')")), "{records:#?}");
     assert!(!records.iter().any(|r| r.contains("field_expression") || r.contains("arguments(")), "{records:#?}");
 
     // A description that names a property (not its text) does not absorb the value edit inside.
@@ -662,7 +662,7 @@ fn declaration_form_rewrites_are_named() {
             "function area(r) {\n  return r * r;\n}\n",
             "const area = (r) => r * r;\n",
         ),
-        ["MODIFICATION - Convert function to arrow function: function_declaration('area') -> lexical_declaration('const area = (r) => r * r;')"]
+        ["MODIFICATION - Convert function to arrow function: function('area') -> lexical_declaration('const area = (r) => r * r;')"]
     );
 }
 
@@ -721,7 +721,7 @@ fn local_tree_dump() {
 fn power_and_const_reference_rewrites_are_named() {
     assert_eq!(
         records_of("a.rs", "fn sq(n: i32) -> i32 {\n    n * n\n}\n", "fn sq(n: i32) -> i32 {\n    n.pow(2)\n}\n"),
-        ["MODIFICATION - Replace self-multiplication with a power: binary_expression('n * n') -> call_expression('n.pow(2)')"]
+        ["MODIFICATION - Replace self-multiplication with a power: binary_operation('n * n') -> call('n.pow(2)')"]
     );
     assert_eq!(
         records_of(
@@ -729,7 +729,7 @@ fn power_and_const_reference_rewrites_are_named() {
             "void greet(std::string name) {\n  print(name);\n}\n",
             "void greet(const std::string& name) {\n  print(name);\n}\n",
         ),
-        ["MODIFICATION - Pass 'name' by const reference: parameter_declaration('std::string name') -> parameter_declaration('const std::string& name')"]
+        ["MODIFICATION - Pass 'name' by const reference: parameter('std::string name') -> parameter('const std::string& name')"]
     );
 }
 
@@ -752,7 +752,7 @@ fn groovy_declared_types_are_named() {
         "def greet(name) {\n    println name\n}\n",
         "def greet(String name) {\n    println name\n}\n",
     );
-    assert_eq!(records, ["ADDITION - Add type annotation 'String' to formal_parameter('String name')"], "{records:#?}");
+    assert_eq!(records, ["ADDITION - Add type annotation 'String' to parameter('String name')"], "{records:#?}");
 }
 
 /// Backlog after 0.0.3b5: typing a Groovy `def` method read as a deleted `function_definition`
@@ -767,7 +767,7 @@ fn typing_a_groovy_def_method_is_one_signature_update() {
     );
     assert_eq!(
         records,
-        ["MODIFICATION - Update signature method_declaration('greet'): 'def greet(name)' -> 'String greet(String name)'"],
+        ["MODIFICATION - Update signature function('greet'): 'def greet(name)' -> 'String greet(String name)'"],
         "{records:#?}"
     );
 }
@@ -797,7 +797,7 @@ fn a_type_given_to_a_groovy_def_declaration_is_named() {
         records,
         [
             "ADDITION - Add type annotation 'int' to field_declaration('int size = 3')",
-            "ADDITION - Add return type 'int' to method_declaration('go')",
+            "ADDITION - Add return type 'int' to function('go')",
         ],
         "{records:#?}"
     );
