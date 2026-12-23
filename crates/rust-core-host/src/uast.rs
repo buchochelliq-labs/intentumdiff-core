@@ -504,6 +504,22 @@ fn description_kind(node_type: &str, language: &str) -> Option<&'static str> {
     if !readable {
         return None;
     }
+    // The vocabulary is allowed to be lossy; a description is not. Keep the grammar's word
+    // where the kind would say something the source does not:
+    // - an interface, struct, enum or trait is a "class" to the vocabulary, not to a reader;
+    // - an SCSS `@include` (a mixin call) is grouped with imports, and is not one;
+    // - `command`, `method`, `procedure` and `operation` are already plain words, and the
+    //   language's own (Q# has both `function` and `operation`).
+    let faithful = match category {
+        Category::ClassDeclaration => node_type.contains("class"),
+        Category::Import => {
+            node_type.contains("import") || node_type == "preproc_include" || node_type.starts_with("use_")
+        }
+        _ => !matches!(node_type, "command" | "method" | "procedure" | "operation"),
+    };
+    if !faithful {
+        return None;
+    }
     construct_kind_name(category).filter(|kind| *kind != node_type)
 }
 
@@ -623,6 +639,12 @@ mod description_kind_tests {
             ("Insert -> rule_set('.button:focus')", "rule_set", "css"),
             ("Insert -> pair('scripts')", "pair", "json"),
             ("Insert -> mystery_node('x')", "mystery_node", "python"),
+            // The kind would say something the source does not.
+            ("Insert -> interface_declaration('User')", "interface_declaration", "typescript"),
+            ("Insert -> include_statement('button-base')", "include_statement", "scss"),
+            ("Insert -> command('set -euo pipefail')", "command", "bash"),
+            ("Insert -> operation('FlipBit')", "operation", "qsharp"),
+            ("Insert -> method('multiply')", "method", "ruby"),
         ] {
             assert_eq!(described(description, Some(node_type), Some(node_type), language), description);
         }
