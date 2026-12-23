@@ -2,6 +2,12 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- New operation `impact_graph` (#378): given deleted, renamed or re-signed functions and the
+  project's sources, it returns which declarations use them, on which lines and how that was
+  established, as nodes and edges. It covers Python, top-level functions and direct users. A
+  place that only shares the name is counted, never linked. Against Pyright on three packages it
+  missed no use, and every use Pyright did not list was checked and is real. Evidence:
+  `docs/evidence/2026-12-23-impact-graph/`; contract: `docs/C_ABI.md`.
 - New live operation `rename_check`: after a rename, an editor sends what its language server
   answered about each place that still says the old name, and the engine decides which belong
   to a different symbol and which stay unconfirmed. It reads no files and runs no server.

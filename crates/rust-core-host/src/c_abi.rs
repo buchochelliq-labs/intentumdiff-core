@@ -419,6 +419,9 @@ pub fn dispatch(name: &str, args: &[Value]) -> String {
             arg_str(args, 1, "new_json")?,
         )),
         // Commit-wide cross-file analysis with the partial-index policy (#298).
+        "impact_graph" => {
+            crate::impact_graph::impact_graph_impl(arg_str(args, 0, "request_json")?).map(|v| v.to_string())
+        }
         "commit_cross_file_index" => {
             crate::commit_cross_file_index_impl(arg_str(args, 0, "files_json")?)
         }
@@ -1956,6 +1959,16 @@ mod tests {
         assert_eq!(response["result"]["places"], json!(["other_symbol", "unconfirmed"]));
         let env = call("live_handle_rename_check", json!(["{}", 6]));
         assert!(env.to_string().contains("invalid_request"), "{env}");
+    }
+
+    #[test]
+    fn impact_graph_dispatches() {
+        let request = json!({"changes": [{"file": "a.py", "name": "f", "change": "deleted"}],
+            "files": [{"path": "a.py", "source": ""}, {"path": "b.py", "source": "from a import f\n"}]});
+        let env = call("impact_graph", json!([request.to_string()]));
+        assert_eq!(env["ok"], true, "{env}");
+        assert!(env.to_string().contains("import_statement"), "{env}");
+        assert_eq!(call("impact_graph", json!(["{}"]))["ok"], false);
     }
 
     #[test]

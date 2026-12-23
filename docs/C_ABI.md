@@ -115,6 +115,37 @@ component or a table/diff fault is not per-file and still fails the call.
   object or `null` (empty side), an error is the host's parse-failure text or `null`. A file with
   a side error is excluded and reported. Result: the four fields plus `cross_file_changes`.
 
+### Impact graph (`impact_graph`)
+
+`impact_graph(request_json)` answers "what else needs a look because of this change?" (#378).
+The host sends the changes and the project's sources **as they are after the change**; the core
+reads no files. A deleted file is sent with an empty `source`, one that could not be read with
+`null`.
+
+```json
+{"changes": [{"file": "shop/price.py", "name": "total", "change": "deleted" | "renamed" | "signature"}],
+ "files": [{"path": "shop/price.py", "source": "..."}]}
+```
+
+`name` is the old name for a rename. Paths are project-relative with `/`. This version follows
+Python, top-level functions and direct users (`depth` is 1). At most 1,000 changes and 50,000
+files.
+
+| Field | Meaning |
+|---|---|
+| `status` | `"partial"` when `not_followed` or `unread_files` has entries; otherwise `"complete"` |
+| `nodes` | `{id, file, name, kind, start_line, change}`. `kind` is `function`, `method`, `class` or `module` (empty `name`). `change` is null on an affected node. A changed node's `start_line` is null when it is gone; its `name_only_matches` counts places that share the name but could not be tied to it |
+| `edges` | `{changed, affected, reason, confidence, lines}`, with node ids and 0-based lines |
+| `not_followed` | `{file, name, reason}`: `unsupported_language`, `not_a_top_level_function` or `file_not_sent` |
+| `unread_files` | `{path, code}`: `unreadable`, `parser_error`, `nesting_limit`, or `syntax_error` (followed, but uses may be missing) |
+
+`reason` is `same_file`, `import`, `module_attribute` or `star_import`; for a deleted or renamed
+function also `import_statement` and `exported_name` (`__all__`). `confidence` is `resolved`, or
+`likely` for a `*` import. A match on the name alone is never an edge. Affected means "uses it",
+not "is broken". A function's use of itself is left out.
+
+Not seen: names built at run time (`getattr`), strings such as quoted annotations, and methods.
+
 ### Incomplete-source review (core #21)
 
 `parse_errors_present(source, tree_json, language)` returns a boolean. It examines
