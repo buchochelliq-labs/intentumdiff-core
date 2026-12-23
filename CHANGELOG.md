@@ -2,6 +2,9 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- New live operation `rename_check`: after a rename, an editor sends what its language server
+  answered about each place that still says the old name, and the engine decides which belong
+  to a different symbol and which stay unconfirmed. It reads no files and runs no server.
 - A function that is renamed and edited in the same change is reported as a rename plus the edit
   in Ruby, Kotlin, Swift and C, as it already was in the other languages checked. It used to be
   a deletion and an addition (an update in Ruby), because the matcher only recognised a
