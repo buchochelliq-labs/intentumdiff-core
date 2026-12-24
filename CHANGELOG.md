@@ -2,6 +2,9 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- New native CLI command `intentumdiff impact [REPO]` (#378): shows what else uses the functions a
+  Git change deleted, renamed, moved or re-signed. Takes `--old`, `--new`, `--staged`,
+  `--unpushed` and `--json`.
 - New operation `impact_review` (#378): the impact graph for a Git change. The core reads the
   repository, works out the deleted, renamed and re-signed functions itself, and says where a
   renamed or moved one went. It takes the same refs as a review. `render_cli_impact` turns the
