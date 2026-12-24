@@ -1561,12 +1561,14 @@ mod tests {
             "from shop import Cart\ndef bill(c):\n\n    Cart.total(c)\n",
             "from shop import Cart\nc = Cart()\ndef bill():\n    c.total()\n",
             "from shop import Cart\ndef bill(c: Cart):\n\n    total = c.total\n",
-            "from shop import Cart\ntotal = Cart.total\ndef bill(c):\n    total(c)\n",
             "from shop import Cart\ndef bill():\n    c = Cart(); c = c.next()\n    c.total()\n",
             "from shop import Cart\ndef new() -> Cart: ...\ndef bill():\n    new().total()\n",
         ] {
             assert_eq!(shop("Cart.total", app), ["app.py::bill method [3]"], "{app}");
         }
+        // Giving it a second name is a use, and so is each use of that name.
+        assert_eq!(shop("Cart.total", "from shop import Cart\ntotal = Cart.total\ndef bill(c): total(c)\n"),
+            ["app.py:: method [1]", "app.py::bill method [2]"]);
     }
 
     #[test]
