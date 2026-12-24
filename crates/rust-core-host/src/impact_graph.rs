@@ -862,8 +862,17 @@ impl<'a> Project<'a> {
         };
         let mut found = Found::new();
         for origin in origins {
-            for entity in self.resolve(file, origin, hops + 1) {
-                if !found.contains(&entity) { found.push(entity); }
+            for (entity, star) in self.resolve(file, origin, hops + 1) {
+                // Reading a property gives its value, not the property.
+                let value = match &entity {
+                    Entity::Symbol(file, name) if self.load(*file).is_some_and(|f| f.properties.contains(name)) => {
+                        self.returned(*file, name, hops + 1)
+                    }
+                    _ => vec![(entity, star)],
+                };
+                for entity in value {
+                    if !found.contains(&entity) { found.push(entity); }
+                }
             }
         }
         found
@@ -1559,6 +1568,10 @@ mod tests {
         assert_eq!(shop("Base.add", "from shop import Cart\nclass Mine(Cart):\n    @classmethod\n    def two(cls): cls().add(2)\n"),
             ["app.py::Mine.two method [3]"]);
         assert_eq!(shop("Cart.total", "from shop import Cart\nclass Bill:\n    def __init__(self, c: Cart):\n        self.c = c\n    def sum(self): self.c.total()\n"),
+            ["app.py::Bill.sum method [4]"]);
+        // `c` is what the property returned, so only the first line uses the property.
+        assert_eq!(edges(&graph(("app.py", "Bill.c", "signature"), &[("app.py",
+            "class Bill:\n    @property\n    def c(self): ...\n    def sum(self):\n        c = self.c\n        return c, c.x\n")])),
             ["app.py::Bill.sum method [4]"]);
         assert_eq!(shop("Cart.total", "from shop import Cart\nclass Bill:\n    @property\n    def c(self) -> Cart: ...\n    def sum(self): self.c.total()\n"),
             ["app.py::Bill.sum method [4]"]);

@@ -2,6 +2,11 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- The impact graph follows methods and classes (#378), for `impact_graph`, `impact_review` and
+  `intentumdiff impact`: methods through `self`, `super()`, inheritance, annotations and values made
+  by calling a class; constructors through calls of their class; and classes that are deleted,
+  renamed or moved. `not_followed` no longer has `not_a_top_level_function` and `class`;
+  `affected_method_or_class` is now `affected_class_or_nested_function`.
 - The impact graph can go past direct users (#378): `depth` on `impact_graph` and `impact_review`,
   `--depth` on `intentumdiff impact`. The default stays 1. **Edges name the function that is used
   in `used`, which was `changed`**, and have a `step`.

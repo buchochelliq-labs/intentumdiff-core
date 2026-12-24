@@ -85,7 +85,7 @@ enum Command {
     },
     /// Show what else uses the functions a git change deleted, renamed, moved or re-signed.
     ///
-    /// Includes files the change did not touch. Covers Python and top-level functions;
+    /// Includes files the change did not touch. Covers Python functions, methods and classes;
     /// anything else that changed is listed as not followed.
     Impact {
         /// Repository root.

@@ -128,42 +128,51 @@ reads no files. A deleted file is sent with an empty `source`, one that could no
  "depth": 1}
 ```
 
-`name` is the old name for a rename. Paths are project-relative with `/`. This version follows
-Python and top-level functions. At most 1,000 changes and 50,000 files.
+`name` is the old name for a rename, and `Cart.add` for a method. Paths are project-relative with
+`/`. This version follows Python: top-level functions and classes, and methods. At most 1,000 changes and 50,000 files.
 
 `depth` (1 to 20, default 1) is how many steps to follow: 1 gives the direct users, 2 adds the users
 of those functions, and so on. A step past the first says a function is *reached*, not that it needs
-a change: a caller that is adapted correctly protects everything behind it. Affected methods, nested functions and
-classes end the path, and are listed when a further step was asked for.
+a change: a caller that is adapted correctly protects everything behind it. Affected classes and nested
+functions end the path, and are listed when a further step was asked for.
+
+A method's use is an edge when the source states the class of what it is called on: `self` and
+`cls`, `super()`, the class itself, a parameter, variable or attribute annotated with the class
+(also `"C"`, `C | None` and `Optional[C]`), one that is only ever assigned `C(...)`, and the result
+of a function or property annotated to return it. Base classes are followed, and an override ends
+the search. A changed constructor is used wherever its class, or a subclass that inherits it, is
+called.
 
 | Field | Meaning |
 |---|---|
 | `status` | `"partial"` when `not_followed` or `unread_files` has entries; otherwise `"complete"` |
 | `nodes` | `{id, file, name, kind, start_line, change}`. `kind` is `function`, `method`, `class` or `module` (empty `name`). `change` is null on an affected node. A changed node's `start_line` is null when it is gone; its `name_only_matches` counts places that share the name but could not be tied to it |
 | `edges` | `{used, affected, reason, step, confidence, lines}`, with node ids and 0-based lines. `used` is the changed node in step 1, and an affected node of the step before after that |
-| `not_followed` | `{file, name, reason}`: `unsupported_language`, `not_a_top_level_function`, `file_not_sent`, or past the first step `affected_method_or_class` and `too_many_changes` |
+| `not_followed` | `{file, name, reason}`: `unsupported_language`, `file_not_sent`, `unknown_class` (the class of a method is not in the file), `special_method` (such as `__len__`: Python calls it itself, so only uses by name are linked), or past the first step `affected_class_or_nested_function` and `too_many_changes` |
 | `unread_files` | `{path, code}`: `unreadable`, `parser_error`, `nesting_limit`, or `syntax_error` (followed, but uses may be missing) |
 
-`reason` is `same_file`, `import`, `module_attribute` or `star_import`; for a deleted or renamed
-function also `import_statement` and `exported_name` (`__all__`). `confidence` is `resolved`, or
+`reason` is `same_file`, `import`, `module_attribute`, `star_import`, `method` or `constructor`; for
+a deleted or renamed function or class also `import_statement` and `exported_name` (`__all__`). `confidence` is `resolved`, or
 `likely` for a `*` import. A match on the name alone is never an edge. Affected means "uses it",
 not "is broken". A function's use of itself is left out.
 
 `impact_review(repo_path, old_ref, new_ref, depth?)` starts from a Git change instead. The core reads the
-repository, works out which functions were deleted, renamed or re-signed, and returns the same
+repository, works out which functions, methods and classes were deleted, renamed or re-signed, and returns the same
 graph. `new_ref` takes the values a review takes: a commit, `""` (working tree), `":staged"` or
 `":unpushed"`. Differences from the table above:
 
 - A changed node has `now`: `{file, name}` when it is known where the function went, else null.
-- A moved file counts as its functions deleted from the old path, since imports of it fail. A
-  function that can still be imported from its old place, through a re-export, affects nobody.
+- A moved file counts as its functions and classes deleted from the old path, since imports of it
+  fail. A function that can still be imported from its old place, through a re-export, affects nobody.
 - A signature is the parameter names, order, defaults and `async`. Annotations do not count.
-- `not_followed` also lists changed methods (`not_a_top_level_function`), classes that are gone
-  (`class`) and functions past the 1,000 limit (`too_many_changes`).
+- A class that is gone is one change; its methods are not listed as well.
+- `not_followed` also lists changes past the 1,000 limit (`too_many_changes`).
 - `other_languages` lists changed files that are not Python. `status` does not speak for them.
 - Files over 4 MiB are reported as `unreadable`.
 
-Not seen: names built at run time (`getattr`), strings such as quoted annotations, and methods.
+Not seen: names built at run time (`getattr`), a quoted annotation as a use of its own, a class
+gaining or losing a base, and an override that no longer matches the method it overrides. A
+method called on something whose class the source does not state counts in `name_only_matches`.
 
 ### Incomplete-source review (core #21)
 
