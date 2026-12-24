@@ -491,6 +491,73 @@ pub(crate) fn changed_commit_sources(
         .collect()
 }
 
+/// Every file under version control whose path passes *wanted*, as it is at *new_ref* (the same
+/// sentinels as [`changed_sources`]; the working tree includes untracked files that are not
+/// ignored). A source is `None` when it is larger than *max_bytes*, not UTF-8 or gone from disk.
+/// Links and submodules are left out: they hold no source of their own.
+pub(crate) fn sources_at(
+    repo_path: &str,
+    new_ref: &str,
+    max_bytes: usize,
+    wanted: impl Fn(&str) -> bool,
+) -> Result<Vec<(String, Option<String>)>, String> {
+    let top = repo_toplevel(repo_path)?;
+    let list = |bytes: Vec<u8>| -> Result<Vec<String>, String> {
+        bytes.split(|b| *b == 0).filter(|entry| !entry.is_empty())
+            .map(|entry| String::from_utf8(entry.to_vec()).map_err(|e| format!("invalid UTF-8 in Git path: {e}")))
+            .collect()
+    };
+    if new_ref.is_empty() {
+        let mut paths = list(run_git(&top, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], None)?)?;
+        paths.sort();
+        paths.dedup(); // an unmerged path is listed once per stage
+        let root = Path::new(&top);
+        return Ok(paths.into_iter().filter(|path| wanted(path)).filter_map(|path| {
+            let meta = std::fs::symlink_metadata(root.join(&path)).ok()?;
+            if !meta.is_file() { return None; }
+            let source = (meta.len() <= max_bytes as u64)
+                .then(|| safe_working_tree_path_rust(root, &path).ok().flatten())
+                .flatten()
+                .and_then(|disk| std::fs::read_to_string(disk).ok());
+            Some((path, source))
+        }).collect());
+    }
+    // `<mode> [<type>] <id> [<stage>]\t<path>`
+    let entries = if new_ref == ":staged" {
+        list(run_git(&top, ["ls-files", "-z", "--stage"], None)?)?
+    } else {
+        let sha = resolve_commit(repo_path, if new_ref == ":unpushed" { "HEAD" } else { new_ref })?;
+        list(run_git(&top, ["ls-tree", "-r", "-z", "--full-tree", &sha], None)?)?
+    };
+    let mut files: Vec<(String, String)> = Vec::new();
+    for entry in &entries {
+        let Some((info, path)) = entry.split_once('\t') else {
+            return Err(format!("malformed Git tree entry {entry:?}"));
+        };
+        let id = info.split(' ').find(|field| matches!(field.len(), 40 | 64));
+        let Some(id) = id else { return Err(format!("malformed Git tree entry {entry:?}")) };
+        if info.starts_with("100") && wanted(path) && files.last().is_none_or(|(last, _)| last != path) {
+            files.push((path.to_owned(), id.to_owned()));
+        }
+    }
+    let request: String = files.iter().map(|(_, id)| format!("{id}\n")).collect();
+    let output = if files.is_empty() { Vec::new() } else {
+        run_git(&top, ["cat-file", "--batch"], Some(request.as_bytes()))?
+    };
+    let mut at = 0;
+    files.into_iter().map(|(path, id)| {
+        let incomplete = || format!("incomplete Git blob record for {path:?}");
+        let end = at + output[at..].iter().position(|b| *b == b'\n').ok_or_else(incomplete)?;
+        let size = std::str::from_utf8(&output[at..end]).ok()
+            .and_then(|header| header.strip_prefix(&format!("{id} blob "))?.parse::<usize>().ok())
+            .ok_or_else(incomplete)?;
+        let body = output.get(end + 1..end + 1 + size).ok_or_else(incomplete)?;
+        at = end + size + 2;
+        let source = (size <= max_bytes).then(|| std::str::from_utf8(body).ok().map(str::to_owned)).flatten();
+        Ok((path, source))
+    }).collect()
+}
+
 /// python `iter_changed_sources` commit-to-commit branch only — a focused entry point kept
 /// alongside the full `changed_sources_json` dispatcher (both share `diff_sources_between`).
 #[cfg(test)]

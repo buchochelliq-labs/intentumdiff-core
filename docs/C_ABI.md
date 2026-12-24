@@ -115,6 +115,51 @@ component or a table/diff fault is not per-file and still fails the call.
   object or `null` (empty side), an error is the host's parse-failure text or `null`. A file with
   a side error is excluded and reported. Result: the four fields plus `cross_file_changes`.
 
+### Impact graph (`impact_graph`)
+
+`impact_graph(request_json)` answers "what else needs a look because of this change?" (#378).
+The host sends the changes and the project's sources **as they are after the change**; the core
+reads no files. A deleted file is sent with an empty `source`, one that could not be read with
+`null`.
+
+```json
+{"changes": [{"file": "shop/price.py", "name": "total", "change": "deleted" | "renamed" | "signature"}],
+ "files": [{"path": "shop/price.py", "source": "..."}]}
+```
+
+`name` is the old name for a rename. Paths are project-relative with `/`. This version follows
+Python, top-level functions and direct users (`depth` is 1). At most 1,000 changes and 50,000
+files.
+
+| Field | Meaning |
+|---|---|
+| `status` | `"partial"` when `not_followed` or `unread_files` has entries; otherwise `"complete"` |
+| `nodes` | `{id, file, name, kind, start_line, change}`. `kind` is `function`, `method`, `class` or `module` (empty `name`). `change` is null on an affected node. A changed node's `start_line` is null when it is gone; its `name_only_matches` counts places that share the name but could not be tied to it |
+| `edges` | `{changed, affected, reason, confidence, lines}`, with node ids and 0-based lines |
+| `not_followed` | `{file, name, reason}`: `unsupported_language`, `not_a_top_level_function` or `file_not_sent` |
+| `unread_files` | `{path, code}`: `unreadable`, `parser_error`, `nesting_limit`, or `syntax_error` (followed, but uses may be missing) |
+
+`reason` is `same_file`, `import`, `module_attribute` or `star_import`; for a deleted or renamed
+function also `import_statement` and `exported_name` (`__all__`). `confidence` is `resolved`, or
+`likely` for a `*` import. A match on the name alone is never an edge. Affected means "uses it",
+not "is broken". A function's use of itself is left out.
+
+`impact_review(repo_path, old_ref, new_ref)` starts from a Git change instead. The core reads the
+repository, works out which functions were deleted, renamed or re-signed, and returns the same
+graph. `new_ref` takes the values a review takes: a commit, `""` (working tree), `":staged"` or
+`":unpushed"`. Differences from the table above:
+
+- A changed node has `now`: `{file, name}` when it is known where the function went, else null.
+- A moved file counts as its functions deleted from the old path, since imports of it fail. A
+  function that can still be imported from its old place, through a re-export, affects nobody.
+- A signature is the parameter names, order, defaults and `async`. Annotations do not count.
+- `not_followed` also lists changed methods (`not_a_top_level_function`), classes that are gone
+  (`class`) and functions past the 1,000 limit (`too_many_changes`).
+- `other_languages` lists changed files that are not Python. `status` does not speak for them.
+- Files over 4 MiB are reported as `unreadable`.
+
+Not seen: names built at run time (`getattr`), strings such as quoted annotations, and methods.
+
 ### Incomplete-source review (core #21)
 
 `parse_errors_present(source, tree_json, language)` returns a boolean. It examines
@@ -619,6 +664,10 @@ change tables and explicit source-fallback warnings share this implementation;
 JSON/patch/HTML/LLM/SARIF exports do not pass through it. Strings are literal text,
 not rich markup, and terminal controls are escaped.
 
+
+`render_cli_impact(request_json: str) -> str` does the same for an impact graph: the request holds
+`graph` (from `impact_review` or `impact_graph`), `width` and `color`. It shows lines counting from
+1 and says what was not followed.
 
 ### Compatibility-only diff configuration (0.0.2)
 

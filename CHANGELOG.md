@@ -2,6 +2,18 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- New operation `impact_review` (#378): the impact graph for a Git change. The core reads the
+  repository, works out the deleted, renamed and re-signed functions itself, and says where a
+  renamed or moved one went. It takes the same refs as a review. `render_cli_impact` turns the
+  graph into terminal text.
+- Reading many files from Git at once no longer hangs. The requests were written in full before
+  any answer was read, so a large batch filled both pipes and neither side could continue.
+- New operation `impact_graph` (#378): given deleted, renamed or re-signed functions and the
+  project's sources, it returns which declarations use them, on which lines and how that was
+  established, as nodes and edges. It covers Python, top-level functions and direct users. A
+  place that only shares the name is counted, never linked. Against Pyright on three packages it
+  missed no use, and every use Pyright did not list was checked and is real. Evidence:
+  `docs/evidence/2026-12-23-impact-graph/`; contract: `docs/C_ABI.md`.
 - New live operation `rename_check`: after a rename, an editor sends what its language server
   answered about each place that still says the old name, and the engine decides which belong
   to a different symbol and which stay unconfirmed. It reads no files and runs no server.

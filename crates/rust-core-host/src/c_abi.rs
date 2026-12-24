@@ -251,6 +251,7 @@ pub fn dispatch(name: &str, args: &[Value]) -> String {
     let outcome: Result<String, String> = (|| match name {
         "version" => Ok(crate::VERSION.to_owned()),
         "render_cli_review" => crate::cli_presentation::render_cli_review_impl(arg_str(args,0,"request_json")?),
+        "render_cli_impact" => crate::cli_presentation::render_cli_impact_impl(arg_str(args, 0, "request_json")?),
         "review_text" => crate::review_text(arg_str(args,0,"old_source")?,arg_str(args,1,"new_source")?,
             arg_str(args,2,"old_filename")?,arg_str(args,3,"new_filename")?).map(|v|v.to_string()),
         "reconcile_markdown" => serde_json::to_string(&crate::markdown_review::reconcile(
@@ -419,6 +420,15 @@ pub fn dispatch(name: &str, args: &[Value]) -> String {
             arg_str(args, 1, "new_json")?,
         )),
         // Commit-wide cross-file analysis with the partial-index policy (#298).
+        "impact_graph" => {
+            crate::impact_graph::impact_graph_impl(arg_str(args, 0, "request_json")?).map(|v| v.to_string())
+        }
+        "impact_review" => crate::impact_graph::impact_review_impl(
+            arg_str(args, 0, "repo_path")?,
+            arg_str(args, 1, "old_ref")?,
+            arg_str(args, 2, "new_ref")?,
+        )
+        .map(|v| v.to_string()),
         "commit_cross_file_index" => {
             crate::commit_cross_file_index_impl(arg_str(args, 0, "files_json")?)
         }
@@ -973,6 +983,9 @@ mod tests {
         assert!(style_only.contains("Style-only change"));
         assert!(style_only.contains("Formatting changed"));
         assert_eq!(call("render_cli_review", json!(["{}"]))["ok"], false);
+        assert_eq!(call("render_cli_impact", json!(["{}"]))["ok"], false);
+        let graph = json!({"nodes": [], "edges": [], "not_followed": [], "unread_files": []});
+        assert_eq!(call("render_cli_impact", json!([json!({"graph": graph, "width": 80, "color": false}).to_string()]))["ok"], true);
         assert_eq!(call("render_cli_review", json!([]))["ok"], false);
     }
 
@@ -1956,6 +1969,17 @@ mod tests {
         assert_eq!(response["result"]["places"], json!(["other_symbol", "unconfirmed"]));
         let env = call("live_handle_rename_check", json!(["{}", 6]));
         assert!(env.to_string().contains("invalid_request"), "{env}");
+    }
+
+    #[test]
+    fn impact_graph_dispatches() {
+        let request = json!({"changes": [{"file": "a.py", "name": "f", "change": "deleted"}],
+            "files": [{"path": "a.py", "source": ""}, {"path": "b.py", "source": "from a import f\n"}]});
+        let env = call("impact_graph", json!([request.to_string()]));
+        assert_eq!(env["ok"], true, "{env}");
+        assert!(env.to_string().contains("import_statement"), "{env}");
+        assert_eq!(call("impact_graph", json!(["{}"]))["ok"], false);
+        assert_eq!(call("impact_review", json!(["/no/such/repo", "HEAD", ""]))["ok"], false);
     }
 
     #[test]

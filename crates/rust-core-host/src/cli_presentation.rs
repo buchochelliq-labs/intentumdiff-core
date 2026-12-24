@@ -59,6 +59,11 @@ fn styled(value: &str, style: &str) -> Text {
     result.append(&literal(value), Some(style.to_owned().into()));
     result
 }
+fn console(width: usize, color: bool) -> Console {
+    Console::builder().width(width).force_terminal(color)
+        .color_system(if color { Some(ColorSystem::Standard) } else { None })
+        .no_color(!color).markup(false).build()
+}
 fn append(output: &mut String, console: &Console, item: &dyn rich::Renderable) {
     output.push_str(console.render_to_string(item).trim_end_matches('\n'));
     output.push('\n');
@@ -71,9 +76,7 @@ pub fn render_cli_review_impl(request_json: &str) -> Result<String, String> {
     let request: Request = serde_json::from_str(request_json).map_err(|e| format!("CLI presentation: {e}"))?;
     if !(16..=300).contains(&request.width) { return Err("CLI width must be between 16 and 300".into()); }
     let diff = request.diff;
-    let console = Console::builder().width(request.width).force_terminal(request.color)
-        .color_system(if request.color { Some(ColorSystem::Standard) } else { None })
-        .no_color(!request.color).markup(false).build();
+    let console = console(request.width, request.color);
     let mut output = String::new();
     if !diff.guardrail_violations.is_empty() {
         let mut table = Table::new().title("Protected semantic changes");
@@ -134,6 +137,134 @@ pub fn render_cli_review_impl(request_json: &str) -> Result<String, String> {
             }
         }
         if request.width >= 40 { append(&mut output, &console, &table); }
+    }
+    Ok(output)
+}
+
+#[derive(Deserialize)]
+struct ImpactRequest {
+    graph: ImpactGraph,
+    width: usize,
+    color: bool,
+}
+#[derive(Deserialize)]
+struct ImpactGraph {
+    nodes: Vec<ImpactNode>,
+    edges: Vec<ImpactEdge>,
+    not_followed: Vec<Skipped>,
+    unread_files: Vec<Unread>,
+    #[serde(default)] other_languages: Vec<String>,
+}
+#[derive(Deserialize)]
+struct ImpactNode {
+    id: String,
+    file: String,
+    name: String,
+    change: Option<String>,
+    #[serde(default)] now: Option<Destination>,
+}
+#[derive(Deserialize)]
+struct Destination { file: String, name: String }
+#[derive(Deserialize)]
+struct ImpactEdge {
+    changed: String,
+    affected: String,
+    reason: String,
+    confidence: String,
+    lines: Vec<usize>,
+}
+#[derive(Deserialize)]
+struct Skipped { file: String, name: String, reason: String }
+#[derive(Deserialize)]
+struct Unread { path: String, code: String }
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// The first few of a list, and how many more there are.
+fn listed(items: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let mut out = items.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
+    if items.len() > SHOWN { out.push_str(&format!(" and {} more", items.len() - SHOWN)); }
+    out
+}
+
+/// The impact graph as text for a terminal. Lines are shown counting from 1, as editors do.
+pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
+    let request: ImpactRequest = serde_json::from_str(request_json).map_err(|e| format!("invalid CLI impact request: {e}"))?;
+    if !(16..=300).contains(&request.width) { return Err("CLI width must be between 16 and 300".to_owned()); }
+    let console = console(request.width, request.color);
+    let graph = request.graph;
+    let mut output = String::new();
+    let mut line = |parts: &[(&str, &str)]| {
+        let mut row = Text::new("").overflow(Overflow::Fold);
+        for (value, style) in parts {
+            row.append(&literal(value), (!style.is_empty()).then(|| (*style).to_owned().into()));
+        }
+        append(&mut output, &console, &row);
+    };
+    let nodes: std::collections::HashMap<&str, &ImpactNode> = graph.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let changed: Vec<&ImpactNode> = graph.nodes.iter().filter(|n| n.change.is_some()).collect();
+    let mut files = std::collections::BTreeSet::new();
+    let (mut places, mut unused) = (0, Vec::new());
+    for node in &changed {
+        let mut edges: Vec<(&ImpactEdge, &ImpactNode)> = Vec::new();
+        for edge in graph.edges.iter().filter(|e| e.changed == node.id) {
+            edges.push((edge, nodes.get(edge.affected.as_str()).copied()
+                .ok_or_else(|| format!("impact edge to unknown node {}", edge.affected))?));
+        }
+        let change = match node.change.as_deref() {
+            Some("deleted") if node.now.is_some() => "moved",
+            Some("signature") => "signature changed",
+            Some(other) => other,
+            None => "",
+        };
+        if edges.is_empty() {
+            unused.push(format!("{} ({change})", node.name));
+            continue;
+        }
+        let now = node.now.as_ref().map(|now| {
+            if now.file == node.file { format!(" to {}", now.name) } else { format!(" to {}", now.file) }
+        }).unwrap_or_default();
+        line(&[(&node.name, "bold"), (" ", ""), (change, "yellow"), (&now, "yellow"), ("  ", ""), (&node.file, "dim")]);
+        // Something that stops a file loading comes before the uses inside it.
+        edges.sort_by_key(|(edge, at)| (edge.reason != "import_statement", at.file.clone(), edge.lines.first().copied()));
+        for (edge, at) in edges {
+            files.insert(at.file.clone());
+            places += edge.lines.len();
+            let lines: Vec<String> = edge.lines.iter().map(|l| (l + 1).to_string()).collect();
+            let (what, style) = match edge.reason.as_str() {
+                "import_statement" => ("import will fail".to_owned(), "red"),
+                "exported_name" => ("still listed in __all__".to_owned(), "red"),
+                _ if at.name.is_empty() => ("used at the top of the file".to_owned(), ""),
+                _ => (format!("used in {}", at.name), ""),
+            };
+            let doubt = if edge.confidence == "resolved" { "" } else { " (likely, through import *)" };
+            line(&[("  ", ""), (&format!("{}:{}", at.file, lines.join(",")), "cyan"), ("  ", ""), (&what, style), (doubt, "dim")]);
+        }
+        line(&[]);
+    }
+    if changed.is_empty() {
+        line(&[("No top-level Python function was deleted, renamed or had its signature changed.", "")]);
+    } else if places == 0 {
+        line(&[("Nothing found that uses the changed functions.", "")]);
+    } else {
+        line(&[(&format!("{} to check in {}.", count(places, "place", "places"), count(files.len(), "file", "files")), "bold")]);
+    }
+    if !unused.is_empty() { line(&[(&format!("No uses found: {}", listed(&unused)), "dim")]); }
+    for (reason, what) in [("not_a_top_level_function", "Changed methods, not followed"), ("class", "Removed classes, not followed")] {
+        let names: Vec<String> = graph.not_followed.iter().filter(|s| s.reason == reason).map(|s| s.name.clone()).collect();
+        if !names.is_empty() { line(&[(&format!("{what}: {}", listed(&names)), "yellow")]); }
+    }
+    let rest: Vec<String> = graph.not_followed.iter()
+        .filter(|s| !matches!(s.reason.as_str(), "not_a_top_level_function" | "class"))
+        .map(|s| format!("{} in {} ({})", s.name, s.file, s.reason)).collect();
+    if !rest.is_empty() { line(&[(&format!("Not followed: {}", listed(&rest)), "yellow")]); }
+    let unread: Vec<String> = graph.unread_files.iter().map(|f| format!("{} ({})", f.path, f.code)).collect();
+    if !unread.is_empty() { line(&[(&format!("Not fully read, so uses may be missing: {}", listed(&unread)), "yellow")]); }
+    if !graph.other_languages.is_empty() {
+        line(&[(&format!("Changed files that are not Python, not followed: {}", listed(&graph.other_languages)), "dim")]);
     }
     Ok(output)
 }
@@ -235,5 +366,33 @@ mod tests {
         assert!(!output.contains('\x1b') && !output.contains('\x07'));
         input["width"] = json!(0);
         assert!(render_cli_review_impl(&input.to_string()).is_err());
+    }
+
+    fn impact(graph: Value) -> String {
+        render_cli_impact_impl(&json!({"width":100,"color":false,"graph":graph}).to_string()).unwrap()
+    }
+
+    #[test]
+    fn impact_lists_what_breaks_before_what_is_used() {
+        let out = impact(json!({"nodes":[
+            {"id":"p::total","file":"price.py","name":"total","change":"renamed","now":{"file":"price.py","name":"sum_up"}},
+            {"id":"p::tax","file":"price.py","name":"tax","change":"deleted","now":null},
+            {"id":"a::","file":"app.py","name":"","change":null}, {"id":"a::bill","file":"app.py","name":"bill","change":null}],
+            "edges":[{"changed":"p::total","affected":"a::bill","reason":"import","confidence":"resolved","lines":[4,6]},
+                {"changed":"p::total","affected":"a::","reason":"import_statement","confidence":"resolved","lines":[0]}],
+            "not_followed":[{"file":"price.py","name":"Cart.add","reason":"not_a_top_level_function"}],
+            "unread_files":[{"path":"bad.py","code":"syntax_error"}],"other_languages":["a.ts"]}));
+        let lines: Vec<&str> = out.lines().map(str::trim_end).collect();
+        assert_eq!(lines, ["total renamed to sum_up  price.py", "  app.py:1  import will fail", "  app.py:5,7  used in bill", "",
+            "3 places to check in 1 file.", "No uses found: tax (deleted)", "Changed methods, not followed: Cart.add",
+            "Not fully read, so uses may be missing: bad.py (syntax_error)",
+            "Changed files that are not Python, not followed: a.ts"], "{out}");
+    }
+
+    #[test]
+    fn impact_says_when_there_was_nothing_to_follow() {
+        let empty = json!({"nodes":[],"edges":[],"not_followed":[],"unread_files":[]});
+        assert!(impact(empty).starts_with("No top-level Python function was deleted"));
+        assert!(render_cli_impact_impl("{}").is_err());
     }
 }

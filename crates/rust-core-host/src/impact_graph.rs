@@ -1,0 +1,1217 @@
+//! What else needs a look because of a change (#378): the declarations that use a deleted,
+//! renamed or re-signed function, including those in files the change did not touch.
+//!
+//! The host sends the changes and the sources as they are after them; nothing here reads a file.
+//! The answer is a directed graph as plain data. This version covers Python, top-level functions
+//! and direct users only. A use becomes an edge only when Python's own scoping and import rules
+//! tie it to the changed function. A place that merely shares the name is counted, never linked:
+//! measured on real packages, none of those belonged to the function
+//! (`docs/evidence/2026-12-23-impact-graph/`).
+
+use crate::*;
+use std::collections::{BTreeMap, BTreeSet};
+use tree_sitter::Node;
+
+const MAX_CHANGES: usize = 1_000;
+const MAX_FILES: usize = 50_000;
+/// A larger file is reported, not read.
+const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
+/// Nesting beyond this is generated or hostile input; the file is reported, not followed.
+const MAX_DEPTH: usize = 400;
+/// Re-exports followed for one name before giving up.
+const MAX_HOPS: usize = 32;
+
+#[derive(Deserialize)]
+struct Request {
+    changes: Vec<Change>,
+    files: Vec<SourceFile>,
+}
+
+#[derive(Deserialize)]
+struct Change {
+    file: String,
+    name: String,
+    change: ChangeKind,
+    /// Where the function went, when that is known.
+    #[serde(default)]
+    now: Option<Now>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Now {
+    file: String,
+    name: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum ChangeKind {
+    Deleted,
+    Renamed,
+    Signature,
+}
+
+#[derive(Deserialize)]
+struct SourceFile {
+    path: String,
+    /// Null when the host could not read the file.
+    #[serde(default)]
+    source: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ScopeKind {
+    Module,
+    Class,
+    Function,
+    Comprehension,
+}
+
+/// `from <module> import <name>`, or `import <module>` when there is no name.
+#[derive(Clone)]
+struct Import {
+    /// Leading dots of a relative import.
+    level: usize,
+    module: Vec<String>,
+    name: Option<String>,
+}
+
+#[derive(Default)]
+struct Binding {
+    imports: Vec<Import>,
+    local: bool,
+}
+
+struct Scope {
+    kind: ScopeKind,
+    parent: usize,
+    names: HashMap<String, Binding>,
+    globals: HashSet<String>,
+}
+
+/// The declaration a use sits in: what a reader would go and look at.
+struct Owner {
+    name: String,
+    kind: &'static str,
+    line: usize,
+}
+
+/// A name, or a dotted path starting at a name. An unnameable base (`f().x`) is an empty string.
+struct Use {
+    scope: usize,
+    owner: usize,
+    line: usize,
+    path: Vec<String>,
+}
+
+struct ImportLine {
+    owner: usize,
+    line: usize,
+    import: Import,
+}
+
+/// What `__all__` says about the names a `*` import brings in.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum ExportList {
+    #[default]
+    Absent,
+    /// `exported` is the whole list.
+    Literal,
+    /// Built at run time, at least in part.
+    Computed,
+}
+
+#[derive(Default)]
+struct Facts {
+    scopes: Vec<Scope>,
+    owners: Vec<Owner>,
+    uses: Vec<Use>,
+    imports: Vec<ImportLine>,
+    stars: Vec<Import>,
+    /// Names listed in `__all__`.
+    exported: Vec<(String, usize)>,
+    all: ExportList,
+    /// How each function can be called, by qualified name; one entry per declaration.
+    signatures: BTreeMap<String, Vec<String>>,
+    /// The parser had to skip something, so uses may be missing.
+    syntax_error: bool,
+}
+
+struct Reader<'a> {
+    source: &'a [u8],
+    facts: Facts,
+}
+
+#[derive(Clone, Copy)]
+struct At {
+    scope: usize,
+    owner: usize,
+    depth: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn read(source: &'a str) -> Result<Facts, &'static str> {
+        let tree = parse_python_tree(source).map_err(|_| "parser_error")?;
+        let mut reader = Reader { source: source.as_bytes(), facts: Facts::default() };
+        reader.facts.syntax_error = tree.root_node().has_error();
+        reader.facts.owners.push(Owner { name: String::new(), kind: "module", line: 0 });
+        reader.scope(ScopeKind::Module, 0);
+        reader.children(tree.root_node(), At { scope: 0, owner: 0, depth: 0 })?;
+        Ok(reader.facts)
+    }
+
+    fn text(&self, node: Node) -> String {
+        node.utf8_text(self.source).unwrap_or_default().to_owned()
+    }
+
+    fn scope(&mut self, kind: ScopeKind, parent: usize) -> usize {
+        self.facts.scopes.push(Scope { kind, parent, names: HashMap::new(), globals: HashSet::new() });
+        self.facts.scopes.len() - 1
+    }
+
+    /// The binding for `name` made in `scope`. `global` sends it to the module, and a
+    /// comprehension leaks only its walrus targets, which the caller binds one scope up.
+    fn bind(&mut self, scope: usize, name: String) -> &mut Binding {
+        let scope = if self.facts.scopes[scope].globals.contains(&name) { 0 } else { scope };
+        self.facts.scopes[scope].names.entry(name).or_default()
+    }
+
+    fn children(&mut self, node: Node, at: At) -> Result<(), &'static str> {
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            self.walk(child, at)?;
+        }
+        Ok(())
+    }
+
+    fn field(&mut self, node: Node, field: &str, at: At) -> Result<(), &'static str> {
+        node.child_by_field_name(field).map_or(Ok(()), |child| self.walk(child, at))
+    }
+
+    fn walk(&mut self, node: Node, at: At) -> Result<(), &'static str> {
+        if at.depth >= MAX_DEPTH {
+            return Err("nesting_limit");
+        }
+        let at = At { depth: at.depth + 1, ..at };
+        match node.kind() {
+            "import_statement" | "import_from_statement" => self.import(node, at),
+            "future_import_statement" | "comment" => {}
+            "decorated_definition" => {
+                // A decorator runs outside the function, but it is the function it affects.
+                let Some(definition) = node.child_by_field_name("definition") else { return Ok(()) };
+                let owner = self.own(definition, at);
+                let mut cursor = node.walk();
+                for child in node.named_children(&mut cursor).filter(|c| c.kind() == "decorator") {
+                    self.children(child, At { owner, ..at })?;
+                }
+                self.definition(definition, owner, at)?;
+            }
+            "function_definition" | "class_definition" => {
+                let owner = self.own(node, at);
+                self.definition(node, owner, at)?;
+            }
+            "lambda" => {
+                let scope = self.scope(ScopeKind::Function, at.scope);
+                if let Some(parameters) = node.child_by_field_name("parameters") {
+                    self.parameters(parameters, scope, at)?;
+                }
+                self.field(node, "body", At { scope, ..at })?;
+            }
+            "list_comprehension" | "set_comprehension" | "dictionary_comprehension" | "generator_expression" => {
+                let inside = At { scope: self.scope(ScopeKind::Comprehension, at.scope), ..at };
+                let mut cursor = node.walk();
+                let mut first = true;
+                for child in node.named_children(&mut cursor) {
+                    if child.kind() == "for_in_clause" && std::mem::take(&mut first) {
+                        // Python reads the first iterable before it enters the comprehension.
+                        if let Some(left) = child.child_by_field_name("left") {
+                            self.target(left, inside)?;
+                        }
+                        self.field(child, "right", at)?;
+                    } else {
+                        self.walk(child, inside)?;
+                    }
+                }
+            }
+            "assignment" | "augmented_assignment" => {
+                if let Some(left) = node.child_by_field_name("left") {
+                    if left.kind() == "identifier" && self.text(left) == "__all__" && at.scope == 0 {
+                        if let Some(right) = node.child_by_field_name("right") {
+                            self.exports(right);
+                        }
+                    }
+                    self.target(left, at)?;
+                }
+                self.field(node, "type", at)?;
+                self.field(node, "right", at)?;
+            }
+            "for_statement" | "for_in_clause" => {
+                if let Some(left) = node.child_by_field_name("left") {
+                    self.target(left, at)?;
+                }
+                let mut cursor = node.walk();
+                let left = node.child_by_field_name("left").map(|n| n.id());
+                for child in node.named_children(&mut cursor).filter(|c| Some(c.id()) != left) {
+                    self.walk(child, at)?;
+                }
+            }
+            "named_expression" => {
+                if let Some(name) = node.child_by_field_name("name") {
+                    let mut scope = at.scope;
+                    while self.facts.scopes[scope].kind == ScopeKind::Comprehension {
+                        scope = self.facts.scopes[scope].parent;
+                    }
+                    self.target(name, At { scope, ..at })?;
+                }
+                self.field(node, "value", at)?;
+            }
+            "as_pattern_target" => {
+                let mut cursor = node.walk();
+                for child in node.named_children(&mut cursor) {
+                    self.target(child, at)?;
+                }
+            }
+            "global_statement" => {
+                let mut cursor = node.walk();
+                for name in node.named_children(&mut cursor) {
+                    let name = self.text(name);
+                    self.facts.scopes[at.scope].globals.insert(name);
+                }
+            }
+            "nonlocal_statement" => {}
+            "keyword_argument" => self.field(node, "value", at)?,
+            "attribute" => self.attribute(node, at)?,
+            "identifier" => {
+                let path = vec![self.text(node)];
+                self.used(node, path, at);
+            }
+            _ => self.children(node, at)?,
+        }
+        Ok(())
+    }
+
+    fn used(&mut self, node: Node, path: Vec<String>, at: At) {
+        let line = node.start_position().row;
+        self.facts.uses.push(Use { scope: at.scope, owner: at.owner, line, path });
+    }
+
+    /// `a.b.c` is one use with a path. The line is that of the last name, which is where a
+    /// reader finds it in a chain split over several lines.
+    fn attribute(&mut self, node: Node, at: At) -> Result<(), &'static str> {
+        let (mut path, mut base) = (Vec::new(), node);
+        while base.kind() == "attribute" {
+            let Some(name) = base.child_by_field_name("attribute") else { break };
+            path.push((self.text(name), name.start_position().row));
+            let Some(object) = base.child_by_field_name("object") else { break };
+            base = object;
+        }
+        path.reverse();
+        let line = path.last().map_or(node.start_position().row, |(_, line)| *line);
+        let mut names: Vec<String> = path.into_iter().map(|(name, _)| name).collect();
+        if base.kind() == "identifier" {
+            names.insert(0, self.text(base));
+            if names[0] == "__all__" {
+                self.facts.all = ExportList::Computed; // `__all__.append(...)`
+            }
+        } else {
+            names.insert(0, String::new());
+            self.walk(base, at)?;
+        }
+        self.facts.uses.push(Use { scope: at.scope, owner: at.owner, line, path: names });
+        Ok(())
+    }
+
+    fn own(&mut self, definition: Node, at: At) -> usize {
+        let name = definition.child_by_field_name("name").map(|n| self.text(n)).unwrap_or_default();
+        let outer = &self.facts.owners[at.owner];
+        let kind = match (definition.kind(), outer.kind) {
+            ("class_definition", _) => "class",
+            (_, "class") => "method",
+            _ => "function",
+        };
+        let name = if at.owner == 0 { name } else { format!("{}.{name}", outer.name) };
+        self.facts.owners.push(Owner { name, kind, line: definition.start_position().row });
+        self.facts.owners.len() - 1
+    }
+
+    fn definition(&mut self, node: Node, owner: usize, at: At) -> Result<(), &'static str> {
+        if let Some(name) = node.child_by_field_name("name") {
+            let name = self.text(name);
+            self.bind(at.scope, name).local = true;
+        }
+        let outside = At { owner, ..at };
+        let kind = if node.kind() == "class_definition" { ScopeKind::Class } else { ScopeKind::Function };
+        let scope = self.scope(kind, at.scope);
+        if let Some(parameters) = node.child_by_field_name("parameters") {
+            self.parameters(parameters, scope, outside)?;
+            let signature = self.signature(node, parameters);
+            let name = self.facts.owners[owner].name.clone();
+            self.facts.signatures.entry(name).or_default().push(signature);
+        }
+        self.field(node, "return_type", outside)?;
+        self.field(node, "superclasses", outside)?;
+        self.field(node, "body", At { scope, ..outside })
+    }
+
+    /// What a caller has to match: names, order, defaults and `async`. Type annotations are left
+    /// out, since changing one does not change how the function is called.
+    fn signature(&self, function: Node, parameters: Node) -> String {
+        let mut signature = String::new();
+        if function.child(0).is_some_and(|n| n.kind() == "async") {
+            signature.push_str("async");
+        }
+        let mut cursor = parameters.walk();
+        for parameter in parameters.named_children(&mut cursor).filter(|n| n.kind() != "comment") {
+            let name = parameter.child_by_field_name("name").or_else(|| {
+                (parameter.kind() == "typed_parameter").then(|| parameter.named_child(0)).flatten()
+            });
+            signature.push('(');
+            signature.push_str(&self.text(name.unwrap_or(parameter)));
+            if let Some(default) = parameter.child_by_field_name("value") {
+                signature.push('=');
+                signature.push_str(&self.text(default));
+            }
+            signature.push(')');
+        }
+        signature
+    }
+
+    /// Parameter names belong to the function; their defaults and types are read outside it.
+    fn parameters(&mut self, node: Node, scope: usize, outside: At) -> Result<(), &'static str> {
+        let inside = At { scope, ..outside };
+        let mut cursor = node.walk();
+        for parameter in node.named_children(&mut cursor) {
+            match parameter.kind() {
+                "default_parameter" | "typed_default_parameter" => {
+                    if let Some(name) = parameter.child_by_field_name("name") {
+                        self.target(name, inside)?;
+                    }
+                    self.field(parameter, "type", outside)?;
+                    self.field(parameter, "value", outside)?;
+                }
+                "typed_parameter" => {
+                    if let Some(name) = parameter.named_child(0) {
+                        self.target(name, inside)?;
+                    }
+                    self.field(parameter, "type", outside)?;
+                }
+                _ => self.target(parameter, inside)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// What an assignment, loop, `as` or parameter names. `a.b = x` and `a[i] = x` read `a`.
+    fn target(&mut self, node: Node, at: At) -> Result<(), &'static str> {
+        match node.kind() {
+            "identifier" => {
+                let name = self.text(node);
+                self.bind(at.scope, name).local = true;
+                Ok(())
+            }
+            "attribute" | "subscript" => self.walk(node, at),
+            _ if at.depth >= MAX_DEPTH => Err("nesting_limit"),
+            _ => {
+                let mut cursor = node.walk();
+                for child in node.named_children(&mut cursor) {
+                    self.target(child, At { depth: at.depth + 1, ..at })?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn exports(&mut self, value: Node) {
+        let mut cursor = value.walk();
+        let literal = matches!(value.kind(), "list" | "tuple")
+            && value.named_children(&mut cursor).all(|n| matches!(n.kind(), "string" | "comment"));
+        if !literal {
+            self.facts.all = ExportList::Computed;
+        } else if self.facts.all == ExportList::Absent {
+            self.facts.all = ExportList::Literal;
+        }
+        let mut cursor = value.walk();
+        for item in value.named_children(&mut cursor).filter(|n| n.kind() == "string") {
+            let name = self.text(item).trim_matches(['"', '\'']).to_owned();
+            self.facts.exported.push((name, item.start_position().row));
+        }
+    }
+
+    fn dotted(&self, node: Node) -> Vec<String> {
+        let mut cursor = node.walk();
+        node.named_children(&mut cursor).filter(|n| n.kind() == "identifier").map(|n| self.text(n)).collect()
+    }
+
+    fn import(&mut self, node: Node, at: At) {
+        let (mut level, mut module) = (0, Vec::new());
+        let source = node.child_by_field_name("module_name");
+        if let Some(source) = source {
+            let mut cursor = source.walk();
+            if source.kind() == "relative_import" {
+                for part in source.named_children(&mut cursor) {
+                    match part.kind() {
+                        "import_prefix" => level = self.text(part).matches('.').count(),
+                        _ => module = self.dotted(part),
+                    }
+                }
+            } else {
+                module = self.dotted(source);
+            }
+        }
+        let mut cursor = node.walk();
+        if node.named_children(&mut cursor).any(|n| n.kind() == "wildcard_import") {
+            self.facts.stars.push(Import { level, module, name: None });
+            return;
+        }
+        let mut cursor = node.walk();
+        let items: Vec<Node> = node.children_by_field_name("name", &mut cursor).collect();
+        for item in items {
+            let alias = item.child_by_field_name("alias").map(|n| self.text(n));
+            let path = self.dotted(if alias.is_some() { item.child_by_field_name("name").unwrap_or(item) } else { item });
+            let Some(first) = path.first().cloned() else { continue };
+            let (local, import) = if source.is_some() {
+                (alias.unwrap_or_else(|| first.clone()), Import { level, module: module.clone(), name: Some(first) })
+            } else if let Some(alias) = alias {
+                (alias, Import { level: 0, module: path, name: None })
+            } else {
+                // `import a.b` binds `a`; the rest is reached through it.
+                (first.clone(), Import { level: 0, module: vec![first], name: None })
+            };
+            self.facts.imports.push(ImportLine { owner: at.owner, line: item.start_position().row, import: import.clone() });
+            self.bind(at.scope, local).imports.push(import);
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
+enum Entity {
+    /// A module, as its path without the suffix or `__init__`.
+    Module(String),
+    /// A top-level name in a file.
+    Symbol(usize, String),
+}
+
+/// An entity a name may stand for, and whether a `*` import was needed to get there.
+type Found = Vec<(Entity, bool)>;
+
+struct Project<'a> {
+    files: &'a [SourceFile],
+    /// Module path to its file: `pkg/mod` and, for a package, `pkg`.
+    modules: HashMap<String, usize>,
+    directories: HashSet<String>,
+    roots: BTreeSet<String>,
+    targets: HashMap<(usize, String), usize>,
+    facts: Vec<Option<Result<Facts, &'static str>>>,
+}
+
+fn join(base: &str, name: &str) -> String {
+    if base.is_empty() { name.to_owned() } else { format!("{base}/{name}") }
+}
+
+fn parent(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(directory, _)| directory)
+}
+
+fn is_python(path: &str) -> bool {
+    path.ends_with(".py") || path.ends_with(".pyw")
+}
+
+impl<'a> Project<'a> {
+    fn new(files: &'a [SourceFile]) -> Self {
+        let (mut modules, mut directories) = (HashMap::new(), HashSet::new());
+        for (index, file) in files.iter().enumerate().filter(|(_, f)| is_python(&f.path)) {
+            let stem = file.path.rsplit_once('.').map_or(file.path.as_str(), |(stem, _)| stem);
+            let module = if stem == "__init__" { "" } else { stem.strip_suffix("/__init__").unwrap_or(stem) };
+            modules.insert(module.to_owned(), index);
+            let mut directory = parent(&file.path);
+            while !directory.is_empty() && directories.insert(directory.to_owned()) {
+                directory = parent(directory);
+            }
+        }
+        let mut project = Project {
+            files, modules, directories, roots: BTreeSet::from([String::new()]), targets: HashMap::new(),
+            facts: files.iter().map(|_| None).collect(),
+        };
+        project.roots = files.iter().filter(|f| is_python(&f.path)).map(|f| project.root(&f.path)).collect();
+        project.roots.insert(String::new());
+        project
+    }
+
+    /// The directory a file's top-level package is imported from.
+    fn root(&self, path: &str) -> String {
+        let mut directory = parent(path);
+        while !directory.is_empty()
+            && self.modules.get(directory).is_some_and(|i| self.files[*i].path.ends_with("__init__.py"))
+        {
+            directory = parent(directory);
+        }
+        directory.to_owned()
+    }
+
+    fn exists(&self, module: &str) -> bool {
+        self.modules.contains_key(module) || self.directories.contains(module)
+    }
+
+    /// Where an import points, or nothing when it leaves the project or could mean two places.
+    fn module(&self, file: usize, import: &Import) -> Option<String> {
+        let path = &self.files[file].path;
+        if import.level > 0 {
+            let mut base = parent(path);
+            for _ in 1..import.level {
+                if base.is_empty() { return None; }
+                base = parent(base);
+            }
+            let module = import.module.iter().fold(base.to_owned(), |at, part| join(&at, part));
+            return (module.is_empty() || self.exists(&module)).then_some(module);
+        }
+        let relative = import.module.join("/");
+        let near = [self.root(path), parent(path).to_owned()];
+        if let Some(found) = near.iter().map(|root| join(root, &relative)).find(|m| self.exists(m)) {
+            return Some(found);
+        }
+        let mut found = self.roots.iter().map(|root| join(root, &relative)).filter(|m| self.exists(m));
+        found.next().filter(|_| found.next().is_none())
+    }
+
+    fn load(&mut self, file: usize) -> Option<&Facts> {
+        if self.facts[file].is_none() {
+            let read = self.files[file].source.as_deref().map_or(Err("unreadable"), Reader::read);
+            self.facts[file] = Some(read);
+        }
+        self.facts[file].as_ref().and_then(|read| read.as_ref().ok())
+    }
+
+    fn follow(&mut self, file: usize, imports: &[Import], hops: usize) -> Found {
+        let mut found = Found::new();
+        for import in imports {
+            let Some(module) = self.module(file, import) else { continue };
+            match &import.name {
+                None => found.push((Entity::Module(module), false)),
+                Some(name) => found.extend(self.member(&module, name, hops + 1)),
+            }
+        }
+        found
+    }
+
+    /// What `module.name` stands for.
+    fn member(&mut self, module: &str, name: &str, hops: usize) -> Found {
+        let mut found = Found::new();
+        if hops > MAX_HOPS { return found; }
+        if let Some(&file) = self.modules.get(module) {
+            found = self.top_level(file, name, hops);
+        }
+        let submodule = join(module, name);
+        if found.is_empty() && self.exists(&submodule) {
+            found.push((Entity::Module(submodule), false));
+        }
+        found
+    }
+
+    /// Whether `from module import *` brings in `name`.
+    fn star_exports(&mut self, module: &str, name: &str) -> bool {
+        let Some(&file) = self.modules.get(module) else { return false };
+        self.load(file).is_some_and(|facts| match facts.all {
+            ExportList::Absent => !name.starts_with('_'),
+            ExportList::Literal => facts.exported.iter().any(|(exported, _)| exported == name),
+            ExportList::Computed => true,
+        })
+    }
+
+    /// What a file's own top level means by `name`.
+    fn top_level(&mut self, file: usize, name: &str, hops: usize) -> Found {
+        let is_target = self.targets.contains_key(&(file, name.to_owned()));
+        let Some(facts) = self.load(file) else { return Found::new() };
+        let binding = facts.scopes[0].names.get(name);
+        let local = binding.is_some_and(|b| b.local);
+        let imports = binding.map(|b| b.imports.clone()).unwrap_or_default();
+        let stars = if binding.is_none() && !is_target { facts.stars.clone() } else { Vec::new() };
+        let mut found = self.follow(file, &imports, hops);
+        // A deleted function is no longer bound where it was, unless something replaced it there.
+        if local || (is_target && imports.is_empty()) {
+            found.push((Entity::Symbol(file, name.to_owned()), false));
+        }
+        for star in stars {
+            if hops > MAX_HOPS { break; }
+            if let Some(module) = self.module(file, &star).filter(|module| self.star_exports(module, name)) {
+                found.extend(self.member(&module, name, hops + 1).into_iter().map(|(entity, _)| (entity, true)));
+            }
+        }
+        found
+    }
+
+    /// What `name` means in a scope: Python looks outwards, past any enclosing class body.
+    fn lookup(&mut self, file: usize, start: usize, name: &str) -> Found {
+        let Some(facts) = self.load(file) else { return Found::new() };
+        let mut at = start;
+        while at != 0 {
+            let scope = &facts.scopes[at];
+            if scope.globals.contains(name) { break; }
+            if scope.kind != ScopeKind::Class || at == start {
+                if let Some(binding) = scope.names.get(name) {
+                    let imports = binding.imports.clone();
+                    return self.follow(file, &imports, 0);
+                }
+            }
+            at = scope.parent;
+        }
+        self.top_level(file, name, 0)
+    }
+
+    fn target(&self, found: &Found) -> Option<(usize, bool)> {
+        found.iter().find_map(|(entity, star)| match entity {
+            Entity::Symbol(file, name) => self.targets.get(&(*file, name.clone())).map(|t| (*t, *star)),
+            Entity::Module(_) => None,
+        })
+    }
+
+    /// The change a use refers to and how that was established.
+    fn meaning(&mut self, file: usize, scope: usize, path: &[String]) -> Option<(usize, &'static str)> {
+        if path[0].is_empty() { return None; }
+        let mut found = self.lookup(file, scope, &path[0]);
+        if let Some((target, star)) = self.target(&found) {
+            let here = self.targets.contains_key(&(file, path[0].clone()));
+            return Some((target, if star { "star_import" } else if here { "same_file" } else { "import" }));
+        }
+        for name in &path[1..] {
+            let modules: Vec<String> = found.iter().filter_map(|(entity, _)| match entity {
+                Entity::Module(module) => Some(module.clone()),
+                Entity::Symbol(..) => None,
+            }).collect();
+            found = modules.iter().flat_map(|module| self.member(module, name, 0)).collect();
+            if let Some((target, star)) = self.target(&found) {
+                return Some((target, if star { "star_import" } else { "module_attribute" }));
+            }
+        }
+        None
+    }
+}
+
+/// Whether the text has any of the names as a whole word.
+fn mentions(source: &str, names: &BTreeSet<String>) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    names.iter().any(|name| source.match_indices(name.as_str()).any(|(at, _)| {
+        !source[..at].chars().next_back().is_some_and(word)
+            && !source[at + name.len()..].chars().next().is_some_and(word)
+    }))
+}
+
+/// The impact graph of a Git change: what was deleted, renamed or re-signed between two versions
+/// of a repository, and who uses it. `new_ref` takes the same values as a review: a commit, `""`
+/// for the working tree, `":staged"` or `":unpushed"`.
+///
+/// Adds two fields to the graph: `other_languages`, the changed files this version cannot
+/// follow, and entries in `not_followed` for changed methods and deleted classes.
+pub fn impact_review_impl(repo_path: &str, old_ref: &str, new_ref: &str) -> Result<Value, String> {
+    let rows = crate::git_source::changed_sources(repo_path, old_ref, new_ref)?;
+    let mut files: Vec<SourceFile> = crate::git_source::sources_at(repo_path, new_ref, MAX_SOURCE_BYTES, is_python)?
+        .into_iter().map(|(path, source)| SourceFile { path, source }).collect();
+    let mut present: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
+    let (mut changes, mut not_followed, mut unread) = (Vec::new(), Vec::new(), Vec::new());
+    let mut other_languages = BTreeSet::new();
+    for row in &rows {
+        let field = |at: usize| row.get(at).and_then(Value::as_str).unwrap_or("");
+        let (old_source, new_source, old_path, new_path) = (field(0), field(1), field(2), field(3));
+        if !is_python(old_path) {
+            // A new Python file has no earlier users; anything else is outside this version.
+            if !is_python(new_path) { other_languages.insert(new_path.to_owned()); }
+            continue;
+        }
+        if old_source.is_empty() { continue; }
+        // Whatever imported the old path no longer can, wherever the code went.
+        let moved = old_path != new_path;
+        if present.insert(old_path.to_owned()) {
+            files.push(SourceFile { path: old_path.to_owned(), source: Some(String::new()) });
+        }
+        let read = |source: &str| Reader::read(source)
+            .and_then(|facts| if facts.syntax_error { Err("syntax_error") } else { Ok(facts) });
+        let (old, new) = match (read(old_source), read(new_source)) {
+            (Ok(old), Ok(new)) => (old, new),
+            (Err(code), _) | (_, Err(code)) => {
+                // Half a file would look like deleted functions.
+                unread.push(json!({"path": if new_source.is_empty() { old_path } else { new_path }, "code": code}));
+                continue;
+            }
+        };
+        let gone = moved || new_source.is_empty();
+        let classes = |facts: &Facts| -> BTreeSet<String> {
+            facts.owners.iter().filter(|o| o.kind == "class").map(|o| o.name.clone()).collect()
+        };
+        let kept_classes = if gone { BTreeSet::new() } else { classes(&new) };
+        for class in classes(&old).difference(&kept_classes).filter(|name| !name.contains('.')) {
+            if !gone && new.scopes[0].names.contains_key(class) { continue; }
+            not_followed.push(json!({"file": old_path, "name": class, "reason": "class"}));
+        }
+        let mut renames: Option<HashMap<String, String>> = None;
+        for (name, signature) in &old.signatures {
+            let after = new.signatures.get(name);
+            if name.contains('.') {
+                // A method; a function inside a function has no users elsewhere.
+                let class = name.rsplit_once('.').map_or("", |(class, _)| class);
+                if kept_classes.contains(class) && after != Some(signature) {
+                    not_followed.push(json!({"file": old_path, "name": name, "reason": "not_a_top_level_function"}));
+                }
+                continue;
+            }
+            let (change, now) = if gone {
+                let now = after.filter(|_| moved).map(|_| Now { file: new_path.to_owned(), name: name.clone() });
+                (ChangeKind::Deleted, now)
+            } else if !new.scopes[0].names.contains_key(name) {
+                let renames = renames.get_or_insert_with(|| renamed(old_source, new_source, old_path));
+                match renames.get(name).filter(|new_name| !old.signatures.contains_key(*new_name)) {
+                    Some(new_name) => (ChangeKind::Renamed, Some(Now { file: new_path.to_owned(), name: new_name.clone() })),
+                    None => (ChangeKind::Deleted, None),
+                }
+            } else if after.is_some_and(|after| after != signature) {
+                (ChangeKind::Signature, None)
+            } else {
+                continue;
+            };
+            if changes.len() == MAX_CHANGES {
+                not_followed.push(json!({"file": old_path, "name": name, "reason": "too_many_changes"}));
+            } else {
+                changes.push(Change { file: old_path.to_owned(), name: name.clone(), change, now });
+            }
+        }
+    }
+    let mut result = graph(&Request { changes, files })?;
+    for (field, mut entries) in [("not_followed", not_followed), ("unread_files", unread)] {
+        let listed = result[field].as_array_mut().expect("the graph lists both");
+        entries.retain(|entry| !listed.contains(entry));
+        listed.extend(entries);
+        if !listed.is_empty() { result["status"] = json!("partial"); }
+    }
+    result["other_languages"] = json!(other_languages);
+    Ok(result)
+}
+
+/// Old name to new name for the functions the diff engine reports as renamed.
+fn renamed(old_source: &str, new_source: &str, path: &str) -> HashMap<String, String> {
+    let request = json!({"schema_version": 1, "mode": "commit_batch", "python_parser_backend": "native",
+        "files": [{"old_source": old_source, "new_source": new_source, "old_filename": path, "new_filename": path,
+            "language": "python", "parser_plugin_id": "python", "parser_wasm_path": ""}]});
+    let Ok(result) = crate::diff_batch_impl(&request.to_string()) else { return HashMap::new() };
+    let changes = result["diffs"][0]["diff"]["changes"].as_array().cloned().unwrap_or_default();
+    changes.iter().filter(|c| c["refactoring_kind"] == "RENAME_SYMBOL" && c["old_node"]["node_type"] == "function_definition")
+        .filter_map(|c| Some((c["old_node"]["label"].as_str()?.to_owned(), c["new_node"]["label"].as_str()?.to_owned())))
+        .collect()
+}
+
+/// Answer an `impact_graph` request. The error is a message for the caller.
+pub fn impact_graph_impl(request_json: &str) -> Result<Value, String> {
+    let request: Request =
+        serde_json::from_str(request_json).map_err(|e| format!("invalid impact_graph request: {e}"))?;
+    graph(&request)
+}
+
+fn graph(request: &Request) -> Result<Value, String> {
+    if request.changes.len() > MAX_CHANGES || request.files.len() > MAX_FILES {
+        return Err(format!("the impact graph takes at most {MAX_CHANGES} changes and {MAX_FILES} files"));
+    }
+    let mut project = Project::new(&request.files);
+    let by_path: HashMap<&str, usize> = request.files.iter().enumerate().map(|(i, f)| (f.path.as_str(), i)).collect();
+    if by_path.len() != request.files.len() {
+        return Err("impact_graph was sent the same path twice".to_owned());
+    }
+    let mut not_followed = Vec::new();
+    // A deleted file is sent with an empty source: its users still import the module it was.
+    let mut names = BTreeSet::new();
+    let mut targets = HashMap::new();
+    for (index, change) in request.changes.iter().enumerate() {
+        let reason = if !is_python(&change.file) {
+            "unsupported_language"
+        } else if change.name.is_empty() || change.name.contains('.') {
+            "not_a_top_level_function"
+        } else if let Some(&file) = by_path.get(change.file.as_str()) {
+            // Gone from here but still importable from here, through a re-export: nobody notices.
+            let kept = change.change != ChangeKind::Signature && !project.top_level(file, &change.name, 0).is_empty();
+            if !kept {
+                targets.insert((file, change.name.clone()), index);
+                names.insert(change.name.clone());
+            }
+            continue;
+        } else {
+            "file_not_sent"
+        };
+        not_followed.push(json!({"file": change.file, "name": change.name, "reason": reason}));
+    }
+    project.targets = targets;
+
+    // An alias hides the original name from the files behind it (`from a import f as g`), so
+    // each one found is searched for as well.
+    let mut selected = BTreeSet::new();
+    loop {
+        let before = (names.len(), selected.len());
+        for (index, file) in request.files.iter().enumerate() {
+            if selected.contains(&index) || !is_python(&file.path) { continue; }
+            if !file.source.as_deref().is_none_or(|source| mentions(source, &names)) { continue; }
+            selected.insert(index);
+            let Some(facts) = project.load(index) else { continue };
+            let aliases: Vec<(String, Vec<Import>)> = facts.scopes.iter().flat_map(|scope| &scope.names)
+                .filter(|(local, b)| b.imports.iter().any(|i| i.name.as_ref().is_some_and(|n| n != *local)))
+                .map(|(local, b)| (local.clone(), b.imports.clone())).collect();
+            for (local, imports) in aliases {
+                let found = project.follow(index, &imports, 0);
+                if project.target(&found).is_some() { names.insert(local); }
+            }
+        }
+        if names.is_empty() || before == (names.len(), selected.len()) { break; }
+    }
+
+    let mut nodes: BTreeMap<String, Value> = BTreeMap::new();
+    let mut edges: BTreeMap<(usize, String, &'static str), BTreeSet<usize>> = BTreeMap::new();
+    let mut name_only = vec![0usize; request.changes.len()];
+    let changed_id = |change: &Change| format!("{}::{}", change.file, change.name);
+    for &index in &selected {
+        if project.load(index).is_none() { continue; }
+        // Copied out, because resolving a name may load other files.
+        let facts = project.facts[index].as_ref().and_then(|f| f.as_ref().ok()).expect("loaded above");
+        let uses: Vec<(usize, usize, usize, Vec<String>)> = facts.uses.iter()
+            .filter(|u| u.path.iter().any(|p| names.contains(p)))
+            .map(|u| (u.scope, u.owner, u.line, u.path.clone())).collect();
+        let imports: Vec<(usize, usize, Import)> = facts.imports.iter()
+            .map(|i| (i.owner, i.line, i.import.clone())).collect();
+        let exported: Vec<(String, usize)> =
+            facts.exported.iter().filter(|(name, _)| names.contains(name)).cloned().collect();
+        let mut found: Vec<(usize, usize, usize, &'static str)> = Vec::new();
+        for (scope, owner, line, path) in uses {
+            match project.meaning(index, scope, &path) {
+                Some((target, reason)) => found.push((target, owner, line, reason)),
+                None if path.len() > 1 => {
+                    for (at, change) in request.changes.iter().enumerate() {
+                        name_only[at] += usize::from(path[1..].contains(&change.name));
+                    }
+                }
+                None => {}
+            }
+        }
+        // An import or export of a name that is gone fails by itself, before any use of it.
+        let gone = |target: usize| request.changes[target].change != ChangeKind::Signature;
+        for (owner, line, import) in imports.into_iter().filter(|(_, _, i)| i.name.is_some()) {
+            let entity = project.follow(index, &[import], 0);
+            if let Some((target, _)) = project.target(&entity).filter(|(t, _)| gone(*t)) {
+                found.push((target, owner, line, "import_statement"));
+            }
+        }
+        for (name, line) in exported {
+            let entity = project.top_level(index, &name, 0);
+            if let Some((target, _)) = project.target(&entity).filter(|(t, _)| gone(*t)) {
+                found.push((target, 0, line, "exported_name"));
+            }
+        }
+        let facts = project.load(index).expect("loaded above");
+        let path = &request.files[index].path;
+        for (target, owner, line, reason) in found {
+            let owner = &facts.owners[owner];
+            let id = format!("{path}::{}", owner.name);
+            if id == changed_id(&request.changes[target]) { continue; }
+            nodes.entry(id.clone()).or_insert_with(|| json!({"id": id, "file": path, "name": owner.name,
+                "kind": owner.kind, "start_line": owner.line, "change": null}));
+            edges.entry((target, id, reason)).or_default().insert(line);
+        }
+    }
+    for (index, change) in request.changes.iter().enumerate() {
+        let Some(&file) = by_path.get(change.file.as_str()) else { continue };
+        if !is_python(&change.file) || change.name.is_empty() || change.name.contains('.') { continue; }
+        let line = project.load(file).and_then(|f| f.owners.iter().find(|o| o.name == change.name)).map(|o| o.line);
+        let id = changed_id(change);
+        nodes.insert(id.clone(), json!({"id": id, "file": change.file, "name": change.name, "kind": "function",
+            "start_line": line, "change": change.change, "now": change.now, "name_only_matches": name_only[index]}));
+    }
+
+    let unread: Vec<Value> = project.facts.iter().zip(&request.files).filter_map(|(read, file)| {
+        let code = match read {
+            Some(Err(code)) => *code,
+            Some(Ok(facts)) if facts.syntax_error => "syntax_error",
+            None if file.source.is_none() && is_python(&file.path) => "unreadable",
+            _ => return None,
+        };
+        Some(json!({"path": file.path, "code": code}))
+    }).collect();
+    let complete = unread.is_empty() && not_followed.is_empty();
+    Ok(json!({
+        "kind": "impact_graph",
+        "status": if complete { "complete" } else { "partial" },
+        "depth": 1,
+        "nodes": nodes.into_values().collect::<Vec<_>>(),
+        "edges": edges.into_iter().map(|((target, id, reason), lines)| json!({
+            "changed": changed_id(&request.changes[target]), "affected": id, "reason": reason,
+            // A `*` import can be overridden by any later one, so it is not certain.
+            "confidence": if reason == "star_import" { "likely" } else { "resolved" },
+            "lines": lines,
+        })).collect::<Vec<_>>(),
+        "not_followed": not_followed,
+        "unread_files": unread,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn graph(change: (&str, &str, &str), files: &[(&str, &str)]) -> Value {
+        let files: Vec<Value> = files.iter().map(|(path, source)| json!({"path": path, "source": source})).collect();
+        let request = json!({"changes": [{"file": change.0, "name": change.1, "change": change.2}], "files": files});
+        impact_graph_impl(&request.to_string()).unwrap()
+    }
+
+    /// Each edge as `affected reason lines`.
+    fn edges(graph: &Value) -> Vec<String> {
+        graph["edges"].as_array().unwrap().iter()
+            .map(|e| format!("{} {} {}", e["affected"].as_str().unwrap(), e["reason"].as_str().unwrap(), e["lines"]))
+            .collect()
+    }
+
+    /// Edges in `app.py` for a signature change to `total` in `price.py`.
+    fn users(app: &str) -> Vec<String> {
+        edges(&graph(("price.py", "total", "signature"), &[("price.py", "def total(rows): ...\n"), ("app.py", app)]))
+    }
+
+    #[test]
+    fn a_use_is_followed_through_each_way_of_importing() {
+        for (app, reason) in [
+            ("from price import total\ndef bill():\n    total(1)\n", "import"),
+            ("from price import total as t\ndef bill():\n    t(1)\n", "import"),
+            ("from price import (  # why\n    total)\ndef bill(): total(1)\n", "import"),
+            ("import price\ndef bill():\n    price.total(1)\n", "module_attribute"),
+            ("import price as p\ndef bill():\n    p.total(1)\n", "module_attribute"),
+            ("def bill():\n    from price import total\n    total(1)\n", "import"),
+            ("from price import *\ndef bill():\n    total(1)\n", "star_import"),
+            ("try:\n    from price import total\nexcept ImportError:\n    total = None\ndef bill(): total(1)\n", "import"),
+        ] {
+            let found = users(app);
+            assert_eq!(found.len(), 1, "{app}: {found:?}");
+            assert!(found[0].starts_with(&format!("app.py::bill {reason} ")), "{app}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn a_use_need_not_be_a_call_and_belongs_to_what_it_affects() {
+        assert_eq!(users("from price import total\ndef bill(rows):\n    return map(total, rows)\n"),
+            ["app.py::bill import [2]"]);
+        assert_eq!(users("from price import total\n@total\ndef bill(): ...\n"), ["app.py::bill import [1]"]);
+        assert_eq!(users("from price import total\ndef bill(total=total): return total\n"), ["app.py::bill import [1]"]);
+        assert_eq!(users("from price import total\nclass Bill:\n    def add(self):\n        return f'{total(1)}'\n"),
+            ["app.py::Bill.add import [3]"]);
+        assert_eq!(users("from price import total\nROWS = total(1)\n"), ["app.py:: import [1]"]);
+    }
+
+    #[test]
+    fn the_same_name_for_something_else_is_not_a_use() {
+        for app in [
+            "def total(): ...\ndef bill(): total()\n",
+            "from other import total\ndef bill(): total()\n",
+            "from price import total\ndef bill(total): return total\n",
+            "from price import total\ndef bill():\n    for total in []: print(total)\n",
+            "from price import total\ndef bill():\n    with open('f') as total: total.read()\n",
+            "from price import total\ndef bill(): return [total for total in []]\n",
+            "from price import total\ndef bill(): return lambda total: total\n",
+            "from price import total\ndef bill(): f(total=1)\n",
+            "def bill(cart): return cart.total()\n",
+        ] {
+            assert_eq!(users(app), Vec::<String>::new(), "{app}");
+        }
+    }
+
+    #[test]
+    fn scoping_follows_python_not_nesting() {
+        // A class body is not an enclosing scope for its methods.
+        assert_eq!(users("from price import total\nclass Bill:\n    total = 1\n    def add(self): return total(1)\n"),
+            ["app.py::Bill.add import [3]"]);
+        // A walrus in a comprehension binds in the function around it.
+        assert_eq!(users("from price import total\ndef bill():\n    [0 for x in [] if (total := x)]\n    return total\n"),
+            Vec::<String>::new());
+        assert_eq!(users("from price import total\ndef bill():\n    global total\n    total(1)\n"), ["app.py::bill import [3]"]);
+    }
+
+    #[test]
+    fn an_alias_made_inside_a_function_is_followed() {
+        assert_eq!(users("def bill():\n    from price import total as t\n    return t()\n"), ["app.py::bill import [2]"]);
+    }
+
+    #[test]
+    fn the_first_iterable_of_a_comprehension_is_read_outside_it() {
+        for app in ["return [total for total in total()]", "return {total: 1 for total in total() if total}"] {
+            assert_eq!(users(&format!("from price import total\ndef bill():\n    {app}\n")), ["app.py::bill import [2]"], "{app}");
+        }
+        // Later clauses run inside, where the name is already the loop's own.
+        assert_eq!(users("from price import total\ndef bill():\n    return [x for total in [] for x in total()]\n"),
+            Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_star_import_brings_in_only_what_the_module_exports() {
+        for (price, name, linked) in [
+            ("def total(): ...\n", "total", true),
+            ("__all__ = ['total']\ndef total(): ...\n", "total", true),
+            ("__all__ = ['_total']\ndef _total(): ...\n", "_total", true),
+            ("__all__ = []\ndef total(): ...\n", "total", false),
+            ("__all__ = ('other',)\ndef total(): ...\n", "total", false),
+            ("def _total(): ...\n", "_total", false),
+            // Built at run time, so it may well be listed.
+            ("__all__ = []\n__all__ += names()\ndef total(): ...\n", "total", true),
+            ("__all__ = []\n__all__.append('total')\ndef total(): ...\n", "total", true),
+        ] {
+            let app = format!("from price import *\ndef bill(): {name}()\n");
+            let found = edges(&graph(("price.py", name, "signature"), &[("price.py", price), ("app.py", &app)]));
+            assert_eq!(!found.is_empty(), linked, "{price}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn a_place_that_only_shares_the_name_is_counted_not_linked() {
+        let found = graph(("price.py", "total", "signature"),
+            &[("price.py", "def total(rows): ...\n"), ("app.py", "def bill(cart): return cart.total()\n")]);
+        assert_eq!(edges(&found), Vec::<String>::new());
+        assert_eq!(found["nodes"][0]["name_only_matches"], 1, "{found:#}");
+        assert_eq!(found["status"], "complete");
+    }
+
+    #[test]
+    fn re_exports_and_renaming_on_the_way_are_followed() {
+        let found = graph(("src/shop/price.py", "total", "signature"), &[
+            ("src/shop/__init__.py", "from .price import total as grand_total\n"),
+            ("src/shop/price.py", "def total(rows): ...\n"),
+            ("src/shop/ui/__init__.py", ""),
+            ("src/shop/ui/page.py", "from .. import grand_total\ndef page(): grand_total(1)\n"),
+            ("tests/test_shop.py", "import shop.price\nfrom shop import grand_total as g\ndef test(): g(1); shop.price.total(1)\n"),
+        ]);
+        assert_eq!(edges(&found), ["src/shop/ui/page.py::page import [1]", "tests/test_shop.py::test import [2]",
+            "tests/test_shop.py::test module_attribute [2]"]);
+    }
+
+    #[test]
+    fn a_deleted_function_also_breaks_its_imports_and_exports() {
+        let found = graph(("price.py", "total", "deleted"), &[("price.py", "__all__ = ['total']\n"),
+            ("app.py", "from price import total\ndef bill(): total(1)\n")]);
+        assert_eq!(edges(&found), ["app.py:: import_statement [0]", "app.py::bill import [1]",
+            "price.py:: exported_name [0]"]);
+        assert_eq!(found["nodes"][3]["start_line"], Value::Null, "{found:#}");
+        // The whole file is gone.
+        let found = graph(("price.py", "total", "deleted"), &[("price.py", ""), ("app.py", "from price import total\n")]);
+        assert_eq!(edges(&found), ["app.py:: import_statement [0]"]);
+    }
+
+    #[test]
+    fn a_function_that_moved_but_is_still_importable_affects_nobody() {
+        let found = graph(("price.py", "total", "deleted"), &[("price.py", "from sums import total\n"),
+            ("sums.py", "def total(rows): ...\n"), ("app.py", "from price import total\ndef bill(): total(1)\n")]);
+        assert_eq!(edges(&found), Vec::<String>::new());
+    }
+
+    #[test]
+    fn calling_itself_is_not_impact() {
+        assert_eq!(edges(&graph(("a.py", "f", "signature"), &[("a.py", "def f(): f()\ndef g(): f()\n")])),
+            ["a.py::g same_file [1]"]);
+    }
+
+    #[test]
+    fn import_cycles_end() {
+        let found = graph(("c.py", "total", "signature"), &[("a.py", "from b import *\nfrom b import total\ntotal()\n"),
+            ("b.py", "from a import *\nfrom a import total\ntotal()\n"), ("c.py", "def total(): ...\n")]);
+        assert_eq!(edges(&found), Vec::<String>::new());
+    }
+
+    fn git(dir: &std::path::Path, args: &[&str]) {
+        let done = Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+            .args(args).output().expect("git");
+        assert!(done.status.success(), "{args:?}: {}", String::from_utf8_lossy(&done.stderr));
+    }
+
+    /// Commit `before`, then put `after` in the working tree (`None` removes a file).
+    fn repository(before: &[(&str, &str)], after: &[(&str, Option<&str>)]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("idf_impact_{}", uuid::Uuid::new_v4()));
+        let write = |path: &str, source: &str| {
+            fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+            fs::write(dir.join(path), source).unwrap();
+        };
+        fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q"]);
+        before.iter().for_each(|(path, source)| write(path, source));
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "before"]);
+        for (path, source) in after {
+            match source {
+                Some(source) => write(path, source),
+                None => fs::remove_file(dir.join(path)).unwrap(),
+            }
+        }
+        dir
+    }
+
+    #[test]
+    fn a_git_change_is_turned_into_starting_points() {
+        let price = "def total(rows):\n    kept = [r for r in rows if r]\n    return sum(kept)\n\
+            def tax(x): return x\ndef old(): return 1\ndef same(a: int): return a\nclass Cart:\n    def add(self): ...\n";
+        let after = "def grand_total(rows):\n    kept = [r for r in rows if r]\n    return sum(kept)\n\
+            def tax(x, rate): return x\ndef same(a: str): return a + a\nclass Cart:\n    def add(self, n): ...\n";
+        let app = "from price import total, tax, old, same\ndef bill(): return total([]), tax(1), old(), same(1)\n";
+        let dir = repository(&[("price.py", price), ("app.py", app), ("a.ts", "1")],
+            &[("price.py", Some(after)), ("a.ts", Some("2"))]);
+        let path = dir.to_str().unwrap();
+        let check = |found: &Value| {
+            let changed: Vec<String> = found["nodes"].as_array().unwrap().iter().filter(|n| !n["change"].is_null())
+                .map(|n| format!("{} {} {}", n["name"].as_str().unwrap(), n["change"].as_str().unwrap(), n["now"])).collect();
+            assert_eq!(changed, ["old deleted null", "tax signature null",
+                "total renamed {\"file\":\"price.py\",\"name\":\"grand_total\"}"], "{found:#}");
+            assert_eq!(edges(found).iter().filter(|e| e.starts_with("app.py::bill import")).count(), 3);
+            assert_eq!(found["not_followed"], json!([{"file": "price.py", "name": "Cart.add", "reason": "not_a_top_level_function"}]));
+            assert_eq!(found["other_languages"], json!(["a.ts"]));
+            assert_eq!(found["status"], "partial");
+        };
+        check(&impact_review_impl(path, "HEAD", "").unwrap());
+        git(&dir, &["add", "."]);
+        check(&impact_review_impl(path, "HEAD", ":staged").unwrap());
+        git(&dir, &["commit", "-qm", "after"]);
+        check(&impact_review_impl(path, "HEAD~1", "HEAD").unwrap());
+        assert_eq!(impact_review_impl(path, "HEAD", "").unwrap()["edges"], json!([]));
+        assert!(impact_review_impl(path, "nowhere", "").is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn moving_a_file_breaks_what_imported_it() {
+        let source = "def total(rows):\n    return sum(rows)\n";
+        let dir = repository(&[("price.py", source), ("app.py", "from price import total\n")],
+            &[("price.py", None), ("sums.py", Some(source))]);
+        git(&dir, &["add", "."]);
+        let found = impact_review_impl(dir.to_str().unwrap(), "HEAD", ":staged").unwrap();
+        assert_eq!(edges(&found), ["app.py:: import_statement [0]"]);
+        assert_eq!(found["nodes"][1]["now"], json!({"file": "sums.py", "name": "total"}), "{found:#}");
+        // Left behind for compatibility, so nothing breaks.
+        fs::write(dir.join("price.py"), "from sums import *\n").unwrap();
+        git(&dir, &["add", "."]);
+        assert_eq!(impact_review_impl(dir.to_str().unwrap(), "HEAD", ":staged").unwrap()["edges"], json!([]));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_that_does_not_parse_has_no_deleted_functions() {
+        let dir = repository(&[("price.py", "def total(): ...\n"), ("app.py", "from price import total\n")],
+            &[("price.py", Some("def total(: ...\n"))]);
+        let found = impact_review_impl(dir.to_str().unwrap(), "HEAD", "").unwrap();
+        assert_eq!(found["edges"], json!([]));
+        assert_eq!(found["unread_files"], json!([{"path": "price.py", "code": "syntax_error"}]));
+        assert_eq!(found["status"], "partial");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_could_not_be_read_or_followed_is_reported() {
+        let deep = format!("from price import total\nx = {}1{}\n", "(".repeat(2_000), ")".repeat(2_000));
+        let request = json!({"changes": [
+            {"file": "price.py", "name": "total", "change": "signature"},
+            {"file": "price.py", "name": "Cart.add", "change": "deleted"},
+            {"file": "price.ts", "name": "total", "change": "deleted"},
+            {"file": "gone.py", "name": "f", "change": "deleted"},
+        ], "files": [{"path": "price.py", "source": "def total(): ...\n"}, {"path": "locked.py", "source": null},
+            {"path": "deep.py", "source": deep}, {"path": "broken.py", "source": "from price import total\ndef (:\n"},
+            {"path": "unrelated.py", "source": "def (:\n"}, {"path": "notes.md", "source": "total"}]});
+        let found = impact_graph_impl(&request.to_string()).unwrap();
+        assert_eq!(found["status"], "partial");
+        assert_eq!(found["unread_files"], json!([{"path": "locked.py", "code": "unreadable"},
+            {"path": "deep.py", "code": "nesting_limit"}, {"path": "broken.py", "code": "syntax_error"}]));
+        let reasons: Vec<&Value> = found["not_followed"].as_array().unwrap().iter().map(|n| &n["reason"]).collect();
+        assert_eq!(reasons, ["not_a_top_level_function", "unsupported_language", "file_not_sent"]);
+        assert!(impact_graph_impl("{}").is_err());
+    }
+}
