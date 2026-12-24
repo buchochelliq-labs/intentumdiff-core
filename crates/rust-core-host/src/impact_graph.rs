@@ -937,7 +937,7 @@ impl<'a> Project<'a> {
             found.push((Entity::Symbol(file, name.to_owned()), false));
         }
         if let Some(binding) = binding {
-            found.extend(self.held(file, (0, name), &binding, hops));
+            found.extend(self.held(file, 0, (0, name), &binding, hops));
         }
         for star in stars {
             if hops > MAX_HOPS { break; }
@@ -950,7 +950,8 @@ impl<'a> Project<'a> {
 
     /// What a variable, parameter or attribute holds, when the source states its class. `own` is
     /// where its name would be in a path that starts from itself: 0, or 1 after `self`.
-    fn held(&mut self, file: usize, (own, name): (usize, &str), binding: &Binding, hops: usize) -> Found {
+    /// `at` is the scope that binds `name`, 0 for an attribute.
+    fn held(&mut self, file: usize, at: usize, (own, name): (usize, &str), binding: &Binding, hops: usize) -> Found {
         if let Some((class, itself)) = binding.receiver.clone() {
             return vec![(if itself { Entity::Symbol(file, class) } else { Entity::Instance(file, class) }, false)];
         }
@@ -959,27 +960,43 @@ impl<'a> Project<'a> {
             None if binding.opaque => &[],
             None => &binding.values,
         };
+        // `node = node.next()` starts from what the other assignments give. A comprehension reads its
+        // first iterable in the scope around it, so there the same name is another variable.
+        let (again, others): (Vec<_>, Vec<_>) = origins.iter().partition(|origin| {
+            origin.scope >= at && origin.path.len() > own + 1 && origin.path[own] == name
+        });
         let mut found = Found::new();
-        for origin in origins {
-            // `node = node.next()` adds nothing to what the other assignments say.
-            if origin.path.len() > own + 1 && origin.path[own] == name { continue; }
+        for origin in others {
             let values = self.resolve(file, origin, hops + 1);
             // It may be this instead, whatever this is.
             if values.is_empty() { return Found::new(); }
-            for (entity, star) in values {
-                // Reading a property gives its value, not the property.
-                let value = match &entity {
-                    Entity::Symbol(file, name) if self.load(*file).is_some_and(|f| f.properties.contains(name)) => {
-                        self.returned(*file, name, hops + 1)
-                    }
-                    _ => vec![(entity, star)],
-                };
-                for entity in value {
-                    if !found.contains(&entity) { found.push(entity); }
-                }
+            self.hold(values, &mut found, hops);
+        }
+        let before = found.clone();
+        for origin in again {
+            let mut values = before.clone();
+            for part in &origin.path[own + 1..] {
+                values = self.step(&values, part, hops + 1);
             }
+            if values.is_empty() { return Found::new(); }
+            self.hold(values, &mut found, hops);
         }
         found
+    }
+
+    /// Adds values to what a name can be. Reading a property gives its value, not the property.
+    fn hold(&mut self, values: Found, found: &mut Found, hops: usize) {
+        for (entity, star) in values {
+            let value = match &entity {
+                Entity::Symbol(file, name) if self.load(*file).is_some_and(|f| f.properties.contains(name)) => {
+                    self.returned(*file, name, hops + 1)
+                }
+                _ => vec![(entity, star)],
+            };
+            for entity in value {
+                if !found.contains(&entity) { found.push(entity); }
+            }
+        }
     }
 
     fn resolve(&mut self, file: usize, origin: &Origin, hops: usize) -> Found {
@@ -1073,7 +1090,7 @@ impl<'a> Project<'a> {
             let Some(binding) = binding.filter(|_| found.is_empty()) else { continue };
             found = self.follow(file, &binding.imports, hops);
             found.extend(binding.defined.iter().map(|name| (Entity::Symbol(file, name.clone()), false)));
-            found.extend(self.held(file, (own, name), &binding, hops));
+            found.extend(self.held(file, 0, (own, name), &binding, hops));
         }
         Some(found)
     }
@@ -1125,7 +1142,7 @@ impl<'a> Project<'a> {
                 if let Some(binding) = scope.names.get(name).cloned() {
                     let mut found = self.follow(file, &binding.imports, hops);
                     found.extend(binding.defined.iter().map(|name| (Entity::Symbol(file, name.clone()), false)));
-                    found.extend(self.held(file, (0, name), &binding, hops));
+                    found.extend(self.held(file, at, (0, name), &binding, hops));
                     return found;
                 }
             }
@@ -1378,7 +1395,7 @@ fn users(
             // `run = cart.add` gives it a second name as well.
             for (name, own, binding) in project.load(index).map(Facts::renamed).unwrap_or_default() {
                 project.fuel = FUEL;
-                let found = project.held(index, (own, &name), &binding, 0);
+                let found = project.held(index, 0, (own, &name), &binding, 0);
                 if project.target(&found).is_some()
                     || constructors && found.iter().any(|(entity, _)| project.constructor(entity).is_some())
                 {
@@ -1691,7 +1708,7 @@ mod tests {
         assert_eq!(found["status"], "complete");
     }
 
-    const SHOP: &str = "class Base:\n    def add(self, x): ...\nclass Cart(Base):\n    def total(self): ...\n";
+    const SHOP: &str = "class Base:\n    def add(self, x): ...\nclass Cart(Base):\n    def total(self): ...\n    def next(self) -> 'Cart': ...\n";
 
     /// Edges in `app.py` for a change to something in `shop.py`.
     fn shop(name: &str, app: &str) -> Vec<String> {
@@ -1717,6 +1734,8 @@ mod tests {
             "from shop import Cart\ndef bill(cs: dict[str, Cart]):\n    for c in cs.values():\n        c.total()\n",
             "from shop import Cart\ndef bill(cs: Dict[str, Cart]):\n\n    cs['a'].total()\n",
             "from shop import Cart\ndef bill(cs: tuple[Cart, ...]):\n    for c in cs[1:]:\n        c.total()\n",
+            "from shop import Cart\ndef bill(c: list[Cart]):\n\n    [c.total() for c in c]\n",
+            "from shop import Cart\ndef new() -> list[Cart]: ...\ndef bill():\n    [c.total() for c in new()]\n",
             "from shop import Cart\ndef bill(c: Cart | None):\n    d = c or Cart()\n    d.total()\n",
             "from shop import Cart\ndef bill(c: Cart, x):\n    d = c if x else None\n    d.total()\n",
             "from shop import Cart\ndef new() -> Cart: ...\ndef bill():\n    new().total()\n",
@@ -1773,6 +1792,8 @@ mod tests {
             "from shop import Cart\ndef bill(cs: list[Cart]): cs.total()\n",
             "from shop import Cart\ndef bill(cs: dict[Cart, int]):\n    for c in cs.values(): c.total()\n",
             "from shop import Cart\ndef bill(cs: dict[str, Cart]):\n    for c in cs: c.total()\n",
+            "from shop import Cart\ndef bill():\n    c = Cart()\n    for c in c.children: c.total()\n",
+            "from shop import Cart\ndef bill():\n    c = Cart()\n    c = c.owner()\n    c.total()\n",
             "from shop import Cart\ndef bill(cs: tuple[Cart, int]):\n    for c in cs: c.total()\n",
             "from shop import Cart\ndef bill(c: Cart, x):\n    d = x or c\n    d.total()\n",
             "from shop import Cart\ndef bill(c: Cart, x):\n    d = x and c\n    d.total()\n",

@@ -98,11 +98,11 @@ values assigned as `a or b` or `a if test else b`.
 
 | Package | Both | Pyright only | Graph only |
 |---|---:|---:|---:|
-| rich | 1,164 | 195 | 162 |
+| rich | 1,165 | 194 | 162 |
 | click | 326 | 41 | 3 |
 | intentumdiff (Python) | 418 | 44 | 2 |
 
-1,908 of 2,188 are found, from 1,801. Two uses only the graph finds are new, one of them of a
+1,909 of 2,188 are found, from 1,801. Two uses only the graph finds are new, one of them of a
 function; both are real. The 150 commits give the same edges as before.
 
 Not measured: constructors, special methods and any other language.
