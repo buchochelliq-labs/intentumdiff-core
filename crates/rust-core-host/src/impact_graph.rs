@@ -839,7 +839,7 @@ impl<'a> Project<'a> {
             found.push((Entity::Symbol(file, name.to_owned()), false));
         }
         if let Some(binding) = binding {
-            found.extend(self.held(file, &binding, hops));
+            found.extend(self.held(file, name, &binding, hops));
         }
         for star in stars {
             if hops > MAX_HOPS { break; }
@@ -851,7 +851,7 @@ impl<'a> Project<'a> {
     }
 
     /// What a variable, parameter or attribute holds, when the source states its class.
-    fn held(&mut self, file: usize, binding: &Binding, hops: usize) -> Found {
+    fn held(&mut self, file: usize, name: &str, binding: &Binding, hops: usize) -> Found {
         if let Some((class, itself)) = binding.receiver.clone() {
             return vec![(if itself { Entity::Symbol(file, class) } else { Entity::Instance(file, class) }, false)];
         }
@@ -862,7 +862,12 @@ impl<'a> Project<'a> {
         };
         let mut found = Found::new();
         for origin in origins {
-            for (entity, star) in self.resolve(file, origin, hops + 1) {
+            // `node = node.next()` adds nothing to what the other assignments say.
+            if origin.path.len() > 1 && origin.path[..2].iter().any(|part| part == name) { continue; }
+            let values = self.resolve(file, origin, hops + 1);
+            // It may be this instead, whatever this is.
+            if values.is_empty() { return Found::new(); }
+            for (entity, star) in values {
                 // Reading a property gives its value, not the property.
                 let value = match &entity {
                     Entity::Symbol(file, name) if self.load(*file).is_some_and(|f| f.properties.contains(name)) => {
@@ -957,7 +962,7 @@ impl<'a> Project<'a> {
             if !found.is_empty() { break; }
             found = self.follow(file, &binding.imports, hops);
             found.extend(binding.defined.iter().map(|name| (Entity::Symbol(file, name.clone()), false)));
-            found.extend(self.held(file, &binding, hops));
+            found.extend(self.held(file, name, &binding, hops));
         }
         Some(found)
     }
@@ -983,7 +988,7 @@ impl<'a> Project<'a> {
                 if let Some(binding) = scope.names.get(name).cloned() {
                     let mut found = self.follow(file, &binding.imports, hops);
                     found.extend(binding.defined.iter().map(|name| (Entity::Symbol(file, name.clone()), false)));
-                    found.extend(self.held(file, &binding, hops));
+                    found.extend(self.held(file, name, &binding, hops));
                     return found;
                 }
             }
@@ -1680,6 +1685,7 @@ mod tests {
             ("report.py", "from bill import bill as make\ndef report(): return make()\n"),
             ("app.py", "import report\nclass App:\n    def run(self): return report.report()\n"),
             ("cli.py", "from app import App\nApp().run()\n"),
+            ("web.py", "from app import App\ndef serve():\n    def inner(): App().run()\n    return inner\n"),
         ];
         let links = |found: &Value| -> Vec<String> {
             found["edges"].as_array().unwrap().iter().map(|e| format!("{} {} <- {}", e["step"],
@@ -1691,9 +1697,10 @@ mod tests {
         assert_eq!(links(&steps(2, &files)).len(), 2);
         let all = steps(9, &files);
         assert_eq!(links(&all), ["1 price.py::total <- bill.py::bill", "2 bill.py::bill <- report.py::report",
-            "3 report.py::report <- app.py::App.run"], "{all:#}");
-        // The way on from a method is not known, which is said, not left to look like the end.
-        assert_eq!(all["not_followed"], json!([{"file": "app.py", "name": "App.run", "reason": "affected_method_or_class"}]));
+            "3 report.py::report <- app.py::App.run", "4 app.py::App.run <- cli.py::", "4 app.py::App.run <- web.py::serve.inner"], "{all:#}");
+        // The way on from a nested function is not known, which is said, not left to look like the end.
+        assert_eq!(all["not_followed"],
+            json!([{"file": "web.py", "name": "serve.inner", "reason": "affected_class_or_nested_function"}]));
         assert_eq!(all["status"], "partial");
     }
 
