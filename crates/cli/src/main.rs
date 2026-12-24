@@ -83,6 +83,30 @@ enum Command {
         #[command(flatten)]
         opts: DiffOpts,
     },
+    /// Show what else uses the functions a git change deleted, renamed, moved or re-signed.
+    ///
+    /// Includes files the change did not touch. Covers Python, top-level functions and direct
+    /// users; anything else that changed is listed as not followed.
+    Impact {
+        /// Repository root.
+        #[arg(default_value = ".")]
+        repo: String,
+        /// Old ref to compare from (default: HEAD, or HEAD~1 when --new is an explicit commit).
+        #[arg(long)]
+        old: Option<String>,
+        /// New ref (default: the working tree). A commit ref compares two commits.
+        #[arg(long, default_value = "", conflicts_with_all = ["staged", "unpushed"])]
+        new: String,
+        /// Compare HEAD with the git index (staged files only).
+        #[arg(long, conflicts_with = "unpushed")]
+        staged: bool,
+        /// Compare the remote tracking branch with HEAD.
+        #[arg(long)]
+        unpushed: bool,
+        /// Print the graph as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Inspect and manage the on-disk parse/diff cache.
     Cache {
         #[command(subcommand)]
@@ -486,12 +510,53 @@ fn run_diff(
         return Ok(());
     }
 
-    let width = rich::Console::new().width().clamp(16, 300);
-    let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    let (width, color) = terminal_settings();
     let rendered = intentumdiff_rust_core::cli_presentation::render_cli_review_impl(
         &json!({"diff": diff, "width": width, "color": color}).to_string(),
     )?;
     print!("{rendered}");
+    Ok(())
+}
+
+/// The old and new refs a command's scope options mean.
+fn scope_refs<'a>(old: Option<&str>, new: &'a str, staged: bool, unpushed: bool) -> (String, &'a str) {
+    let new_ref = if staged {
+        ":staged"
+    } else if unpushed {
+        ":unpushed"
+    } else {
+        new
+    };
+    // Default old ref: HEAD when new is the working tree / a scope sentinel, HEAD~1 for an
+    // explicit new commit (so `git --new <sha>` means "the commit before it → it").
+    let old_ref: String = old.map(str::to_owned).unwrap_or_else(|| {
+        if new_ref.is_empty() || new_ref.starts_with(':') {
+            "HEAD".to_owned()
+        } else {
+            "HEAD~1".to_owned()
+        }
+    });
+    (old_ref, new_ref)
+}
+
+/// Terminal width and colour for core's text renderers.
+fn terminal_settings() -> (usize, bool) {
+    (
+        rich::Console::new().width().clamp(16, 300),
+        std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none(),
+    )
+}
+
+fn run_impact(repo: &str, old_ref: &str, new_ref: &str, as_json: bool) -> Result<(), String> {
+    let graph = intentumdiff_rust_core::impact_graph::impact_review_impl(repo, old_ref, new_ref)?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&graph).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    let (width, color) = terminal_settings();
+    print!("{}", intentumdiff_rust_core::cli_presentation::render_cli_impact_impl(
+        &json!({"graph": graph, "width": width, "color": color}).to_string(),
+    )?);
     Ok(())
 }
 
@@ -508,22 +573,7 @@ fn run_git(
     unpushed: bool,
     opts: &DiffOpts,
 ) -> Result<(), String> {
-    let new_ref: &str = if staged {
-        ":staged"
-    } else if unpushed {
-        ":unpushed"
-    } else {
-        new
-    };
-    // Default old ref: HEAD when new is the working tree / a scope sentinel, HEAD~1 for an
-    // explicit new commit (so `git --new <sha>` means "the commit before it → it").
-    let old_ref: String = old.map(str::to_owned).unwrap_or_else(|| {
-        if new_ref.is_empty() || new_ref.starts_with(':') {
-            "HEAD".to_owned()
-        } else {
-            "HEAD~1".to_owned()
-        }
-    });
+    let (old_ref, new_ref) = scope_refs(old, new, staged, unpushed);
     let wasm_dir = resolve_wasm_dir(opts.wasm_dir.as_deref());
     let raw = intentumdiff_rust_core::live_server::live_handle_review_impl(
         repo, &old_ref, new_ref, "{}", &wasm_dir,
@@ -908,6 +958,10 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::String { old, new, filename, opts } => run_diff(&filename, &old, &new, &opts, None),
         Command::Git { repo, file, old, new, staged, unpushed, opts } => {
             run_git(&repo, file.as_deref(), old.as_deref(), &new, staged, unpushed, &opts)
+        }
+        Command::Impact { repo, old, new, staged, unpushed, json } => {
+            let (old_ref, new_ref) = scope_refs(old.as_deref(), &new, staged, unpushed);
+            run_impact(&repo, &old_ref, new_ref, json)
         }
         Command::Cache { action } => run_cache(action),
         Command::Diagnostics { action } => run_diagnostics(action),
