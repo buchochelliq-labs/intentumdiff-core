@@ -14,6 +14,8 @@ use tree_sitter::Node;
 
 const MAX_CHANGES: usize = 1_000;
 const MAX_FILES: usize = 50_000;
+/// How many steps from the change the graph may go.
+const MAX_STEPS: usize = 20;
 /// A larger file is reported, not read.
 const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
 /// Nesting beyond this is generated or hostile input; the file is reported, not followed.
@@ -25,7 +27,12 @@ const MAX_HOPS: usize = 32;
 struct Request {
     changes: Vec<Change>,
     files: Vec<SourceFile>,
+    /// 1 is the direct users; 2 adds the users of those, and so on.
+    #[serde(default = "one")]
+    depth: usize,
 }
+
+fn one() -> usize { 1 }
 
 #[derive(Deserialize)]
 struct Change {
@@ -697,11 +704,11 @@ fn mentions(source: &str, names: &BTreeSet<String>) -> bool {
 
 /// The impact graph of a Git change: what was deleted, renamed or re-signed between two versions
 /// of a repository, and who uses it. `new_ref` takes the same values as a review: a commit, `""`
-/// for the working tree, `":staged"` or `":unpushed"`.
+/// for the working tree, `":staged"` or `":unpushed"`. `depth` is how many steps to follow.
 ///
 /// Adds two fields to the graph: `other_languages`, the changed files this version cannot
 /// follow, and entries in `not_followed` for changed methods and deleted classes.
-pub fn impact_review_impl(repo_path: &str, old_ref: &str, new_ref: &str) -> Result<Value, String> {
+pub fn impact_review_impl(repo_path: &str, old_ref: &str, new_ref: &str, depth: usize) -> Result<Value, String> {
     let rows = crate::git_source::changed_sources(repo_path, old_ref, new_ref)?;
     let mut files: Vec<SourceFile> = crate::git_source::sources_at(repo_path, new_ref, MAX_SOURCE_BYTES, is_python)?
         .into_iter().map(|(path, source)| SourceFile { path, source }).collect();
@@ -773,7 +780,7 @@ pub fn impact_review_impl(repo_path: &str, old_ref: &str, new_ref: &str) -> Resu
             }
         }
     }
-    let mut result = graph(&Request { changes, files })?;
+    let mut result = graph(&Request { changes, files, depth })?;
     for (field, mut entries) in [("not_followed", not_followed), ("unread_files", unread)] {
         let listed = result[field].as_array_mut().expect("the graph lists both");
         entries.retain(|entry| !listed.contains(entry));
@@ -803,12 +810,106 @@ pub fn impact_graph_impl(request_json: &str) -> Result<Value, String> {
     graph(&request)
 }
 
+/// A function whose users are looked for.
+struct Point {
+    id: String,
+    name: String,
+    /// It can no longer be imported, so an import or export of it fails by itself.
+    gone: bool,
+}
+
+/// Steps from the change, the node that is used, the node that uses it, and how.
+type Edge = (usize, String, String, &'static str);
+
+/// Add everything that uses `points`, which `project.targets` refers to by position. Returns how
+/// many places share only the name of each.
+fn users(
+    project: &mut Project, points: &[Point], mut names: BTreeSet<String>, step: usize,
+    nodes: &mut BTreeMap<String, Value>, edges: &mut BTreeMap<Edge, BTreeSet<usize>>,
+) -> Vec<usize> {
+    let files = project.files;
+    // An alias hides the original name from the files behind it (`from a import f as g`), so
+    // each one found is searched for as well.
+    let mut selected = BTreeSet::new();
+    loop {
+        let before = (names.len(), selected.len());
+        for (index, file) in files.iter().enumerate() {
+            if selected.contains(&index) || !is_python(&file.path) { continue; }
+            if !file.source.as_deref().is_none_or(|source| mentions(source, &names)) { continue; }
+            selected.insert(index);
+            let Some(facts) = project.load(index) else { continue };
+            let aliases: Vec<(String, Vec<Import>)> = facts.scopes.iter().flat_map(|scope| &scope.names)
+                .filter(|(local, b)| b.imports.iter().any(|i| i.name.as_ref().is_some_and(|n| n != *local)))
+                .map(|(local, b)| (local.clone(), b.imports.clone())).collect();
+            for (local, imports) in aliases {
+                let found = project.follow(index, &imports, 0);
+                if project.target(&found).is_some() { names.insert(local); }
+            }
+        }
+        if names.is_empty() || before == (names.len(), selected.len()) { break; }
+    }
+
+    let mut name_only = vec![0usize; points.len()];
+    for &index in &selected {
+        if project.load(index).is_none() { continue; }
+        // Copied out, because resolving a name may load other files.
+        let facts = project.facts[index].as_ref().and_then(|f| f.as_ref().ok()).expect("loaded above");
+        let uses: Vec<(usize, usize, usize, Vec<String>)> = facts.uses.iter()
+            .filter(|u| u.path.iter().any(|p| names.contains(p)))
+            .map(|u| (u.scope, u.owner, u.line, u.path.clone())).collect();
+        let imports: Vec<(usize, usize, Import)> = facts.imports.iter()
+            .map(|i| (i.owner, i.line, i.import.clone())).collect();
+        let exported: Vec<(String, usize)> =
+            facts.exported.iter().filter(|(name, _)| names.contains(name)).cloned().collect();
+        let mut found: Vec<(usize, usize, usize, &'static str)> = Vec::new();
+        for (scope, owner, line, path) in uses {
+            match project.meaning(index, scope, &path) {
+                Some((target, reason)) => found.push((target, owner, line, reason)),
+                None if path.len() > 1 => {
+                    for (at, point) in points.iter().enumerate() {
+                        name_only[at] += usize::from(path[1..].contains(&point.name));
+                    }
+                }
+                None => {}
+            }
+        }
+        // An import or export of a name that is gone fails by itself, before any use of it.
+        let gone = |target: usize| points[target].gone;
+        for (owner, line, import) in imports.into_iter().filter(|(_, _, i)| i.name.is_some()) {
+            let entity = project.follow(index, &[import], 0);
+            if let Some((target, _)) = project.target(&entity).filter(|(t, _)| gone(*t)) {
+                found.push((target, owner, line, "import_statement"));
+            }
+        }
+        for (name, line) in exported {
+            let entity = project.top_level(index, &name, 0);
+            if let Some((target, _)) = project.target(&entity).filter(|(t, _)| gone(*t)) {
+                found.push((target, 0, line, "exported_name"));
+            }
+        }
+        let facts = project.load(index).expect("loaded above");
+        let path = &files[index].path;
+        for (target, owner, line, reason) in found {
+            let owner = &facts.owners[owner];
+            let id = format!("{path}::{}", owner.name);
+            if id == points[target].id { continue; }
+            nodes.entry(id.clone()).or_insert_with(|| json!({"id": id, "file": path, "name": owner.name,
+                "kind": owner.kind, "start_line": owner.line, "change": null}));
+            edges.entry((step, points[target].id.clone(), id, reason)).or_default().insert(line);
+        }
+    }
+    name_only
+}
+
 fn graph(request: &Request) -> Result<Value, String> {
     if request.changes.len() > MAX_CHANGES || request.files.len() > MAX_FILES {
         return Err(format!("the impact graph takes at most {MAX_CHANGES} changes and {MAX_FILES} files"));
     }
     let mut project = Project::new(&request.files);
     let by_path: HashMap<&str, usize> = request.files.iter().enumerate().map(|(i, f)| (f.path.as_str(), i)).collect();
+    if !(1..=MAX_STEPS).contains(&request.depth) {
+        return Err(format!("the impact graph's depth must be between 1 and {MAX_STEPS}"));
+    }
     if by_path.len() != request.files.len() {
         return Err("impact_graph was sent the same path twice".to_owned());
     }
@@ -836,84 +937,46 @@ fn graph(request: &Request) -> Result<Value, String> {
     }
     project.targets = targets;
 
-    // An alias hides the original name from the files behind it (`from a import f as g`), so
-    // each one found is searched for as well.
-    let mut selected = BTreeSet::new();
-    loop {
-        let before = (names.len(), selected.len());
-        for (index, file) in request.files.iter().enumerate() {
-            if selected.contains(&index) || !is_python(&file.path) { continue; }
-            if !file.source.as_deref().is_none_or(|source| mentions(source, &names)) { continue; }
-            selected.insert(index);
-            let Some(facts) = project.load(index) else { continue };
-            let aliases: Vec<(String, Vec<Import>)> = facts.scopes.iter().flat_map(|scope| &scope.names)
-                .filter(|(local, b)| b.imports.iter().any(|i| i.name.as_ref().is_some_and(|n| n != *local)))
-                .map(|(local, b)| (local.clone(), b.imports.clone())).collect();
-            for (local, imports) in aliases {
-                let found = project.follow(index, &imports, 0);
-                if project.target(&found).is_some() { names.insert(local); }
-            }
-        }
-        if names.is_empty() || before == (names.len(), selected.len()) { break; }
-    }
-
     let mut nodes: BTreeMap<String, Value> = BTreeMap::new();
-    let mut edges: BTreeMap<(usize, String, &'static str), BTreeSet<usize>> = BTreeMap::new();
-    let mut name_only = vec![0usize; request.changes.len()];
-    let changed_id = |change: &Change| format!("{}::{}", change.file, change.name);
-    for &index in &selected {
-        if project.load(index).is_none() { continue; }
-        // Copied out, because resolving a name may load other files.
-        let facts = project.facts[index].as_ref().and_then(|f| f.as_ref().ok()).expect("loaded above");
-        let uses: Vec<(usize, usize, usize, Vec<String>)> = facts.uses.iter()
-            .filter(|u| u.path.iter().any(|p| names.contains(p)))
-            .map(|u| (u.scope, u.owner, u.line, u.path.clone())).collect();
-        let imports: Vec<(usize, usize, Import)> = facts.imports.iter()
-            .map(|i| (i.owner, i.line, i.import.clone())).collect();
-        let exported: Vec<(String, usize)> =
-            facts.exported.iter().filter(|(name, _)| names.contains(name)).cloned().collect();
-        let mut found: Vec<(usize, usize, usize, &'static str)> = Vec::new();
-        for (scope, owner, line, path) in uses {
-            match project.meaning(index, scope, &path) {
-                Some((target, reason)) => found.push((target, owner, line, reason)),
-                None if path.len() > 1 => {
-                    for (at, change) in request.changes.iter().enumerate() {
-                        name_only[at] += usize::from(path[1..].contains(&change.name));
-                    }
-                }
-                None => {}
-            }
+    let mut edges: BTreeMap<Edge, BTreeSet<usize>> = BTreeMap::new();
+    let mut points: Vec<Point> = request.changes.iter().map(|change| Point {
+        id: format!("{}::{}", change.file, change.name),
+        name: change.name.clone(),
+        gone: change.change != ChangeKind::Signature,
+    }).collect();
+    // Followed already, so a cycle ends.
+    let mut seen: BTreeSet<String> = points.iter().map(|p| p.id.clone()).collect();
+    let name_only = users(&mut project, &points, names, 1, &mut nodes, &mut edges);
+    for step in 2..=request.depth {
+        let mut next: Vec<(usize, String)> = Vec::new();
+        for (id, node) in &nodes {
+            if !seen.insert(id.clone()) { continue; }
+            let (file, name) = (node["file"].as_str().unwrap_or(""), node["name"].as_str().unwrap_or(""));
+            // Code at the top of a file has no name to be used by.
+            if name.is_empty() { continue; }
+            let reason = if node["kind"] != "function" || name.contains('.') {
+                "affected_method_or_class"
+            } else if next.len() == MAX_CHANGES {
+                "too_many_changes"
+            } else {
+                next.push((by_path[file], name.to_owned()));
+                continue;
+            };
+            not_followed.push(json!({"file": file, "name": name, "reason": reason}));
         }
-        // An import or export of a name that is gone fails by itself, before any use of it.
-        let gone = |target: usize| request.changes[target].change != ChangeKind::Signature;
-        for (owner, line, import) in imports.into_iter().filter(|(_, _, i)| i.name.is_some()) {
-            let entity = project.follow(index, &[import], 0);
-            if let Some((target, _)) = project.target(&entity).filter(|(t, _)| gone(*t)) {
-                found.push((target, owner, line, "import_statement"));
-            }
-        }
-        for (name, line) in exported {
-            let entity = project.top_level(index, &name, 0);
-            if let Some((target, _)) = project.target(&entity).filter(|(t, _)| gone(*t)) {
-                found.push((target, 0, line, "exported_name"));
-            }
-        }
-        let facts = project.load(index).expect("loaded above");
-        let path = &request.files[index].path;
-        for (target, owner, line, reason) in found {
-            let owner = &facts.owners[owner];
-            let id = format!("{path}::{}", owner.name);
-            if id == changed_id(&request.changes[target]) { continue; }
-            nodes.entry(id.clone()).or_insert_with(|| json!({"id": id, "file": path, "name": owner.name,
-                "kind": owner.kind, "start_line": owner.line, "change": null}));
-            edges.entry((target, id, reason)).or_default().insert(line);
-        }
+        if next.is_empty() { break; }
+        points = next.iter().map(|(file, name)| Point {
+            id: format!("{}::{name}", request.files[*file].path), name: name.clone(), gone: false,
+        }).collect();
+        let names = next.iter().map(|(_, name)| name.clone()).collect();
+        project.targets = next.into_iter().enumerate().map(|(at, key)| (key, at)).collect();
+        users(&mut project, &points, names, step, &mut nodes, &mut edges);
     }
     for (index, change) in request.changes.iter().enumerate() {
         let Some(&file) = by_path.get(change.file.as_str()) else { continue };
         if !is_python(&change.file) || change.name.is_empty() || change.name.contains('.') { continue; }
         let line = project.load(file).and_then(|f| f.owners.iter().find(|o| o.name == change.name)).map(|o| o.line);
-        let id = changed_id(change);
+        let id = format!("{}::{}", change.file, change.name);
         nodes.insert(id.clone(), json!({"id": id, "file": change.file, "name": change.name, "kind": "function",
             "start_line": line, "change": change.change, "now": change.now, "name_only_matches": name_only[index]}));
     }
@@ -931,10 +994,10 @@ fn graph(request: &Request) -> Result<Value, String> {
     Ok(json!({
         "kind": "impact_graph",
         "status": if complete { "complete" } else { "partial" },
-        "depth": 1,
+        "depth": request.depth,
         "nodes": nodes.into_values().collect::<Vec<_>>(),
-        "edges": edges.into_iter().map(|((target, id, reason), lines)| json!({
-            "changed": changed_id(&request.changes[target]), "affected": id, "reason": reason,
+        "edges": edges.into_iter().map(|((step, used, affected, reason), lines)| json!({
+            "used": used, "affected": affected, "reason": reason, "step": step,
             // A `*` import can be overridden by any later one, so it is not certain.
             "confidence": if reason == "star_import" { "likely" } else { "resolved" },
             "lines": lines,
@@ -1098,6 +1161,48 @@ mod tests {
         assert_eq!(edges(&found), Vec::<String>::new());
     }
 
+    fn steps(depth: usize, files: &[(&str, &str)]) -> Value {
+        let files: Vec<Value> = files.iter().map(|(path, source)| json!({"path": path, "source": source})).collect();
+        impact_graph_impl(&json!({"changes": [{"file": "price.py", "name": "total", "change": "signature"}],
+            "files": files, "depth": depth}).to_string()).unwrap()
+    }
+
+    #[test]
+    fn users_of_users_are_followed_to_the_depth_asked_for() {
+        let files = [
+            ("price.py", "def total(x): ...\n"),
+            // An alias on the way, and a loop back.
+            ("bill.py", "from price import total\ndef bill(): return total(1)\ndef again(): return report()\n"),
+            ("report.py", "from bill import bill as make\ndef report(): return make()\n"),
+            ("app.py", "import report\nclass App:\n    def run(self): return report.report()\n"),
+            ("cli.py", "from app import App\nApp().run()\n"),
+        ];
+        let links = |found: &Value| -> Vec<String> {
+            found["edges"].as_array().unwrap().iter().map(|e| format!("{} {} <- {}", e["step"],
+                e["used"].as_str().unwrap(), e["affected"].as_str().unwrap())).collect()
+        };
+        let direct = steps(1, &files);
+        assert_eq!(links(&direct), ["1 price.py::total <- bill.py::bill"]);
+        assert_eq!((&direct["depth"], &direct["status"]), (&json!(1), &json!("complete")));
+        assert_eq!(links(&steps(2, &files)).len(), 2);
+        let all = steps(9, &files);
+        assert_eq!(links(&all), ["1 price.py::total <- bill.py::bill", "2 bill.py::bill <- report.py::report",
+            "3 report.py::report <- app.py::App.run"], "{all:#}");
+        // The way on from a method is not known, which is said, not left to look like the end.
+        assert_eq!(all["not_followed"], json!([{"file": "app.py", "name": "App.run", "reason": "affected_method_or_class"}]));
+        assert_eq!(all["status"], "partial");
+    }
+
+    #[test]
+    fn a_circle_of_users_ends_and_changed_functions_are_followed_once() {
+        let found = steps(20, &[("price.py", "def total(x): return a()\ndef a(): return b()\ndef b(): return total(1)\n")]);
+        let links: Vec<String> = found["edges"].as_array().unwrap().iter().map(|e| format!("{} {} <- {}", e["step"],
+            e["used"].as_str().unwrap(), e["affected"].as_str().unwrap())).collect();
+        assert_eq!(links, ["1 price.py::total <- price.py::b", "2 price.py::b <- price.py::a", "3 price.py::a <- price.py::total"]);
+        assert!(impact_graph_impl(r#"{"changes":[],"files":[],"depth":0}"#).is_err());
+        assert!(impact_graph_impl(r#"{"changes":[],"files":[],"depth":21}"#).is_err());
+    }
+
     #[test]
     fn calling_itself_is_not_impact() {
         assert_eq!(edges(&graph(("a.py", "f", "signature"), &[("a.py", "def f(): f()\ndef g(): f()\n")])),
@@ -1158,13 +1263,13 @@ mod tests {
             assert_eq!(found["other_languages"], json!(["a.ts"]));
             assert_eq!(found["status"], "partial");
         };
-        check(&impact_review_impl(path, "HEAD", "").unwrap());
+        check(&impact_review_impl(path, "HEAD", "", 1).unwrap());
         git(&dir, &["add", "."]);
-        check(&impact_review_impl(path, "HEAD", ":staged").unwrap());
+        check(&impact_review_impl(path, "HEAD", ":staged", 1).unwrap());
         git(&dir, &["commit", "-qm", "after"]);
-        check(&impact_review_impl(path, "HEAD~1", "HEAD").unwrap());
-        assert_eq!(impact_review_impl(path, "HEAD", "").unwrap()["edges"], json!([]));
-        assert!(impact_review_impl(path, "nowhere", "").is_err());
+        check(&impact_review_impl(path, "HEAD~1", "HEAD", 1).unwrap());
+        assert_eq!(impact_review_impl(path, "HEAD", "", 1).unwrap()["edges"], json!([]));
+        assert!(impact_review_impl(path, "nowhere", "", 1).is_err());
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1174,13 +1279,13 @@ mod tests {
         let dir = repository(&[("price.py", source), ("app.py", "from price import total\n")],
             &[("price.py", None), ("sums.py", Some(source))]);
         git(&dir, &["add", "."]);
-        let found = impact_review_impl(dir.to_str().unwrap(), "HEAD", ":staged").unwrap();
+        let found = impact_review_impl(dir.to_str().unwrap(), "HEAD", ":staged", 1).unwrap();
         assert_eq!(edges(&found), ["app.py:: import_statement [0]"]);
         assert_eq!(found["nodes"][1]["now"], json!({"file": "sums.py", "name": "total"}), "{found:#}");
         // Left behind for compatibility, so nothing breaks.
         fs::write(dir.join("price.py"), "from sums import *\n").unwrap();
         git(&dir, &["add", "."]);
-        assert_eq!(impact_review_impl(dir.to_str().unwrap(), "HEAD", ":staged").unwrap()["edges"], json!([]));
+        assert_eq!(impact_review_impl(dir.to_str().unwrap(), "HEAD", ":staged", 1).unwrap()["edges"], json!([]));
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1188,7 +1293,7 @@ mod tests {
     fn a_file_that_does_not_parse_has_no_deleted_functions() {
         let dir = repository(&[("price.py", "def total(): ...\n"), ("app.py", "from price import total\n")],
             &[("price.py", Some("def total(: ...\n"))]);
-        let found = impact_review_impl(dir.to_str().unwrap(), "HEAD", "").unwrap();
+        let found = impact_review_impl(dir.to_str().unwrap(), "HEAD", "", 1).unwrap();
         assert_eq!(found["edges"], json!([]));
         assert_eq!(found["unread_files"], json!([{"path": "price.py", "code": "syntax_error"}]));
         assert_eq!(found["status"], "partial");

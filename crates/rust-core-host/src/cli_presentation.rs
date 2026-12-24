@@ -167,7 +167,9 @@ struct ImpactNode {
 struct Destination { file: String, name: String }
 #[derive(Deserialize)]
 struct ImpactEdge {
-    changed: String,
+    used: String,
+    /// How many steps from the change this use is.
+    step: usize,
     affected: String,
     reason: String,
     confidence: String,
@@ -206,42 +208,65 @@ pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
     };
     let nodes: std::collections::HashMap<&str, &ImpactNode> = graph.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let changed: Vec<&ImpactNode> = graph.nodes.iter().filter(|n| n.change.is_some()).collect();
+    // What uses each node, with whatever stops a file loading before the uses inside it.
+    let mut users: std::collections::HashMap<&str, Vec<(&ImpactEdge, &ImpactNode)>> = std::collections::HashMap::new();
+    for edge in &graph.edges {
+        let at = nodes.get(edge.affected.as_str()).copied()
+            .ok_or_else(|| format!("impact edge to unknown node {}", edge.affected))?;
+        users.entry(edge.used.as_str()).or_default().push((edge, at));
+    }
+    for uses in users.values_mut() {
+        uses.sort_by_key(|(edge, at)| (edge.reason != "import_statement", at.file.clone(), edge.lines.first().copied()));
+    }
     let mut files = std::collections::BTreeSet::new();
     let (mut places, mut unused) = (0, Vec::new());
+    // Each node's own users are listed once, so a circle ends.
+    let mut listed_once: std::collections::HashSet<&str> = changed.iter().map(|n| n.id.as_str()).collect();
+    let (mut direct, mut reached) = (std::collections::HashSet::new(), std::collections::HashSet::new());
     for node in &changed {
-        let mut edges: Vec<(&ImpactEdge, &ImpactNode)> = Vec::new();
-        for edge in graph.edges.iter().filter(|e| e.changed == node.id) {
-            edges.push((edge, nodes.get(edge.affected.as_str()).copied()
-                .ok_or_else(|| format!("impact edge to unknown node {}", edge.affected))?));
-        }
         let change = match node.change.as_deref() {
             Some("deleted") if node.now.is_some() => "moved",
             Some("signature") => "signature changed",
             Some(other) => other,
             None => "",
         };
-        if edges.is_empty() {
+        let Some(uses) = users.get(node.id.as_str()) else {
             unused.push(format!("{} ({change})", node.name));
             continue;
-        }
+        };
         let now = node.now.as_ref().map(|now| {
             if now.file == node.file { format!(" to {}", now.name) } else { format!(" to {}", now.file) }
         }).unwrap_or_default();
         line(&[(&node.name, "bold"), (" ", ""), (change, "yellow"), (&now, "yellow"), ("  ", ""), (&node.file, "dim")]);
-        // Something that stops a file loading comes before the uses inside it.
-        edges.sort_by_key(|(edge, at)| (edge.reason != "import_statement", at.file.clone(), edge.lines.first().copied()));
-        for (edge, at) in edges {
-            files.insert(at.file.clone());
-            places += edge.lines.len();
+        let mut open: Vec<(usize, &ImpactEdge, &ImpactNode)> = uses.iter().rev().map(|(e, at)| (1, *e, *at)).collect();
+        while let Some((step, edge, at)) = open.pop() {
+            if step == 1 {
+                files.insert(at.file.clone());
+                places += edge.lines.len();
+                direct.insert(at.id.as_str());
+            } else {
+                reached.insert(at.id.as_str());
+            }
             let lines: Vec<String> = edge.lines.iter().map(|l| (l + 1).to_string()).collect();
             let (what, style) = match edge.reason.as_str() {
-                "import_statement" => ("import will fail".to_owned(), "red"),
+                "import_statement" if at.name.is_empty() => ("import will fail".to_owned(), "red"),
+                "import_statement" => (format!("import in {} will fail", at.name), "red"),
                 "exported_name" => ("still listed in __all__".to_owned(), "red"),
                 _ if at.name.is_empty() => ("used at the top of the file".to_owned(), ""),
                 _ => (format!("used in {}", at.name), ""),
             };
             let doubt = if edge.confidence == "resolved" { "" } else { " (likely, through import *)" };
-            line(&[("  ", ""), (&format!("{}:{}", at.file, lines.join(",")), "cyan"), ("  ", ""), (&what, style), (doubt, "dim")]);
+            // A function that imports the name and also uses it is continued from the use.
+            let used_too = edge.reason == "import_statement" && users.get(edge.used.as_str()).is_some_and(|uses|
+                uses.iter().any(|(other, _)| other.affected == edge.affected && other.reason != "import_statement"));
+            let further = users.get(at.id.as_str()).filter(|_| !used_too);
+            // Under the use nearest to the change.
+            let nearest = further.is_some_and(|uses| uses[0].0.step == step + 1);
+            let again = if further.is_some() && !(nearest && listed_once.insert(at.id.as_str())) { "  (users listed elsewhere)" } else {
+                open.extend(further.into_iter().flatten().rev().map(|(e, at)| (step + 1, *e, *at)));
+                ""
+            };
+            line(&[(&"  ".repeat(step), ""), (&format!("{}:{}", at.file, lines.join(",")), "cyan"), ("  ", ""), (&what, style), (doubt, "dim"), (again, "dim")]);
         }
         line(&[]);
     }
@@ -251,14 +276,19 @@ pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
         line(&[("Nothing found that uses the changed functions.", "")]);
     } else {
         line(&[(&format!("{} to check in {}.", count(places, "place", "places"), count(files.len(), "file", "files")), "bold")]);
+        let further = reached.difference(&direct).count();
+        if further > 0 {
+            line(&[(&format!("{} further on, through those.", count(further, "more place", "more places")), "")]);
+        }
     }
     if !unused.is_empty() { line(&[(&format!("No uses found: {}", listed(&unused)), "dim")]); }
-    for (reason, what) in [("not_a_top_level_function", "Changed methods, not followed"), ("class", "Removed classes, not followed")] {
+    for (reason, what) in [("not_a_top_level_function", "Changed methods, not followed"),
+        ("class", "Removed classes, not followed"), ("affected_method_or_class", "Users of these were not looked for")] {
         let names: Vec<String> = graph.not_followed.iter().filter(|s| s.reason == reason).map(|s| s.name.clone()).collect();
         if !names.is_empty() { line(&[(&format!("{what}: {}", listed(&names)), "yellow")]); }
     }
     let rest: Vec<String> = graph.not_followed.iter()
-        .filter(|s| !matches!(s.reason.as_str(), "not_a_top_level_function" | "class"))
+        .filter(|s| !matches!(s.reason.as_str(), "not_a_top_level_function" | "class" | "affected_method_or_class"))
         .map(|s| format!("{} in {} ({})", s.name, s.file, s.reason)).collect();
     if !rest.is_empty() { line(&[(&format!("Not followed: {}", listed(&rest)), "yellow")]); }
     let unread: Vec<String> = graph.unread_files.iter().map(|f| format!("{} ({})", f.path, f.code)).collect();
@@ -378,8 +408,8 @@ mod tests {
             {"id":"p::total","file":"price.py","name":"total","change":"renamed","now":{"file":"price.py","name":"sum_up"}},
             {"id":"p::tax","file":"price.py","name":"tax","change":"deleted","now":null},
             {"id":"a::","file":"app.py","name":"","change":null}, {"id":"a::bill","file":"app.py","name":"bill","change":null}],
-            "edges":[{"changed":"p::total","affected":"a::bill","reason":"import","confidence":"resolved","lines":[4,6]},
-                {"changed":"p::total","affected":"a::","reason":"import_statement","confidence":"resolved","lines":[0]}],
+            "edges":[{"step":1,"used":"p::total","affected":"a::bill","reason":"import","confidence":"resolved","lines":[4,6]},
+                {"step":1,"used":"p::total","affected":"a::","reason":"import_statement","confidence":"resolved","lines":[0]}],
             "not_followed":[{"file":"price.py","name":"Cart.add","reason":"not_a_top_level_function"}],
             "unread_files":[{"path":"bad.py","code":"syntax_error"}],"other_languages":["a.ts"]}));
         let lines: Vec<&str> = out.lines().map(str::trim_end).collect();
@@ -387,6 +417,38 @@ mod tests {
             "3 places to check in 1 file.", "No uses found: tax (deleted)", "Changed methods, not followed: Cart.add",
             "Not fully read, so uses may be missing: bad.py (syntax_error)",
             "Changed files that are not Python, not followed: a.ts"], "{out}");
+    }
+
+    #[test]
+    fn impact_nests_the_users_of_users_and_ends_a_circle() {
+        let node = |id: &str, change: Value| json!({"id":id,"file":format!("{id}.py"),"name":id,"change":change});
+        let edge = |step: usize, used: &str, affected: &str| json!({"step":step,"used":used,"affected":affected,"reason":"import","confidence":"resolved","lines":[0]});
+        let out = impact(json!({"nodes":[node("total", json!("signature")), node("a", Value::Null), node("b", Value::Null), node("C.m", Value::Null)],
+            "edges":[edge(1,"total","a"),edge(1,"total","b"),edge(2,"a","b"),edge(2,"b","a"),edge(2,"b","C.m")],"unread_files":[],
+            "not_followed":[{"file":"C.m.py","name":"C.m","reason":"affected_method_or_class"}]}));
+        let lines: Vec<&str> = out.lines().map(str::trim_end).collect();
+        assert_eq!(lines, ["total signature changed  total.py", "  a.py:1  used in a", "    b.py:1  used in b  (users listed elsewhere)",
+            "  b.py:1  used in b", "    C.m.py:1  used in C.m", "    a.py:1  used in a  (users listed elsewhere)", "", "2 places to check in 2 files.",
+            "1 more place further on, through those.", "Users of these were not looked for: C.m"], "{out}");
+    }
+
+    #[test]
+    fn impact_goes_on_from_a_function_whose_own_import_fails() {
+        let node = |id: &str, change: Value| json!({"id":id,"file":format!("{id}.py"),"name":id,"change":change});
+        let edge = |step: usize, used: &str, affected: &str, reason: &str, line: usize| json!({"step":step,"used":used,
+            "affected":affected,"reason":reason,"confidence":"resolved","lines":[line]});
+        let show = |edges: Vec<Value>| -> Vec<String> {
+            impact(json!({"nodes":[node("total", json!("deleted")), node("bill", Value::Null), node("send", Value::Null)],
+                "edges":edges,"unread_files":[],"not_followed":[]})).lines().map(|l| l.trim_end().to_owned()).collect()
+        };
+        let import = edge(1, "total", "bill", "import_statement", 1);
+        let caller = edge(2, "bill", "send", "import", 0);
+        assert_eq!(show(vec![import.clone(), caller.clone()]), ["total deleted  total.py",
+            "  bill.py:2  import in bill will fail", "    send.py:1  used in send", "",
+            "1 place to check in 1 file.", "1 more place further on, through those."]);
+        // With a use as well, the callers go under the use, once.
+        assert_eq!(show(vec![import, edge(1, "total", "bill", "import", 2), caller])[1..4],
+            ["  bill.py:2  import in bill will fail", "  bill.py:3  used in bill", "    send.py:1  used in send"]);
     }
 
     #[test]

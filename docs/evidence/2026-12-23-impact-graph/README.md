@@ -46,4 +46,11 @@ widely used function (`textwrap.dedent`): 2.0 s, 165 edges, every file parsed.
 This checks for false alarms, not for missed breakage: that rests on the comparison above, which
 uses the same resolution, and on unit tests.
 
+## Going further than direct users
+
+`click` with two changed functions: 14 edges at depth 1, 39 at depth 2 and 43 at depth 3, where the
+trail ends. Each took 0.2 to 0.3 s. At depth 3, 17 of the affected nodes were methods or nested
+functions, whose own users are not looked for, so the real reach is larger. Depth 1 gave the same
+answer as before this was added on all 150 commits above.
+
 Not measured: methods, classes and any other language.

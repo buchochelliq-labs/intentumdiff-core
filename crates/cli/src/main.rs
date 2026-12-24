@@ -85,8 +85,8 @@ enum Command {
     },
     /// Show what else uses the functions a git change deleted, renamed, moved or re-signed.
     ///
-    /// Includes files the change did not touch. Covers Python, top-level functions and direct
-    /// users; anything else that changed is listed as not followed.
+    /// Includes files the change did not touch. Covers Python and top-level functions;
+    /// anything else that changed is listed as not followed.
     Impact {
         /// Repository root.
         #[arg(default_value = ".")]
@@ -103,6 +103,9 @@ enum Command {
         /// Compare the remote tracking branch with HEAD.
         #[arg(long)]
         unpushed: bool,
+        /// Steps to follow: 1 is the direct users, 2 adds the users of those, and so on (max 20).
+        #[arg(long, default_value_t = 1)]
+        depth: usize,
         /// Print the graph as JSON.
         #[arg(long)]
         json: bool,
@@ -547,8 +550,8 @@ fn terminal_settings() -> (usize, bool) {
     )
 }
 
-fn run_impact(repo: &str, old_ref: &str, new_ref: &str, as_json: bool) -> Result<(), String> {
-    let graph = intentumdiff_rust_core::impact_graph::impact_review_impl(repo, old_ref, new_ref)?;
+fn run_impact(repo: &str, old_ref: &str, new_ref: &str, depth: usize, as_json: bool) -> Result<(), String> {
+    let graph = intentumdiff_rust_core::impact_graph::impact_review_impl(repo, old_ref, new_ref, depth)?;
     if as_json {
         println!("{}", serde_json::to_string_pretty(&graph).map_err(|e| e.to_string())?);
         return Ok(());
@@ -959,9 +962,9 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Git { repo, file, old, new, staged, unpushed, opts } => {
             run_git(&repo, file.as_deref(), old.as_deref(), &new, staged, unpushed, &opts)
         }
-        Command::Impact { repo, old, new, staged, unpushed, json } => {
+        Command::Impact { repo, old, new, staged, unpushed, depth, json } => {
             let (old_ref, new_ref) = scope_refs(old.as_deref(), &new, staged, unpushed);
-            run_impact(&repo, &old_ref, new_ref, json)
+            run_impact(&repo, &old_ref, new_ref, depth, json)
         }
         Command::Cache { action } => run_cache(action),
         Command::Diagnostics { action } => run_diagnostics(action),

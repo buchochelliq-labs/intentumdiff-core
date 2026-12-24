@@ -124,19 +124,24 @@ reads no files. A deleted file is sent with an empty `source`, one that could no
 
 ```json
 {"changes": [{"file": "shop/price.py", "name": "total", "change": "deleted" | "renamed" | "signature"}],
- "files": [{"path": "shop/price.py", "source": "..."}]}
+ "files": [{"path": "shop/price.py", "source": "..."}],
+ "depth": 1}
 ```
 
 `name` is the old name for a rename. Paths are project-relative with `/`. This version follows
-Python, top-level functions and direct users (`depth` is 1). At most 1,000 changes and 50,000
-files.
+Python and top-level functions. At most 1,000 changes and 50,000 files.
+
+`depth` (1 to 20, default 1) is how many steps to follow: 1 gives the direct users, 2 adds the users
+of those functions, and so on. A step past the first says a function is *reached*, not that it needs
+a change: a caller that is adapted correctly protects everything behind it. Affected methods, nested functions and
+classes end the path, and are listed when a further step was asked for.
 
 | Field | Meaning |
 |---|---|
 | `status` | `"partial"` when `not_followed` or `unread_files` has entries; otherwise `"complete"` |
 | `nodes` | `{id, file, name, kind, start_line, change}`. `kind` is `function`, `method`, `class` or `module` (empty `name`). `change` is null on an affected node. A changed node's `start_line` is null when it is gone; its `name_only_matches` counts places that share the name but could not be tied to it |
-| `edges` | `{changed, affected, reason, confidence, lines}`, with node ids and 0-based lines |
-| `not_followed` | `{file, name, reason}`: `unsupported_language`, `not_a_top_level_function` or `file_not_sent` |
+| `edges` | `{used, affected, reason, step, confidence, lines}`, with node ids and 0-based lines. `used` is the changed node in step 1, and an affected node of the step before after that |
+| `not_followed` | `{file, name, reason}`: `unsupported_language`, `not_a_top_level_function`, `file_not_sent`, or past the first step `affected_method_or_class` and `too_many_changes` |
 | `unread_files` | `{path, code}`: `unreadable`, `parser_error`, `nesting_limit`, or `syntax_error` (followed, but uses may be missing) |
 
 `reason` is `same_file`, `import`, `module_attribute` or `star_import`; for a deleted or renamed
@@ -144,7 +149,7 @@ function also `import_statement` and `exported_name` (`__all__`). `confidence` i
 `likely` for a `*` import. A match on the name alone is never an edge. Affected means "uses it",
 not "is broken". A function's use of itself is left out.
 
-`impact_review(repo_path, old_ref, new_ref)` starts from a Git change instead. The core reads the
+`impact_review(repo_path, old_ref, new_ref, depth?)` starts from a Git change instead. The core reads the
 repository, works out which functions were deleted, renamed or re-signed, and returns the same
 graph. `new_ref` takes the values a review takes: a commit, `""` (working tree), `":staged"` or
 `":unpushed"`. Differences from the table above:
