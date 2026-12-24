@@ -102,7 +102,7 @@ pub fn live_limits_impl() -> String {
 /// python `LiveServer._capabilities` (pure Rust).
 pub fn live_capabilities_impl() -> String {
     json!({
-        "operations": ["hello", "diff", "review", "cancel", "asset_diff", "rename_check"],
+        "operations": ["hello", "diff", "review", "cancel", "asset_diff", "rename_check", "impact"],
         "legacy_diff": true,
         "stream": true,
         "per_request_ref": true,
@@ -1343,18 +1343,46 @@ pub fn live_handle_review_impl(
 }
 
 // ---------------------------------------------------------------------------
-// Leftover uses of a renamed symbol (op "rename_check")
+// Operations with one answer
 // ---------------------------------------------------------------------------
 
-/// The whole protocol response for op `rename_check`, served for BOTH servers from one
-/// implementation. The editor supplies what its language server answered; the verdict is made
-/// in [`crate::rename_check`]. Touches no files. Never fails: a bad request is a response.
-pub fn live_handle_rename_check_impl(request_json: &str, seq: i64) -> String {
-    match crate::rename_check::rename_check_impl(request_json) {
-        Ok(result) => json!({"op": "rename_check", "seq": seq, "ok": true, "result": result, "done": true}),
-        Err(message) => error_obj(seq, "invalid_request", &message, "rename_check"),
+/// The whole protocol response for every advertised operation a server does not have to run
+/// itself (all but `hello`, `diff`, `review` and `cancel`), and `invalid_op` for any other. A
+/// server passes on what it does not know, so it cannot advertise an operation it then refuses.
+/// Never fails: a bad request is a response.
+pub fn live_handle_request_impl(repo_path: &str, default_ref: &str, request_json: &str, seq: i64) -> String {
+    let request: Value = match serde_json::from_str(request_json) {
+        Ok(Value::Object(fields)) => Value::Object(fields),
+        _ => return error_obj(seq, "invalid_json", "request is not a JSON object", "error").to_string(),
+    };
+    let op = request["op"].as_str().unwrap_or("");
+    let result = match op {
+        ASSET_OP => return live_handle_asset_diff_impl(repo_path, default_ref, request_json, seq),
+        "rename_check" => crate::rename_check::rename_check_impl(request_json).map_err(|e| ("invalid_request", e)),
+        "impact" => impact(repo_path, default_ref, &request),
+        _ => Err(("invalid_op", format!("unknown op: {}", request["op"]))),
+    };
+    match result {
+        Ok(result) => json!({"op": op, "seq": seq, "ok": true, "result": result, "done": true}),
+        Err((code, message)) => error_obj(seq, code, &message, if op.is_empty() { "error" } else { op }),
     }
     .to_string()
+}
+
+/// `{"old_ref"?, "new_ref"?, "depth"?}`: what else a Git change affects, as `impact_review` gives it.
+fn impact(repo_path: &str, default_ref: &str, request: &Value) -> Result<Value, (&'static str, String)> {
+    let text = |key: &str, default: &str| match &request[key] {
+        Value::Null => Ok(default.to_owned()),
+        Value::String(value) => Ok(value.clone()),
+        _ => Err(("invalid_request", format!("{key} must be a string"))),
+    };
+    let depth = match &request["depth"] {
+        Value::Null => 1,
+        value => value.as_u64().and_then(|n| usize::try_from(n).ok())
+            .ok_or(("invalid_request", "depth must be a whole number".to_owned()))?,
+    };
+    crate::impact_graph::impact_review_impl(repo_path, &text("old_ref", default_ref)?, &text("new_ref", "")?, depth)
+        .map_err(|e| ("impact_error", e))
 }
 
 // ---------------------------------------------------------------------------
@@ -2082,9 +2110,37 @@ mod tests {
         let operations = capabilities["operations"]
             .as_array()
             .expect("operations list");
-        for name in ["asset_diff", "rename_check"] {
+        for name in ["asset_diff", "rename_check", "impact"] {
             assert!(operations.iter().any(|op| op == name), "{name} must be advertised: {operations:?}");
         }
+        for op in operations.iter().filter(|op| !["hello", "diff", "review", "cancel"].iter().any(|own| *op == own)) {
+            let response = live_handle_request_impl("/no/such/repo", "HEAD", &json!({"op": op}).to_string(), 3);
+            let response: Value = serde_json::from_str(&response).unwrap();
+            assert_eq!((&response["op"], &response["seq"]), (op, &json!(3)));
+            assert_ne!(response["error"]["code"], "invalid_op", "{op} is advertised but not served");
+        }
+    }
+
+    #[test]
+    fn requests_with_one_answer_are_answered() {
+        let ask = |repo: &str, request: Value| -> Value {
+            serde_json::from_str(&live_handle_request_impl(repo, "HEAD", &request.to_string(), 7)).unwrap()
+        };
+        assert_eq!(ask("", json!({"op": "nonsense"}))["error"]["code"], "invalid_op");
+        assert_eq!(ask("", json!({}))["error"]["code"], "invalid_op");
+        assert_eq!(ask("", json!([1]))["error"]["code"], "invalid_json");
+        assert_eq!(ask("", json!({"op": "impact", "depth": "far"}))["error"]["code"], "invalid_request");
+        assert_eq!(ask("", json!({"op": "impact", "old_ref": 1}))["error"]["code"], "invalid_request");
+        if !have_git() {
+            return;
+        }
+        let repo = asset_repo("one-answer");
+        let path = repo.to_str().unwrap();
+        // With no refs given: the working tree against the served ref.
+        let response = ask(path, json!({"op": "impact"}));
+        assert_eq!((&response["ok"], &response["seq"], &response["done"]), (&json!(true), &json!(7), &json!(true)), "{response}");
+        assert_eq!(response["result"]["kind"], "impact_graph");
+        assert_eq!(ask(path, json!({"op": "impact", "old_ref": "nowhere"}))["error"]["code"], "impact_error");
     }
 
     #[test]

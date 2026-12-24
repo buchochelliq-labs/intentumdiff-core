@@ -86,6 +86,17 @@ names with the `_json` suffix dropped (the two commit functions keep it).
 - Go: [`intentumdiff-go`](https://github.com/buchochelliq-labs/intentumdiff-go)
 - Java: [`intentumdiff-java`](https://github.com/buchochelliq-labs/intentumdiff-java)
 
+### Live requests with one answer (`live_handle_request`)
+
+`live_handle_request(repo_path, default_ref, request_json, seq)` answers every live operation that
+has a single answer: `asset_diff`, `rename_check` and `impact`. `hello`, `diff`, `review` and
+`cancel` stay with the host. The host passes the request line through unread, and gets the whole
+response line back; an operation the core does not know answers `invalid_op`. So an operation added
+to the core, and advertised by `live_capabilities`, works in every host without a change there.
+
+`impact` takes `old_ref` (default: the served ref), `new_ref` (default: the working tree) and
+`depth` (default 1), and its result is the graph of `impact_review`.
+
 ### Commit cross-file index completeness (core #298)
 
 One changed file that cannot be indexed (parser fuel exhausted, parser error, malformed tree)
