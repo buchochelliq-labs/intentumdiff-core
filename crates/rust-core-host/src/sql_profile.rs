@@ -44,10 +44,10 @@ pub(crate) fn sql_normalize_identifier(label: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
-/// python `_normalize_sql_term_identity`: a simple (optionally dotted) identifier reduces to its
-/// last segment; anything else lowercases whole.
-pub(crate) fn sql_normalize_term_identity(label: &str) -> String {
-    let text = label.split_whitespace().collect::<Vec<_>>().join(" ");
+/// A selected term that is a simple (optionally dotted) identifier is known by its last segment;
+/// any other term by its spelling-free hash, so a comment or an alias rename keeps it the same (#382).
+pub(crate) fn sql_term_identity(term: &SemanticNode) -> String {
+    let text = term.label.split_whitespace().collect::<Vec<_>>().join(" ");
     let text = text.trim_matches('"').trim_matches('\'');
     let is_ident = |s: &str| {
         let mut chars = s.chars();
@@ -58,7 +58,7 @@ pub(crate) fn sql_normalize_term_identity(label: &str) -> String {
     match segments.as_slice() {
         [single] if is_ident(single) => single.to_lowercase(),
         [qualifier, name] if is_ident(qualifier) && is_ident(name) => name.to_lowercase(),
-        _ => text.to_lowercase(),
+        _ => term.structural_hash.clone(),
     }
 }
 
@@ -123,11 +123,25 @@ pub(crate) fn sql_statement_kind(statement: &SemanticNode) -> String {
     }
 }
 
+/// The position of each statement among the statements of its type, in source order. Counted once
+/// per tree: every key needs it, and counting per key made large files quadratic.
+pub(crate) fn sql_statement_ordinals(root: &SemanticNode) -> HashMap<&str, usize> {
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    let all = std::iter::once(root).chain(root.descendants())
+        .filter(|n| matches!(n.node_type.to_lowercase().as_str(), "statement" | "select_statement"))
+        .collect();
+    sql_pos_sorted(all).into_iter().map(|node| {
+        let next = seen.entry(node.node_type.as_str()).or_default();
+        *next += 1;
+        (node.id.as_str(), *next - 1)
+    }).collect()
+}
+
 /// python `_sql_statement_key`.
 pub(crate) fn sql_statement_key(
     node: &SemanticNode,
     by_id: &HashMap<&str, &SemanticNode>,
-    root: &SemanticNode,
+    ordinals: &HashMap<&str, usize>,
 ) -> Option<Vec<String>> {
     let lowered = node.node_type.to_lowercase();
     let statement = if matches!(lowered.as_str(), "statement" | "select_statement") {
@@ -135,8 +149,7 @@ pub(crate) fn sql_statement_key(
     } else {
         nearest_ancestor_of_types(node.id.as_str(), by_id, &["statement", "select_statement"])
     }?;
-    let all: Vec<&SemanticNode> = std::iter::once(root).chain(root.descendants()).collect();
-    let ordinal = sql_same_type_ordinal_in(statement, all);
+    let ordinal = ordinals.get(statement.id.as_str()).copied().unwrap_or_default();
     Some(vec![
         "sql".into(),
         "statement".into(),
@@ -191,9 +204,10 @@ pub(crate) fn sql_key(
     node: &SemanticNode,
     by_id: &HashMap<&str, &SemanticNode>,
     root: &SemanticNode,
+    ordinals: &HashMap<&str, usize>,
 ) -> Option<Vec<String>> {
     let node_type = node.node_type.to_lowercase();
-    let statement_key = sql_statement_key(node, by_id, root);
+    let statement_key = sql_statement_key(node, by_id, ordinals);
 
     if matches!(node_type.as_str(), "statement" | "select_statement") {
         return statement_key;
@@ -243,7 +257,7 @@ pub(crate) fn sql_key(
             if direct_child_under(relation.id.as_str(), node, by_id)
                 .is_some_and(|child| child.id == node.id)
             {
-                if let Some(mut relation_key) = sql_key(relation, by_id, root) {
+                if let Some(mut relation_key) = sql_key(relation, by_id, root, ordinals) {
                     relation_key.push("object".into());
                     return Some(relation_key);
                 }
@@ -259,7 +273,7 @@ pub(crate) fn sql_key(
                     let term_identity = if sql_is_generic_label(&term.label, &term.node_type) {
                         sql_normalize_identifier(&node.label)
                     } else {
-                        sql_normalize_term_identity(&term.label)
+                        sql_term_identity(term)
                     };
                     let mut key = stmt.clone();
                     key.push("field".into());
@@ -288,7 +302,7 @@ pub(crate) fn sql_key(
                     }
                 }
                 let identity = if !sql_is_generic_label(&node.label, &node_type) {
-                    sql_normalize_term_identity(&node.label)
+                    sql_term_identity(node)
                 } else {
                     sql_normalize_identifier(&field.label)
                 };
@@ -364,13 +378,15 @@ pub(crate) fn augment_sql_query_matching<'a>(
     }
     let old_by_id = semantic_node_refs_by_id_with_root(old_tree);
     let new_by_id = semantic_node_refs_by_id_with_root(new_tree);
+    let old_ordinals = sql_statement_ordinals(old_tree);
     let old_keys: HashMap<&str, Vec<String>> = old_by_id
         .iter()
-        .filter_map(|(id, node)| sql_key(node, &old_by_id, old_tree).map(|k| (*id, k)))
+        .filter_map(|(id, node)| sql_key(node, &old_by_id, old_tree, &old_ordinals).map(|k| (*id, k)))
         .collect();
+    let new_ordinals = sql_statement_ordinals(new_tree);
     let new_keys: HashMap<&str, Vec<String>> = new_by_id
         .iter()
-        .filter_map(|(id, node)| sql_key(node, &new_by_id, new_tree).map(|k| (*id, k)))
+        .filter_map(|(id, node)| sql_key(node, &new_by_id, new_tree, &new_ordinals).map(|k| (*id, k)))
         .collect();
 
     let mut result: Vec<MatchPair<'a>> = Vec::new();
@@ -427,7 +443,41 @@ pub(crate) fn augment_sql_query_matching<'a>(
         matched_new.insert(new_node.id.clone());
         result.push(MatchPair { old_node, new_node });
     }
+    // Parts with equal spelling-free hashes in the same place are the same, whatever the
+    // heuristics above made of repeated names (`FROM t x, t y`) (#382).
+    let mut same = Vec::new();
+    pair_identical_parts(old_tree, new_tree, &mut same);
+    let same_old: HashSet<&str> = same.iter().map(|p| p.old_node.id.as_str()).collect();
+    let same_new: HashSet<&str> = same.iter().map(|p| p.new_node.id.as_str()).collect();
+    result.retain(|p| {
+        !same_old.contains(p.old_node.id.as_str()) && !same_new.contains(p.new_node.id.as_str())
+    });
+    result.extend(same);
     result
+}
+
+/// Pairs, node by node, the equal subtrees of `old` and `new`, going down through nodes that
+/// differ while their children still line up: by position, or by hash in order.
+fn pair_identical_parts<'a>(old: &'a SemanticNode, new: &'a SemanticNode, pairs: &mut Vec<MatchPair<'a>>) {
+    if old.structural_hash == new.structural_hash {
+        pairs.push(MatchPair { old_node: old, new_node: new });
+    } else if old.node_type != new.node_type {
+        return;
+    }
+    if old.children.len() == new.children.len() {
+        for (old, new) in old.children.iter().zip(&new.children) {
+            pair_identical_parts(old, new, pairs);
+        }
+        return;
+    }
+    let mut rest = new.children.iter();
+    for old in &old.children {
+        let mut ahead = rest.clone();
+        if let Some(new) = ahead.find(|new| new.structural_hash == old.structural_hash) {
+            pair_identical_parts(old, new, pairs);
+            rest = ahead;
+        }
+    }
 }
 
 /// python query_profiles.augment_query_profile_changes (sql): demote same-key MOVEs (a clause
@@ -447,15 +497,25 @@ pub(crate) fn augment_sql_query_changes_drafts<'a>(
     if language != "sql" {
         return;
     }
+    // Equal hashes with different labels are one thing spelled twice, or an alias rename, which is
+    // reported once below (#382).
+    changes.retain(|change| match (change.old_node, change.new_node) {
+        (Some(old), Some(new)) if change.change_type == "MODIFICATION" => {
+            old.structural_hash != new.structural_hash
+        }
+        _ => true,
+    });
     let old_by_id = semantic_node_refs_by_id_with_root(old_tree);
     let new_by_id = semantic_node_refs_by_id_with_root(new_tree);
+    let old_ordinals = sql_statement_ordinals(old_tree);
     let old_keys: HashMap<&str, Vec<String>> = old_by_id
         .iter()
-        .filter_map(|(id, node)| sql_key(node, &old_by_id, old_tree).map(|k| (*id, k)))
+        .filter_map(|(id, node)| sql_key(node, &old_by_id, old_tree, &old_ordinals).map(|k| (*id, k)))
         .collect();
+    let new_ordinals = sql_statement_ordinals(new_tree);
     let new_keys: HashMap<&str, Vec<String>> = new_by_id
         .iter()
-        .filter_map(|(id, node)| sql_key(node, &new_by_id, new_tree).map(|k| (*id, k)))
+        .filter_map(|(id, node)| sql_key(node, &new_by_id, new_tree, &new_ordinals).map(|k| (*id, k)))
         .collect();
     let old_key_set: HashSet<&Vec<String>> = old_keys.values().collect();
     let new_key_set: HashSet<&Vec<String>> = new_keys.values().collect();
@@ -626,6 +686,19 @@ pub(crate) fn augment_sql_query_changes_drafts<'a>(
     }
     changes.extend(recovered);
     suppress_sql_clause_modifications_explained_by_children(changes);
+    for rename in sql_spelling::alias_renames(old_tree, new_tree) {
+        changes.push(ChangeDraft {
+            change_type: "REFACTORING",
+            old_node: Some(rename.old),
+            new_node: Some(rename.new),
+            old_index: None,
+            new_index: None,
+            confidence: 0.95,
+            description: format!("Rename alias '{}' -> '{}'", rename.old.label, rename.new.label),
+            refactoring_kind: Some("RENAME_VARIABLE"),
+            text_diff: None,
+        });
+    }
 }
 
 /// A clause MODIFICATION (`from('FROM users WHERE active = 1') -> from('FROM users u LEFT JOIN

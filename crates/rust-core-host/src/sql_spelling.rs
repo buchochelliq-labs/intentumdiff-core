@@ -1,0 +1,304 @@
+//! What a SQL node says, apart from how it is spelled (core#382).
+//!
+//! The SQL component exports the parts of a statement that carry names and values. Keywords are
+//! not exported: they only reach the component's hash, in the letter case they were typed in, and
+//! together with block comments. So `select` for `SELECT` looked like a change to every clause it
+//! touched, while removing `NOT NULL` changed a hash that nothing reported.
+//!
+//! This pass gives every node a hash of its own source tokens and its children's hashes. Keywords
+//! and standard function names compare without letter case, comments and layout do not count, and
+//! quoted text and every other name compare exactly. Labels keep the author's spelling.
+use crate::operator_tokens::OPERATOR_NODE_TYPE;
+use crate::*;
+
+/// Functions whose name no mainstream dialect compares by letter case. Other function names are
+/// left exact, because some dialects do compare a user's own functions that way.
+const STANDARD_FUNCTIONS: &[&str] = &[
+    "ABS", "AVG", "CAST", "CEIL", "CEILING", "COALESCE", "CONCAT", "COUNT", "CURRENT_DATE",
+    "CURRENT_TIMESTAMP", "DATE_TRUNC", "DENSE_RANK", "EXTRACT", "FIRST_VALUE", "FLOOR", "GREATEST",
+    "LAG", "LAST_VALUE", "LEAD", "LEAST", "LENGTH", "LOWER", "MAX", "MIN", "NOW", "NTILE",
+    "NULLIF", "RANK", "REPLACE", "ROUND", "ROW_NUMBER", "SUBSTRING", "SUM", "TRIM", "UPPER",
+];
+
+pub(crate) fn applies(language: &str) -> bool {
+    language == "sql"
+}
+
+/// Splits SQL text into tokens without layout or comments. Unquoted words are upper-cased, so
+/// pass only text whose words are keywords. `None` when a comment or quote does not close.
+fn tokens(source: &str) -> Option<Vec<String>> {
+    let mut result = Vec::new();
+    let mut i = 0;
+    while let Some(ch) = source[i..].chars().next() {
+        let rest = &source[i..];
+        let len = if ch.is_whitespace() {
+            i += ch.len_utf8();
+            continue;
+        } else if rest.starts_with("--") {
+            i += rest.find('\n').unwrap_or(rest.len());
+            continue;
+        } else if rest.starts_with("/*") {
+            i += 2 + rest[2..].find("*/")? + 2;
+            continue;
+        } else if matches!(ch, '\'' | '"' | '`' | '[') {
+            // A doubled quote inside is read as two literals side by side, which compares equal
+            // exactly when the text does.
+            let close = if ch == '[' { ']' } else { ch };
+            1 + rest[1..].find(close)? + 1
+        } else if ch.is_alphanumeric() || ch == '_' {
+            rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len())
+        } else {
+            ch.len_utf8()
+        };
+        let raw = &rest[..len];
+        // Whether the last statement ends in `;` is punctuation.
+        if raw != ";" {
+            let word = ch.is_alphanumeric() || ch == '_';
+            result.push(if word { raw.to_uppercase() } else { raw.to_owned() });
+        }
+        i += len;
+    }
+    Some(result)
+}
+
+struct Text<'a> {
+    source: &'a str,
+    lines: Vec<usize>,
+}
+
+impl<'a> Text<'a> {
+    fn new(source: &'a str) -> Self {
+        Self { source, lines: rust_line_offsets(source) }
+    }
+
+    fn span(&self, position: &NodePosition) -> Option<(usize, usize)> {
+        let at = |line, col| rust_offset_from_line_col(self.source, &self.lines, line, col);
+        let start = at(position.start_line, position.start_col)?;
+        let end = at(position.end_line, position.end_col)?;
+        (start <= end).then_some((start, end))
+    }
+
+    /// The tokens the node owns itself: one list before, between and after its children.
+    fn own_tokens(&self, node: &SemanticNode) -> Option<Vec<Vec<String>>> {
+        let (mut cursor, end) = self.span(&node.position)?;
+        let mut result = Vec::with_capacity(node.children.len() + 1);
+        for child in &node.children {
+            let (from, to) = self.span(&child.position)?;
+            if from < cursor || to > end {
+                return None;
+            }
+            result.push(tokens(&self.source[cursor..from])?);
+            cursor = to;
+        }
+        result.push(tokens(&self.source[cursor..end])?);
+        Some(result)
+    }
+}
+
+/// A leaf the component labelled with its own text is a name or a value and compares exactly.
+/// The rest are keywords: data types, values such as `NULL`, and a statement whose node covers
+/// only its verb (`delete('DELETE')`).
+fn leaf_is_exact(node: &SemanticNode, text: &str) -> bool {
+    node.label == text
+        && (node.node_type == "identifier" || !text.eq_ignore_ascii_case(&node.node_type))
+        && !matches!(text.to_ascii_uppercase().as_str(), "NULL" | "TRUE" | "FALSE" | "DEFAULT")
+        && node.node_type != OPERATOR_NODE_TYPE
+}
+
+fn is_standard_function(node: &SemanticNode) -> bool {
+    node.children.len() == 1
+        && node.children[0].children.is_empty()
+        && STANDARD_FUNCTIONS.contains(&node.children[0].label.to_ascii_uppercase().as_str())
+}
+
+/// What an identifier leaf stands for, as far as spelling is concerned.
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    Other,
+    StandardFunction,
+    /// A table alias: where it is declared (`FROM t x`) or used as a qualifier (`x.a`, `x.*`).
+    Alias,
+}
+
+fn child_role(parent: &SemanticNode, index: usize, role: Role) -> Role {
+    let child = &parent.children[index];
+    match (parent.node_type.as_str(), child.node_type.as_str()) {
+        ("invocation", "object_reference") if index == 0 && is_standard_function(child) => Role::StandardFunction,
+        ("relation", "identifier") => Role::Alias,
+        ("field" | "all_fields", "object_reference") if child.children.len() == 1 => Role::Alias,
+        ("object_reference", "identifier") => role,
+        _ => Role::Other,
+    }
+}
+
+fn normalize(node: &mut SemanticNode, text: &Text<'_>, role: Role, aliases: &HashMap<String, String>) {
+    for index in 0..node.children.len() {
+        let role = child_role(node, index, role);
+        normalize(&mut node.children[index], text, role, aliases);
+    }
+    let own = if node.children.is_empty() {
+        text.span(&node.position).and_then(|(start, end)| {
+            let raw = &text.source[start..end];
+            if role == Role::StandardFunction || !leaf_is_exact(node, raw) {
+                tokens(raw).map(|own| vec![own])
+            } else if role == Role::Alias {
+                Some(vec![vec![aliases.get(raw).cloned().unwrap_or_else(|| raw.to_owned())]])
+            } else {
+                Some(vec![vec![raw.to_owned()]])
+            }
+        })
+    } else {
+        text.own_tokens(node)
+    };
+    let own = match own {
+        Some(own) => format!("{own:?}"),
+        // Without a trustworthy span, the component's own hash is the only evidence left.
+        None => node.structural_hash.clone(),
+    };
+    node.structural_hash = synthetic_structural_hash(&node.node_type, &own, &node.children);
+}
+
+/// Replaces the hashes of both trees with spelling-free ones. Run after operator recovery.
+/// A renamed table alias hashes as its new name, so only [`alias_renames`] reports it.
+pub(crate) fn normalize_hashes(
+    old: &mut SemanticNode,
+    new: &mut SemanticNode,
+    old_source: &str,
+    new_source: &str,
+    language: &str,
+) {
+    if !applies(language) {
+        return;
+    }
+    let mut by_statement: HashMap<usize, HashMap<String, String>> = HashMap::new();
+    for rename in alias_renames(old, new) {
+        by_statement
+            .entry(rename.statement)
+            .or_default()
+            .insert(rename.old.label.clone(), rename.new.label.clone());
+    }
+    for (tree, source, renames) in [(old, old_source, &by_statement), (new, new_source, &HashMap::new())] {
+        let (text, none) = (Text::new(source), HashMap::new());
+        for (index, child) in tree.children.iter_mut().enumerate() {
+            normalize(child, &text, Role::Other, renames.get(&index).unwrap_or(&none));
+        }
+        let own = text.own_tokens(tree).map_or_else(|| tree.structural_hash.clone(), |own| format!("{own:?}"));
+        tree.structural_hash = synthetic_structural_hash(&tree.node_type, &own, &tree.children);
+    }
+}
+
+pub(crate) struct AliasRename<'a> {
+    /// Position of the statement in its file.
+    statement: usize,
+    pub(crate) old: &'a SemanticNode,
+    pub(crate) new: &'a SemanticNode,
+}
+
+/// `(table, alias)` of every declaration, and every name used as an alias, in one statement.
+fn alias_scope(statement: &SemanticNode) -> (Vec<(String, &SemanticNode)>, HashSet<&str>) {
+    fn walk<'a>(
+        node: &'a SemanticNode,
+        role: Role,
+        declared: &mut Vec<(String, &'a SemanticNode)>,
+        names: &mut HashSet<&'a str>,
+    ) {
+        for (index, child) in node.children.iter().enumerate() {
+            let role = child_role(node, index, role);
+            if child.node_type == "identifier" && role == Role::Alias {
+                names.insert(&child.label);
+                if node.node_type == "relation" {
+                    let table = node.children.first().filter(|t| t.node_type == "object_reference");
+                    let table = table.map(|t| t.children.iter().map(|part| part.label.as_str())
+                        .collect::<Vec<_>>().join("."));
+                    declared.push((table.unwrap_or_default(), child));
+                }
+            }
+            walk(child, role, declared, names);
+        }
+    }
+    let (mut declared, mut names) = (Vec::new(), HashSet::new());
+    walk(statement, Role::Other, &mut declared, &mut names);
+    (declared, names)
+}
+
+/// Table aliases renamed throughout a statement: the old name is gone, the new name was not used
+/// before, and both stand for the same table. Anything less certain stays an ordinary change.
+pub(crate) fn alias_renames<'a>(old: &'a SemanticNode, new: &'a SemanticNode) -> Vec<AliasRename<'a>> {
+    if old.children.len() != new.children.len() {
+        return Vec::new(); // Statements were added or removed, so position does not pair them.
+    }
+    let mut result = Vec::new();
+    for (statement, (old, new)) in old.children.iter().zip(&new.children).enumerate() {
+        let ((old_declared, old_names), (new_declared, new_names)) = (alias_scope(old), alias_scope(new));
+        let gone: Vec<_> = old_declared.iter().filter(|(_, a)| !new_names.contains(a.label.as_str())).collect();
+        let added: Vec<_> = new_declared.iter().filter(|(_, a)| !old_names.contains(a.label.as_str())).collect();
+        for (table, alias) in &gone {
+            let same = |list: &[&(String, &'a SemanticNode)]| list.iter().filter(|(t, _)| t == table).count();
+            // One declaration on each side for the table, and one for the name.
+            if table.is_empty() || same(&gone) != 1 || same(&added) != 1
+                || old_declared.iter().filter(|(_, a)| a.label == alias.label).count() != 1
+            {
+                continue;
+            }
+            let Some((_, to)) = added.iter().find(|(t, _)| t == table) else { continue };
+            if new_declared.iter().filter(|(_, a)| a.label == to.label).count() == 1 {
+                result.push(AliasRename { statement, old: alias, new: to });
+            }
+        }
+    }
+    result
+}
+
+/// Describes an edit to the tokens a node owns itself: `Remove 'NOT NULL' from column_definition`.
+/// `None` when those are the same, or the edit is not one run of tokens.
+pub(crate) fn own_token_edit(
+    old: &SemanticNode,
+    new: &SemanticNode,
+    old_source: &str,
+    new_source: &str,
+) -> Option<String> {
+    let old_own = Text::new(old_source).own_tokens(old)?;
+    let new_own = Text::new(new_source).own_tokens(new)?;
+    if old_own.len() != new_own.len() {
+        return None;
+    }
+    let mut edits = old_own.iter().zip(&new_own).filter(|(a, b)| a != b);
+    let (a, b) = edits.next()?;
+    if edits.next().is_some() {
+        return None;
+    }
+    let head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| x == y).count();
+    let (gone, added) = (a[head..a.len() - tail].join(" "), b[head..b.len() - tail].join(" "));
+    let place = if new.label.is_empty() || new.label == new.node_type {
+        new.node_type.clone()
+    } else {
+        format!("{}('{}')", new.node_type, new.label)
+    };
+    Some(match (gone.is_empty(), added.is_empty()) {
+        (false, true) => format!("Remove '{gone}' from {place}"),
+        (true, false) => format!("Add '{added}' to {place}"),
+        _ => format!("Change '{gone}' to '{added}' in {place}"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tokens;
+
+    #[test]
+    fn tokens_ignore_case_layout_and_comments_but_not_quotes() {
+        let all = |s: &str| tokens(s).expect("closed");
+        assert_eq!(all("select /* x */ From\n-- y\n t;"), ["SELECT", "FROM", "T"]);
+        assert_eq!(all("'It''s' \"A\" [B c] `D`"), ["'It'", "'s'", "\"A\"", "[B c]", "`D`"]);
+        assert_eq!(all("'-- a' \"/* b */\""), ["'-- a'", "\"/* b */\""]);
+        assert_eq!(all("é_1 <> ß"), ["É_1", "<", ">", "SS"]);
+        assert!(tokens("/* open").is_none());
+        assert!(tokens("'open").is_none());
+        assert_eq!(all(""), Vec::<String>::new());
+    }
+}
+
+#[cfg(all(test, feature = "tier-c-wasm"))]
+#[path = "sql_spelling_source_tests.rs"]
+mod sql_spelling_source_tests;

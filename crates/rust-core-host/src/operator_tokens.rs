@@ -107,6 +107,8 @@ pub(crate) enum CommentStyle {
     Hash,
     /// `-- ...`
     DashDash,
+    /// `/* ... */` in a language where `//` is not a comment
+    Block,
 }
 
 pub(crate) fn comment_styles(language: &str) -> &'static [CommentStyle] {
@@ -115,7 +117,8 @@ pub(crate) fn comment_styles(language: &str) -> &'static [CommentStyle] {
         "python" | "ruby" | "r" | "elixir" | "perl" | "bash" | "shell" | "sh" | "powershell"
         | "nim" | "julia" | "crystal" | "coffeescript" | "tcl" | "cmake" | "makefile" | "make"
         | "yaml" | "toml" | "dockerfile" => &[Hash],
-        "sql" | "tsql" | "plsql" | "lua" | "haskell" | "elm" | "ada" | "purescript" => &[DashDash],
+        "sql" | "tsql" | "plsql" => &[DashDash, Block],
+        "lua" | "haskell" | "elm" | "ada" | "purescript" => &[DashDash],
         "php" | "puppet" => &[Slash, Hash],
         _ => &[Slash],
     }
@@ -145,7 +148,7 @@ fn comment_spans(gap: &str, language: &str) -> Vec<(usize, usize)> {
         for style in styles {
             end = match style {
                 CommentStyle::Slash if rest.starts_with("//") => Some(rest.find('\n').unwrap_or(rest.len())),
-                CommentStyle::Slash if rest.starts_with("/*") => {
+                CommentStyle::Slash | CommentStyle::Block if rest.starts_with("/*") => {
                     Some(rest.find("*/").map(|e| e + 2).unwrap_or(rest.len()))
                 }
                 CommentStyle::Hash if rest.starts_with('#') => Some(rest.find('\n').unwrap_or(rest.len())),
@@ -208,8 +211,13 @@ fn located_operator_tokens_in_gap(
                 end = idx + next.len_utf8();
                 chars.next();
             }
-            let word = &cleaned[start..end];
-            if WORD_OPERATORS.contains(&word) || keywords.contains(&word) {
+            // SQL keywords are written in any letter case; one spelling keeps `and` equal to `AND`.
+            let upper = language == "sql";
+            let folded = cleaned[start..end].to_lowercase();
+            let word = if upper { folded.as_str() } else { &cleaned[start..end] };
+            if upper && WORD_OPERATORS.contains(&word) {
+                out.push((start, word.to_uppercase()));
+            } else if WORD_OPERATORS.contains(&word) || keywords.contains(&word) {
                 out.push((start, word.to_owned()));
             }
         }

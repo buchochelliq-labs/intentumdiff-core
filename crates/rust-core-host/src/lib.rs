@@ -1559,6 +1559,7 @@ use keyed_data::*;
 
 mod sql_profile;
 use sql_profile::*;
+mod sql_spelling;
 
 /// Per-stage finalize routing (issue #57): run the SAME refine + finalize pipeline the
 /// certified batch uses, from caller-provided semantic trees. This is the retirement path
@@ -1584,6 +1585,8 @@ fn finalize_review_impl(
     // Idempotent for trees whose labels already carry the operator. Retire with core#230.
     operator_tokens::recover_operator_tokens(&mut old_tree, old_source, language);
     operator_tokens::recover_operator_tokens(&mut new_tree, new_source, language);
+    // #382: SQL hashes leave out keyword case and comments, and include every keyword.
+    sql_spelling::normalize_hashes(&mut old_tree, &mut new_tree, old_source, new_source, language);
     // #275: ATX heading level and optional closing sequence are re-derived from the heading
     // line (the components drop the level and keep `#` closers in the label).
     atx_heading::normalize_atx_headings(&mut old_tree, old_source, language);
@@ -9114,7 +9117,11 @@ fn generate_edit_script_with_diagnostics_indexed_source_aware<'a>(
     });
     measure_value_optional(probe.as_deref_mut(), "rust_edit_update_generation", || {
         for pair in matching {
-            if pair.old_node.label != pair.new_node.label || should_report_structural_update(pair)
+            // A SQL label is source text, so it differs by spelling alone; its hash does not (#382).
+            let respelled = sources.is_some_and(|(_, _, language)| sql_spelling::applies(language))
+                && pair.old_node.structural_hash == pair.new_node.structural_hash;
+            if (pair.old_node.label != pair.new_node.label && !respelled)
+                || should_report_structural_update(pair)
                 || sources.is_some_and(|(old, new, language)| opaque_payload::changed(
                     pair.old_node, pair.new_node, old, new, language)) {
                 let kind = if update_looks_moved(
