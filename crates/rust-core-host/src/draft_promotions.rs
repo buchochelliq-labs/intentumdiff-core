@@ -1276,30 +1276,69 @@ pub(crate) fn promote_moved_empty_read_condition_updates<'a>(changes: &mut Vec<C
     changes.extend(additions);
 }
 
+/// The functions that are the same function on both sides. A name alone does not say so: every
+/// class may have its own `__init__`. A function pairs with the one the matcher gave it, unless
+/// that one is still in its own class: then the matcher crossed two classes. Any other function
+/// pairs with the one of the same name in the same class or function, when that is the only one
+/// there on both sides (overloads are not).
+fn same_function_pairs<'a>(
+    old_tree: &'a SemanticNode,
+    new_tree: &'a SemanticNode,
+    matching: &[MatchPair<'_>],
+) -> Vec<(&'a SemanticNode, &'a SemanticNode)> {
+    type Scoped = (Vec<(String, String)>, String);
+    fn scoped<'n>(tree: &'n SemanticNode) -> Vec<(Scoped, &'n SemanticNode)> {
+        let index = TreeIndex::new(tree);
+        function_nodes(tree)
+            .into_iter()
+            .map(|node| ((crate::callable_renames::scope_path(&index, node), node.label.clone()), node))
+            .collect()
+    }
+    fn by_scope<'k, 'n>(functions: &'k [(Scoped, &'n SemanticNode)]) -> HashMap<&'k Scoped, Vec<&'n SemanticNode>> {
+        let mut named: HashMap<&Scoped, Vec<&SemanticNode>> = HashMap::new();
+        for (scope, node) in functions {
+            named.entry(scope).or_default().push(node);
+        }
+        named
+    }
+    let (old_functions, new_functions) = (scoped(old_tree), scoped(new_tree));
+    let (old_scopes, new_scopes) = (by_scope(&old_functions), by_scope(&new_functions));
+    let old_by_id: HashMap<&str, &(Scoped, &SemanticNode)> =
+        old_functions.iter().map(|function| (function.1.id.as_str(), function)).collect();
+    let old_of: HashMap<&str, &str> =
+        matching.iter().map(|p| (p.new_node.id.as_str(), p.old_node.id.as_str())).collect();
+    new_functions
+        .iter()
+        .filter_map(|(scope, new_node)| {
+            let matched = old_of
+                .get(new_node.id.as_str())
+                .and_then(|id| old_by_id.get(id))
+                .filter(|(old_scope, _)| {
+                    old_scope == scope || (old_scope.1 == scope.1 && !new_scopes.contains_key(old_scope))
+                })
+                .map(|(_, old_node)| *old_node);
+            let only_one = || match (old_scopes.get(scope)?.as_slice(), new_scopes[scope].as_slice()) {
+                ([old_node], [_]) => Some(*old_node),
+                _ => None,
+            };
+            Some((matched.or_else(only_one)?, *new_node))
+        })
+        .collect()
+}
+
 pub(crate) fn promote_python_signature_changes_from_sources<'a>(
     changes: &mut Vec<ChangeDraft<'a>>,
     old_tree: &'a SemanticNode,
     new_tree: &'a SemanticNode,
     old_source: &str,
     new_source: &str,
+    matching: &[MatchPair<'_>],
 ) {
-    let mut old_functions: HashMap<&str, Vec<&SemanticNode>> = HashMap::new();
-    for node in function_nodes(old_tree) {
-        old_functions
-            .entry(node.label.as_str())
-            .or_default()
-            .push(node);
-    }
     let mut additions = Vec::new();
-    for new_node in function_nodes(new_tree) {
-        let Some(candidates) = old_functions.get(new_node.label.as_str()) else {
+    for (old_node, new_node) in same_function_pairs(old_tree, new_tree, matching) {
+        if !function_signature_changed_by_annotation(old_node, new_node, old_source, new_source) {
             continue;
-        };
-        let Some(old_node) = candidates.iter().copied().find(|old_node| {
-            function_signature_changed_by_annotation(old_node, new_node, old_source, new_source)
-        }) else {
-            continue;
-        };
+        }
         if change_pair_exists_drafts(
             changes,
             "REFACTORING",
@@ -1655,6 +1694,8 @@ pub(crate) fn function_signature_changed_by_annotation(
     let Some(new_line) = source_line(new_source, new_node.position.start_line) else {
         return false;
     };
+    // A body on the same line (`def f(a): ...`) is not part of the signature.
+    let (old_line, new_line) = (without_inline_body(old_line), without_inline_body(new_line));
     if old_line.trim() == new_line.trim() || !old_line.trim_start().starts_with("def ") {
         return false;
     }
@@ -1664,6 +1705,20 @@ pub(crate) fn function_signature_changed_by_annotation(
     let old_annotation_score = old_line.matches("->").count() + old_line.matches(": ").count();
     let new_annotation_score = new_line.matches("->").count() + new_line.matches(": ").count();
     new_annotation_score > old_annotation_score
+}
+
+/// A `def` line up to and with the colon that ends its signature.
+fn without_inline_body(line: &str) -> &str {
+    let mut depth = 0i32;
+    for (at, c) in line.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ':' if depth == 0 => return &line[..=at],
+            _ => {}
+        }
+    }
+    line
 }
 
 pub(crate) fn source_line(source: &str, line: u32) -> Option<&str> {

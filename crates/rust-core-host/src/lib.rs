@@ -9863,7 +9863,7 @@ fn finalize_python_review_drafts<'a>(
     probed!(changes, "promote_same_id_identifier_renames", promote_same_id_identifier_renames_from_add_delete_drafts(changes, old_tree, new_tree));
     probed!(changes, "promote_clojure_defn_parameter_renames", promote_clojure_defn_parameter_renames(changes, old_tree, new_tree, language));
     probed!(changes, "promote_python_signature_changes", promote_python_signature_changes_from_sources(
-        changes, old_tree, new_tree, old_source, new_source,
+        changes, old_tree, new_tree, old_source, new_source, matching,
     ));
     probed!(changes, "promote_signature_changes_from_annotations", promote_signature_changes_from_annotations_drafts(
         changes, old_tree, new_tree,
