@@ -60,11 +60,11 @@ and 382 in intentumdiff, and 503 in rich. Overloads count once.
 
 | Package | Methods | Both | Pyright only | Graph only | Time |
 |---|---:|---:|---:|---:|---:|
-| rich | 490 | 1,108 | 251 | 140 | 0.6 s |
+| rich | 490 | 1,108 | 251 | 162 | 0.6 s |
 | click | 269 | 316 | 51 | 3 | 0.2 s |
 | intentumdiff (Python) | 382 | 377 | 85 | 1 | 0.4 s |
 
-The functions measured above gave the same counts as before, except that rich has 7 more uses only
+The functions measured above gave the same counts as before, except that rich has 11 more uses only
 the graph finds, each through a second name for a function (`_cell_len = cell_len`).
 
 **How the method was called.** Found, of those Pyright lists:
@@ -82,8 +82,8 @@ the graph finds, each through a second name for a function (`_cell_len = cell_le
 (`self.console = console or get_console()`). 36 are the method's own other declarations (overloads
 and property setters), which are not uses. The rest are real uses the graph does not find.
 
-**Graph only (144).** Read one by one, all are real uses: 92 are in Windows-only files and 1 in a
-Windows-only branch, which Pyright skips on Linux, and 51 go through a local name
+**Graph only (166).** Read one by one, all are real uses: 92 are in Windows-only files and 1 in a
+Windows-only branch, which Pyright skips on Linux, and 73 go through a second name
 (`get_style = console.get_style`).
 
 **Real history.** The last 150 commits of intentumdiff-python again: 23 methods and 8 classes

@@ -182,6 +182,18 @@ struct Facts {
     syntax_error: bool,
 }
 
+impl Facts {
+    /// Variables and attributes that may be another name for something: each is assigned a path
+    /// that does not end in a call. The number is what `Project::held` takes.
+    fn renamed(&self) -> Vec<(String, usize, Binding)> {
+        let variables = self.scopes.iter().flat_map(|scope| &scope.names).map(|(name, binding)| (name, 0, binding));
+        let attributes = self.classes.values().flat_map(|class| &class.attributes).map(|(name, binding)| (name, 1, binding));
+        variables.chain(attributes)
+            .filter(|(_, _, binding)| binding.values.iter().any(|v| v.path.last().is_some_and(|part| part != CALL)))
+            .map(|(name, own, binding)| (name.clone(), own, binding.clone())).collect()
+    }
+}
+
 struct Reader<'a> {
     source: &'a [u8],
     facts: Facts,
@@ -945,6 +957,10 @@ impl<'a> Project<'a> {
 
     /// What `class.name` stands for, or `None` when neither the class nor its bases have it.
     fn class_member(&mut self, file: usize, class: &str, name: &str, hops: usize) -> Option<Found> {
+        self.own_member(file, class, name, hops).or_else(|| self.inherited(file, class, name, hops))
+    }
+
+    fn own_member(&mut self, file: usize, class: &str, name: &str, hops: usize) -> Option<Found> {
         if hops > MAX_HOPS || self.fuel == 0 { return None; }
         self.fuel -= 1;
         let qualified = format!("{class}.{name}");
@@ -955,8 +971,7 @@ impl<'a> Project<'a> {
         let attribute = info.attributes.get(name).cloned();
         if body.is_none() && attribute.is_none() {
             // A deleted method is no longer in the class it was in.
-            if is_target { return Some(vec![(Entity::Symbol(file, qualified), false)]); }
-            return self.inherited(file, class, name, hops);
+            return is_target.then(|| vec![(Entity::Symbol(file, qualified), false)]);
         }
         let mut found = Found::new();
         for (own, binding) in [body, attribute].into_iter().enumerate() {
@@ -969,13 +984,39 @@ impl<'a> Project<'a> {
     }
 
     fn inherited(&mut self, file: usize, class: &str, name: &str, hops: usize) -> Option<Found> {
-        let bases = self.load(file)?.classes.get(class)?.bases.clone();
-        bases.iter().find_map(|base| {
-            self.resolve(file, base, hops + 1).into_iter().find_map(|(entity, _)| match entity {
-                Entity::Symbol(file, class) => self.class_member(file, &class, name, hops + 1),
-                _ => None,
-            })
-        })
+        let order = self.order(file, class, hops);
+        order.iter().skip(1).find_map(|(file, class)| self.own_member(*file, class, name, hops + 1))
+    }
+
+    /// The class and its bases in the order Python searches them (C3), leaving out bases from
+    /// outside the project.
+    fn order(&mut self, file: usize, class: &str, hops: usize) -> Vec<(usize, String)> {
+        let mut order = vec![(file, class.to_owned())];
+        if hops > MAX_HOPS || self.fuel == 0 { return order; }
+        self.fuel -= 1;
+        let origins = self.load(file).and_then(|f| f.classes.get(class)).map(|c| c.bases.clone()).unwrap_or_default();
+        let mut bases = Vec::new();
+        for origin in &origins {
+            for (entity, _) in self.resolve(file, origin, hops + 1) {
+                let Entity::Symbol(file, class) = entity else { continue };
+                if self.load(file).is_some_and(|f| f.classes.contains_key(&class)) && !bases.contains(&(file, class.clone())) {
+                    bases.push((file, class));
+                }
+            }
+        }
+        let mut lists: Vec<Vec<(usize, String)>> =
+            bases.iter().map(|(file, class)| self.order(*file, class, hops + 1)).collect();
+        lists.push(bases);
+        loop {
+            lists.retain(|list| !list.is_empty());
+            // The first that nothing else puts later. Python refuses classes where there is none.
+            let next = lists.iter().map(|list| &list[0])
+                .find(|head| lists.iter().all(|list| !list[1..].contains(head)))
+                .or_else(|| lists.first().map(|list| &list[0])).cloned();
+            let Some(next) = next else { return order };
+            lists.iter_mut().for_each(|list| list.retain(|class| *class != next));
+            if !order.contains(&next) { order.push(next); }
+        }
     }
 
     /// What `name` means in a scope: Python looks outwards, past any enclosing class body.
@@ -1233,6 +1274,16 @@ fn users(
                     || constructors && found.iter().any(|(entity, _)| project.constructor(entity).is_some())
                 {
                     names.insert(local);
+                }
+            }
+            // `run = cart.add` gives it a second name as well.
+            for (name, own, binding) in project.load(index).map(Facts::renamed).unwrap_or_default() {
+                project.fuel = FUEL;
+                let found = project.held(index, (own, &name), &binding, 0);
+                if project.target(&found).is_some()
+                    || constructors && found.iter().any(|(entity, _)| project.constructor(entity).is_some())
+                {
+                    names.insert(name);
                 }
             }
             if !constructors { continue; }
@@ -1567,8 +1618,21 @@ mod tests {
             assert_eq!(shop("Cart.total", app), ["app.py::bill method [3]"], "{app}");
         }
         // Giving it a second name is a use, and so is each use of that name.
-        assert_eq!(shop("Cart.total", "from shop import Cart\ntotal = Cart.total\ndef bill(c): total(c)\n"),
-            ["app.py:: method [1]", "app.py::bill method [2]"]);
+        for name in ["total", "run"] {
+            let app = format!("from shop import Cart\n{name} = Cart.total\ndef bill(c): {name}(c)\n");
+            assert_eq!(shop("Cart.total", &app), ["app.py:: method [1]", "app.py::bill method [2]"]);
+        }
+        assert_eq!(shop("Cart.total", "from shop import Cart\nclass Bill:\n    def __init__(self, c: Cart): self.run = c.total\n    def go(self): self.run()\n"),
+            ["app.py::Bill.__init__ method [2]", "app.py::Bill.go method [3]"]);
+    }
+
+    #[test]
+    fn bases_are_searched_in_the_order_python_uses() {
+        let source = "class A:\n    def total(self): ...\nclass B(A): ...\nclass C(A):\n    def total(self): ...\nclass D(B, C): ...\n";
+        let users = |name: &str| edges(&graph(("shop.py", name, "signature"),
+            &[("shop.py", source), ("app.py", "from shop import D\ndef bill(): return D().total()\n")]));
+        assert_eq!(users("C.total"), ["app.py::bill method [1]"]);
+        assert_eq!(users("A.total"), Vec::<String>::new());
     }
 
     #[test]
@@ -1609,9 +1673,10 @@ mod tests {
     fn a_constructor_is_used_where_its_class_is_called() {
         let source = "class Base:\n    def __init__(self, x): ...\nclass Cart(Base): ...\nclass Own(Base):\n    def __init__(self): ...\n";
         let app = "from shop import Cart as C, Own\ndef bill(): return C(1)\ndef own(): return Own()\n\
-            def check(x: C): return isinstance(x, C)\nclass Mine(C):\n    def __init__(self): super().__init__(1)\n    @classmethod\n    def two(cls): return Mine\n";
+            def check(x: C): return isinstance(x, C)\nclass Mine(C):\n    def __init__(self): super().__init__(1)\n    @classmethod\n    def two(cls): return Mine\n\
+            Factory = C\ndef make(): return Factory(2)\n";
         assert_eq!(edges(&graph(("shop.py", "Base.__init__", "signature"), &[("shop.py", source), ("app.py", app)])),
-            ["app.py::Mine.__init__ method [5]", "app.py::bill constructor [1]"]);
+            ["app.py::Mine.__init__ method [5]", "app.py::bill constructor [1]", "app.py::make constructor [9]"]);
     }
 
     #[test]
