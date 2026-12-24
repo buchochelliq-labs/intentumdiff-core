@@ -23,6 +23,17 @@ const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_DEPTH: usize = 400;
 /// Re-exports followed for one name before giving up.
 const MAX_HOPS: usize = 32;
+/// Reading nested code recurses up to `MAX_DEPTH`, and a host may call from a thread with little
+/// stack, where running out ends the process. Far more than an unoptimised build needs.
+const STACK_BYTES: usize = 32 * 1024 * 1024;
+
+fn with_own_stack(work: impl FnOnce() -> Result<Value, String> + Send) -> Result<Value, String> {
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().stack_size(STACK_BYTES).spawn_scoped(scope, work)
+            .map_err(|e| format!("could not start the impact graph: {e}"))?;
+        thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
 
 #[derive(Deserialize)]
 struct Request {
@@ -1136,6 +1147,10 @@ fn mentions(source: &str, names: &BTreeSet<String>) -> bool {
 /// Adds two fields to the graph: `other_languages`, the changed files this version cannot
 /// follow, and entries in `not_followed` for changed methods and deleted classes.
 pub fn impact_review_impl(repo_path: &str, old_ref: &str, new_ref: &str, depth: usize) -> Result<Value, String> {
+    with_own_stack(|| review(repo_path, old_ref, new_ref, depth))
+}
+
+fn review(repo_path: &str, old_ref: &str, new_ref: &str, depth: usize) -> Result<Value, String> {
     let rows = crate::git_source::changed_sources(repo_path, old_ref, new_ref)?;
     let mut files: Vec<SourceFile> = crate::git_source::sources_at(repo_path, new_ref, MAX_SOURCE_BYTES, is_python)?
         .into_iter().map(|(path, source)| SourceFile { path, source }).collect();
@@ -1232,7 +1247,7 @@ fn renamed(old_source: &str, new_source: &str, path: &str) -> Vec<(String, Strin
 pub fn impact_graph_impl(request_json: &str) -> Result<Value, String> {
     let request: Request =
         serde_json::from_str(request_json).map_err(|e| format!("invalid impact_graph request: {e}"))?;
-    graph(&request)
+    with_own_stack(|| graph(&request))
 }
 
 /// A function whose users are looked for.
@@ -1900,6 +1915,13 @@ mod tests {
         assert_eq!(found["unread_files"], json!([{"path": "price.py", "code": "syntax_error"}]));
         assert_eq!(found["status"], "partial");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn deeply_nested_code_is_read_from_a_thread_with_little_stack() {
+        let nested = format!("from price import total\nx = {}total(1){}\n", "(".repeat(380), ")".repeat(380));
+        let found = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || users(&nested)).unwrap().join().unwrap();
+        assert_eq!(found, ["app.py:: import [1]"]);
     }
 
     #[test]
