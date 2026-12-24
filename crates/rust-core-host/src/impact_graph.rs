@@ -1016,7 +1016,9 @@ impl<'a> Project<'a> {
         let mut reason = "method";
         if start == 1 {
             let here = self.targets.contains_key(&(file, path[0].clone()));
-            reason = if here { "same_file" } else { "import" };
+            // `add = cart.add`, then `add(1)`.
+            let method = found.iter().any(|(e, _)| matches!(e, Entity::Symbol(_, name) if name.contains('.')));
+            reason = if here { "same_file" } else if method { "method" } else { "import" };
         }
         for next in start..=path.len() {
             if next > own {
@@ -1559,6 +1561,7 @@ mod tests {
             "from shop import Cart\ndef bill(c):\n\n    Cart.total(c)\n",
             "from shop import Cart\nc = Cart()\ndef bill():\n    c.total()\n",
             "from shop import Cart\ndef bill(c: Cart):\n\n    total = c.total\n",
+            "from shop import Cart\ntotal = Cart.total\ndef bill(c):\n    total(c)\n",
             "from shop import Cart\ndef bill():\n    c = Cart(); c = c.next()\n    c.total()\n",
             "from shop import Cart\ndef new() -> Cart: ...\ndef bill():\n    new().total()\n",
         ] {
