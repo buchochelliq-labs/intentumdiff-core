@@ -408,6 +408,38 @@ fn signature_changes_say_what_the_signature_became() {
         'function greet($name)' -> 'function greet(string $name): void'"], "{php:?}");
 }
 
+/// Methods of the same name in different classes are different functions. A change to one method
+/// used to report every pair of same-named methods whose signatures differ, plus a
+/// `Rename variable` for each parameter that differed.
+#[test]
+fn a_signature_change_does_not_compare_methods_of_other_classes() {
+    let source = "class A:\n    def go(self) -> str:\n        return 'a'\n\n    def usage(self, ctx: int) -> list[str]:\n        return []\n\n\n\
+        class B(A):\n    def go(self, ctx: int) -> str:\n        return 'b'\n";
+    let changed = records(&review("a.py", source,
+        &source.replace("ctx: int) -> list", "ctx: int, short: bool) -> list")));
+    assert_eq!(changed, vec!["REFACTORING CHANGE_SIGNATURE Change signature function('usage'): \
+        'def usage(self, ctx: int) -> list[str]' -> 'def usage(self, ctx: int, short: bool) -> list[str]'"], "{changed:?}");
+
+    // The method that did change is compared with itself, not with the first of its name.
+    let changed = records(&review("a.py", source,
+        &source.replace("def go(self, ctx: int) -> str", "def go(self, ctx: int, n: int) -> str")));
+    assert_eq!(changed, vec!["REFACTORING CHANGE_SIGNATURE Change signature function('go'): \
+        'def go(self, ctx: int) -> str' -> 'def go(self, ctx: int, n: int) -> str'"], "{changed:?}");
+
+    // Classes of one shape, where the matcher crosses the two `__init__`s.
+    let old = "class Egg:\n    def __init__(self, foo: str, /, bar=None, egg: int = 1):\n        self.foo = foo\n        self.bar = bar\n\n\n\
+        class Bird:\n    def __init__(self, name, eats, fly=True):\n        self.name = name\n        self.eats = eats\n        self.fly = fly\n";
+    let changed = records(&review("a.py", old,
+        &old.replace("bar=None", "bar: int | None = None").replace("class Bird", "class Dodo")));
+    assert!(!changed.iter().any(|r| r.contains("'eats'") || r.contains("def __init__(self, name, eats, fly=True)' ->")
+        || r.contains("-> 'def __init__(self, name, eats, fly=True)'")), "{changed:?}");
+
+    // The body moved up to the signature's line adds no annotation.
+    let changed = records(&review("a.py", "def f(a: int) -> int:\n    ...\n\n\ndef g(a):\n    return a\n",
+        "def f(a: int) -> int: ...\n\n\ndef g(a): return a\n"));
+    assert!(changed.is_empty(), "{changed:?}");
+}
+
 /// Playground sweep: Lua repeated a rename as a delete plus insert and left a rewritten call
 /// unnamed and in pieces; Java repeated one rename line per method; Go read an inlined
 /// variable as two deletes and an insert.

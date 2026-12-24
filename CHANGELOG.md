@@ -2,6 +2,14 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- Python: changing one method's signature no longer reports methods of the same name in other
+  classes. Each was compared with the first one whose annotations differed, so a five-line edit to
+  `click` gave 69 changes, most of them false `Change signature` and `Rename variable` reports; it now gives 4. Moving
+  `...` or a one-line body up to the `def` line is no longer a signature change either.
+- New live operation `impact`: the impact graph for the served refs, or for `old_ref`, `new_ref`
+  and `depth` in the request. A host passes any request with a single answer to
+  `live_handle_request`, so an operation added to core needs no change in the hosts. It replaces
+  `live_handle_rename_check`, which was not in a release.
 - The impact graph follows methods called on loop variables and items of a collection annotated with
   the class (`for p in self.params`), and on values assigned as `a or b` or `a if test else b` (#378).
 - The impact graph follows methods and classes (#378), for `impact_graph`, `impact_review` and
