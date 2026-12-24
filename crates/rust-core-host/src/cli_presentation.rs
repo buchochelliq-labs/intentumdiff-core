@@ -249,13 +249,17 @@ pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
             }
             let lines: Vec<String> = edge.lines.iter().map(|l| (l + 1).to_string()).collect();
             let (what, style) = match edge.reason.as_str() {
-                "import_statement" => ("import will fail".to_owned(), "red"),
+                "import_statement" if at.name.is_empty() => ("import will fail".to_owned(), "red"),
+                "import_statement" => (format!("import in {} will fail", at.name), "red"),
                 "exported_name" => ("still listed in __all__".to_owned(), "red"),
                 _ if at.name.is_empty() => ("used at the top of the file".to_owned(), ""),
                 _ => (format!("used in {}", at.name), ""),
             };
             let doubt = if edge.confidence == "resolved" { "" } else { " (likely, through import *)" };
-            let further = users.get(at.id.as_str()).filter(|_| edge.reason != "import_statement");
+            // A function that imports the name and also uses it is continued from the use.
+            let used_too = edge.reason == "import_statement" && users.get(edge.used.as_str()).is_some_and(|uses|
+                uses.iter().any(|(other, _)| other.affected == edge.affected && other.reason != "import_statement"));
+            let further = users.get(at.id.as_str()).filter(|_| !used_too);
             // Under the use nearest to the change.
             let nearest = further.is_some_and(|uses| uses[0].0.step == step + 1);
             let again = if further.is_some() && !(nearest && listed_once.insert(at.id.as_str())) { "  (users listed elsewhere)" } else {
@@ -426,6 +430,25 @@ mod tests {
         assert_eq!(lines, ["total signature changed  total.py", "  a.py:1  used in a", "    b.py:1  used in b  (users listed elsewhere)",
             "  b.py:1  used in b", "    C.m.py:1  used in C.m", "    a.py:1  used in a  (users listed elsewhere)", "", "2 places to check in 2 files.",
             "1 more place further on, through those.", "Users of these were not looked for: C.m"], "{out}");
+    }
+
+    #[test]
+    fn impact_goes_on_from_a_function_whose_own_import_fails() {
+        let node = |id: &str, change: Value| json!({"id":id,"file":format!("{id}.py"),"name":id,"change":change});
+        let edge = |step: usize, used: &str, affected: &str, reason: &str, line: usize| json!({"step":step,"used":used,
+            "affected":affected,"reason":reason,"confidence":"resolved","lines":[line]});
+        let show = |edges: Vec<Value>| -> Vec<String> {
+            impact(json!({"nodes":[node("total", json!("deleted")), node("bill", Value::Null), node("send", Value::Null)],
+                "edges":edges,"unread_files":[],"not_followed":[]})).lines().map(|l| l.trim_end().to_owned()).collect()
+        };
+        let import = edge(1, "total", "bill", "import_statement", 1);
+        let caller = edge(2, "bill", "send", "import", 0);
+        assert_eq!(show(vec![import.clone(), caller.clone()]), ["total deleted  total.py",
+            "  bill.py:2  import in bill will fail", "    send.py:1  used in send", "",
+            "1 place to check in 1 file.", "1 more place further on, through those."]);
+        // With a use as well, the callers go under the use, once.
+        assert_eq!(show(vec![import, edge(1, "total", "bill", "import", 2), caller])[1..4],
+            ["  bill.py:2  import in bill will fail", "  bill.py:3  used in bill", "    send.py:1  used in send"]);
     }
 
     #[test]
