@@ -839,7 +839,7 @@ impl<'a> Project<'a> {
             found.push((Entity::Symbol(file, name.to_owned()), false));
         }
         if let Some(binding) = binding {
-            found.extend(self.held(file, name, &binding, hops));
+            found.extend(self.held(file, (0, name), &binding, hops));
         }
         for star in stars {
             if hops > MAX_HOPS { break; }
@@ -850,8 +850,9 @@ impl<'a> Project<'a> {
         found
     }
 
-    /// What a variable, parameter or attribute holds, when the source states its class.
-    fn held(&mut self, file: usize, name: &str, binding: &Binding, hops: usize) -> Found {
+    /// What a variable, parameter or attribute holds, when the source states its class. `own` is
+    /// where its name would be in a path that starts from itself: 0, or 1 after `self`.
+    fn held(&mut self, file: usize, (own, name): (usize, &str), binding: &Binding, hops: usize) -> Found {
         if let Some((class, itself)) = binding.receiver.clone() {
             return vec![(if itself { Entity::Symbol(file, class) } else { Entity::Instance(file, class) }, false)];
         }
@@ -863,7 +864,7 @@ impl<'a> Project<'a> {
         let mut found = Found::new();
         for origin in origins {
             // `node = node.next()` adds nothing to what the other assignments say.
-            if origin.path.len() > 1 && origin.path[..2].iter().any(|part| part == name) { continue; }
+            if origin.path.len() > own + 1 && origin.path[own] == name { continue; }
             let values = self.resolve(file, origin, hops + 1);
             // It may be this instead, whatever this is.
             if values.is_empty() { return Found::new(); }
@@ -958,11 +959,11 @@ impl<'a> Project<'a> {
             return self.inherited(file, class, name, hops);
         }
         let mut found = Found::new();
-        for binding in [body, attribute].into_iter().flatten() {
-            if !found.is_empty() { break; }
+        for (own, binding) in [body, attribute].into_iter().enumerate() {
+            let Some(binding) = binding.filter(|_| found.is_empty()) else { continue };
             found = self.follow(file, &binding.imports, hops);
             found.extend(binding.defined.iter().map(|name| (Entity::Symbol(file, name.clone()), false)));
-            found.extend(self.held(file, name, &binding, hops));
+            found.extend(self.held(file, (own, name), &binding, hops));
         }
         Some(found)
     }
@@ -988,7 +989,7 @@ impl<'a> Project<'a> {
                 if let Some(binding) = scope.names.get(name).cloned() {
                     let mut found = self.follow(file, &binding.imports, hops);
                     found.extend(binding.defined.iter().map(|name| (Entity::Symbol(file, name.clone()), false)));
-                    found.extend(self.held(file, name, &binding, hops));
+                    found.extend(self.held(file, (0, name), &binding, hops));
                     return found;
                 }
             }
@@ -1557,6 +1558,8 @@ mod tests {
             "from shop import Cart as C\ndef bill():\n\n    C().total()\n",
             "from shop import Cart\ndef bill(c):\n\n    Cart.total(c)\n",
             "from shop import Cart\nc = Cart()\ndef bill():\n    c.total()\n",
+            "from shop import Cart\ndef bill(c: Cart):\n\n    total = c.total\n",
+            "from shop import Cart\ndef bill():\n    c = Cart(); c = c.next()\n    c.total()\n",
             "from shop import Cart\ndef new() -> Cart: ...\ndef bill():\n    new().total()\n",
         ] {
             assert_eq!(shop("Cart.total", app), ["app.py::bill method [3]"], "{app}");
