@@ -53,4 +53,42 @@ trail ends. Each took 0.2 to 0.3 s. At depth 3, 17 of the affected nodes were me
 functions, whose own users are not looked for, so the real reach is larger. Depth 1 gave the same
 answer as before this was added on all 150 commits above.
 
-Not measured: methods, classes and any other language.
+## Methods
+
+2026-12-24. The same comparison for every method that is not a `__special__` one: all 283 in click
+and 382 in intentumdiff, and 503 in rich. Overloads count once.
+
+| Package | Methods | Both | Pyright only | Graph only | Time |
+|---|---:|---:|---:|---:|---:|
+| rich | 490 | 1,108 | 251 | 162 | 0.6 s |
+| click | 269 | 316 | 51 | 3 | 0.2 s |
+| intentumdiff (Python) | 382 | 377 | 85 | 1 | 0.4 s |
+
+The functions measured above gave the same counts as before, except that rich has 11 more uses only
+the graph finds, each through a second name for a function (`_cell_len = cell_len`).
+
+**How the method was called.** Found, of those Pyright lists:
+
+| Form | Found |
+|---|---:|
+| `self` and `cls` | 724 of 728 |
+| a parameter annotated with the class | 221 of 221 |
+| the class itself | 189 of 190 |
+| a variable assigned `Class(...)` | 131 of 132 |
+| `super()` | 27 of 27 |
+
+**Pyright only (387).** These are mostly loop variables whose class follows from a container's
+(`for param in self.params`), variables narrowed by `isinstance`, and attributes assigned a choice
+(`self.console = console or get_console()`). 36 are the method's own other declarations (overloads
+and property setters), which are not uses. The rest are real uses the graph does not find.
+
+**Graph only (166).** Read one by one, all are real uses: 92 are in Windows-only files and 1 in a
+Windows-only branch, which Pyright skips on Linux, and 73 go through a second name
+(`get_style = console.get_style`).
+
+**Real history.** The last 150 commits of intentumdiff-python again: 23 methods and 8 classes
+deleted, 3 methods renamed and 9 re-signed. As before there was no edge for anything deleted or
+renamed, so no false alarm. The 9 re-signed methods have 55 edges. All 150 commits are now
+`complete`. Median 0.08 s a commit, at most 5.4 s.
+
+Not measured: constructors, special methods and any other language.

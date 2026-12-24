@@ -271,7 +271,7 @@ pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
         line(&[]);
     }
     if changed.is_empty() {
-        line(&[("No top-level Python function was deleted, renamed or had its signature changed.", "")]);
+        line(&[("No Python function, method or class was deleted, renamed or had its signature changed.", "")]);
     } else if places == 0 {
         line(&[("Nothing found that uses the changed functions.", "")]);
     } else {
@@ -282,13 +282,13 @@ pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
         }
     }
     if !unused.is_empty() { line(&[(&format!("No uses found: {}", listed(&unused)), "dim")]); }
-    for (reason, what) in [("not_a_top_level_function", "Changed methods, not followed"),
-        ("class", "Removed classes, not followed"), ("affected_method_or_class", "Users of these were not looked for")] {
+    for (reason, what) in [("special_method", "Python calls these itself, so uses may be missing"),
+        ("affected_class_or_nested_function", "Users of these were not looked for")] {
         let names: Vec<String> = graph.not_followed.iter().filter(|s| s.reason == reason).map(|s| s.name.clone()).collect();
         if !names.is_empty() { line(&[(&format!("{what}: {}", listed(&names)), "yellow")]); }
     }
     let rest: Vec<String> = graph.not_followed.iter()
-        .filter(|s| !matches!(s.reason.as_str(), "not_a_top_level_function" | "class" | "affected_method_or_class"))
+        .filter(|s| !matches!(s.reason.as_str(), "special_method" | "affected_class_or_nested_function"))
         .map(|s| format!("{} in {} ({})", s.name, s.file, s.reason)).collect();
     if !rest.is_empty() { line(&[(&format!("Not followed: {}", listed(&rest)), "yellow")]); }
     let unread: Vec<String> = graph.unread_files.iter().map(|f| format!("{} ({})", f.path, f.code)).collect();
@@ -410,11 +410,11 @@ mod tests {
             {"id":"a::","file":"app.py","name":"","change":null}, {"id":"a::bill","file":"app.py","name":"bill","change":null}],
             "edges":[{"step":1,"used":"p::total","affected":"a::bill","reason":"import","confidence":"resolved","lines":[4,6]},
                 {"step":1,"used":"p::total","affected":"a::","reason":"import_statement","confidence":"resolved","lines":[0]}],
-            "not_followed":[{"file":"price.py","name":"Cart.add","reason":"not_a_top_level_function"}],
+            "not_followed":[{"file":"price.py","name":"Cart.__len__","reason":"special_method"}],
             "unread_files":[{"path":"bad.py","code":"syntax_error"}],"other_languages":["a.ts"]}));
         let lines: Vec<&str> = out.lines().map(str::trim_end).collect();
         assert_eq!(lines, ["total renamed to sum_up  price.py", "  app.py:1  import will fail", "  app.py:5,7  used in bill", "",
-            "3 places to check in 1 file.", "No uses found: tax (deleted)", "Changed methods, not followed: Cart.add",
+            "3 places to check in 1 file.", "No uses found: tax (deleted)", "Python calls these itself, so uses may be missing: Cart.__len__",
             "Not fully read, so uses may be missing: bad.py (syntax_error)",
             "Changed files that are not Python, not followed: a.ts"], "{out}");
     }
@@ -425,7 +425,7 @@ mod tests {
         let edge = |step: usize, used: &str, affected: &str| json!({"step":step,"used":used,"affected":affected,"reason":"import","confidence":"resolved","lines":[0]});
         let out = impact(json!({"nodes":[node("total", json!("signature")), node("a", Value::Null), node("b", Value::Null), node("C.m", Value::Null)],
             "edges":[edge(1,"total","a"),edge(1,"total","b"),edge(2,"a","b"),edge(2,"b","a"),edge(2,"b","C.m")],"unread_files":[],
-            "not_followed":[{"file":"C.m.py","name":"C.m","reason":"affected_method_or_class"}]}));
+            "not_followed":[{"file":"C.m.py","name":"C.m","reason":"affected_class_or_nested_function"}]}));
         let lines: Vec<&str> = out.lines().map(str::trim_end).collect();
         assert_eq!(lines, ["total signature changed  total.py", "  a.py:1  used in a", "    b.py:1  used in b  (users listed elsewhere)",
             "  b.py:1  used in b", "    C.m.py:1  used in C.m", "    a.py:1  used in a  (users listed elsewhere)", "", "2 places to check in 2 files.",
@@ -454,7 +454,7 @@ mod tests {
     #[test]
     fn impact_says_when_there_was_nothing_to_follow() {
         let empty = json!({"nodes":[],"edges":[],"not_followed":[],"unread_files":[]});
-        assert!(impact(empty).starts_with("No top-level Python function was deleted"));
+        assert!(impact(empty).starts_with("No Python function, method or class was deleted"));
         assert!(render_cli_impact_impl("{}").is_err());
     }
 }
