@@ -2,6 +2,9 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- The impact graph can go past direct users (#378): `depth` on `impact_graph` and `impact_review`,
+  `--depth` on `intentumdiff impact`. The default stays 1. **Edges name the function that is used
+  in `used`, which was `changed`**, and have a `step`.
 - New native CLI command `intentumdiff impact [REPO]` (#378): shows what else uses the functions a
   Git change deleted, renamed, moved or re-signed. Takes `--old`, `--new`, `--staged`,
   `--unpushed` and `--json`.

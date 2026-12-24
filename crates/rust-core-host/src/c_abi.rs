@@ -427,6 +427,7 @@ pub fn dispatch(name: &str, args: &[Value]) -> String {
             arg_str(args, 0, "repo_path")?,
             arg_str(args, 1, "old_ref")?,
             arg_str(args, 2, "new_ref")?,
+            arg_opt_json(args, 3, "depth")?.unwrap_or(1),
         )
         .map(|v| v.to_string()),
         "commit_cross_file_index" => {

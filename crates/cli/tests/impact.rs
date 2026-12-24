@@ -25,7 +25,7 @@ fn a_git_change_is_followed_to_a_file_it_did_not_touch() {
     let repo = std::env::temp_dir().join(format!("intentumdiff-cli-impact-{}-{nonce}", std::process::id()));
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("price.py"), "def total(rows):\n    return sum(rows)\n").unwrap();
-    std::fs::write(repo.join("app.py"), "from price import total\n\ndef bill():\n    return total([1])\n").unwrap();
+    std::fs::write(repo.join("app.py"), "from price import total\n\ndef bill():\n    return total([1])\n\ndef send():\n    return bill()\n").unwrap();
     git(&repo, &["init", "-q"]);
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-qm", "before"]);
@@ -45,6 +45,9 @@ fn a_git_change_is_followed_to_a_file_it_did_not_touch() {
     assert!(edges(&impact(&repo, &["--json"])).is_empty());
     // An explicit commit is compared with the one before it.
     assert_eq!(edges(&impact(&repo, &["--new", "HEAD", "--json"])), users);
+
+    assert_eq!(edges(&impact(&repo, &["--new", "HEAD", "--json", "--depth", "2"])), ["app.py::", "app.py::bill", "app.py::send"]);
+    assert!(!impact(&repo, &["--depth", "0"]).status.success());
 
     let unknown = impact(&repo, &["--old", "nowhere"]);
     assert!(!unknown.status.success());
