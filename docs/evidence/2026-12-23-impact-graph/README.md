@@ -91,4 +91,18 @@ deleted, 3 methods renamed and 9 re-signed. As before there was no edge for anyt
 renamed, so no false alarm. The 9 re-signed methods have 55 edges. All 150 commits are now
 `complete`. Median 0.08 s a commit, at most 5.4 s.
 
+## Loops and choices
+
+2026-12-24. The same methods after following loop variables, items of annotated collections, and
+values assigned as `a or b` or `a if test else b`.
+
+| Package | Both | Pyright only | Graph only |
+|---|---:|---:|---:|
+| rich | 1,165 | 194 | 162 |
+| click | 326 | 41 | 3 |
+| intentumdiff (Python) | 418 | 44 | 2 |
+
+1,909 of 2,188 are found, from 1,801. Two uses only the graph finds are new, one of them of a
+function; both are real. The 150 commits give the same edges as before.
+
 Not measured: constructors, special methods and any other language.

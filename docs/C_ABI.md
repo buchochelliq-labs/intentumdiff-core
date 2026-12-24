@@ -138,8 +138,10 @@ functions end the path, and are listed when a further step was asked for.
 
 A method's use is an edge when the source states the class of what it is called on: `self` and
 `cls`, `super()`, the class itself, a parameter, variable or attribute annotated with the class
-(also `"C"`, `C | None` and `Optional[C]`), one that is only ever assigned `C(...)`, and the result
-of a function or property annotated to return it. Base classes are searched in the order Python
+(also `"C"`, `C | None` and `Optional[C]`), one that is only ever assigned such values (`a or b` and
+`a if test else b` count as both), and the result of a function or property annotated to return it.
+A loop over, or an item of, something annotated `list[C]`, `dict[K, C]` or a similar collection is a
+`C` as well. Base classes are searched in the order Python
 uses, and an override ends the search. A second name (`run = cart.add`) is followed like the first. A changed constructor is used wherever its class, or a subclass that inherits it, is
 called.
 

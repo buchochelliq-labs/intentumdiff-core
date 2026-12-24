@@ -98,7 +98,8 @@ struct Import {
 }
 
 /// An expression written in a scope, as the path that leads to its value. `CALL` stands for a call,
-/// so `Cart(1).add` is `Cart`, `CALL`, `add`. An annotation `x: Cart` is the value `Cart()`.
+/// so `Cart(1).add` is `Cart`, `CALL`, `add`. An annotation `x: Cart` is the value `Cart()`, and
+/// `x: list[Cart]` is `Cart`, `CALL`, `LIST`, from which a loop takes `EACH`.
 #[derive(Clone)]
 struct Origin {
     scope: usize,
@@ -106,6 +107,16 @@ struct Origin {
 }
 
 const CALL: &str = "()";
+/// What a loop takes from the value.
+const EACH: &str = "[each]";
+/// `value[key]`.
+const AT: &str = "[at]";
+/// A collection of the value, or a mapping to it.
+const LIST: &str = "[list]";
+const MAP: &str = "[map]";
+const LISTS: [&str; 17] = ["list", "List", "set", "Set", "frozenset", "FrozenSet", "Sequence", "MutableSequence",
+    "Iterable", "Iterator", "Collection", "Generator", "deque", "Deque", "AbstractSet", "MutableSet", "Reversible"];
+const MAPS: [&str; 7] = ["dict", "Dict", "Mapping", "MutableMapping", "defaultdict", "DefaultDict", "OrderedDict"];
 const CONSTRUCTORS: [&str; 2] = ["__init__", "__new__"];
 
 #[derive(Default, Clone)]
@@ -262,22 +273,53 @@ impl<'a> Reader<'a> {
                 path.push(CALL.to_owned());
                 Some(path)
             }
+            "subscript" => {
+                let mut path = self.origin(node.child_by_field_name("value")?, depth + 1)?;
+                // Part of a list is a list.
+                if node.child_by_field_name("subscript")?.kind() != "slice" { path.push(AT.to_owned()); }
+                Some(path)
+            }
             _ => None,
         }
     }
 
-    /// The class an annotation names: `C`, `"C"`, `C | None` or `Optional[C]`.
+    /// Everything an assigned expression may be: both sides of `a or b` and `a if test else b`.
+    /// `None` when any of them has no path. The value `None` is left out.
+    fn alternatives(&self, node: Node, depth: usize) -> Option<Vec<Vec<String>>> {
+        if depth >= MAX_DEPTH { return None; }
+        let both = |a: Option<Node>, b: Option<Node>| {
+            let mut all = self.alternatives(a?, depth + 1)?;
+            all.extend(self.alternatives(b?, depth + 1)?);
+            Some(all)
+        };
+        match node.kind() {
+            "none" => Some(Vec::new()),
+            "parenthesized_expression" => self.alternatives(node.named_child(0)?, depth + 1),
+            "boolean_operator" if node.child_by_field_name("operator")?.kind() == "or" => {
+                both(node.child_by_field_name("left"), node.child_by_field_name("right"))
+            }
+            // Written `value if test else other`.
+            "conditional_expression" => both(node.named_child(0), node.named_child(2)),
+            _ => Some(vec![self.origin(node, depth)?]),
+        }
+    }
+
+    /// The value an annotation promises: `C`, `"C"`, `C | None`, `Optional[C]`, `list[C]` or `dict[K, C]`.
     fn annotation(&self, node: Node, depth: usize) -> Option<Vec<String>> {
         if depth >= MAX_DEPTH { return None; }
         let inner = |node: Option<Node>| self.annotation(node?, depth + 1);
         match node.kind() {
             "type" | "type_parameter" => inner(node.named_child(0)),
-            "identifier" | "attribute" => self.origin(node, 0),
+            "identifier" | "attribute" => {
+                let mut path = self.origin(node, 0)?;
+                path.push(CALL.to_owned());
+                Some(path)
+            }
             "string" => {
                 let text = self.text(node);
                 let name = text.trim_matches(['"', '\'']).trim_end_matches("| None").trim();
                 let part = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '_');
-                name.split('.').all(part).then(|| name.split('.').map(str::to_owned).collect())
+                name.split('.').all(part).then(|| name.split('.').chain([CALL]).map(str::to_owned).collect())
             }
             "binary_operator" => {
                 let (left, right) = (node.child_by_field_name("left")?, node.child_by_field_name("right")?);
@@ -289,7 +331,24 @@ impl<'a> Reader<'a> {
             }
             "generic_type" | "subscript" => {
                 let of = self.text(node.named_child(0)?);
-                (of == "Optional" || of.ends_with(".Optional")).then(|| inner(node.named_child(1))).flatten()
+                let of = last(&of);
+                // `X[A, B]` holds its arguments in the node itself or in one of their own.
+                let holder = node.named_child(1).filter(|n| n.kind() == "type_parameter").unwrap_or(node);
+                let mut cursor = holder.walk();
+                let skip = usize::from(holder.id() == node.id());
+                let arguments: Vec<Node> = holder.named_children(&mut cursor).skip(skip).collect();
+                let (of, argument) = match of {
+                    "Optional" => return inner(arguments.first().copied()),
+                    "tuple" | "Tuple" if arguments.get(1).is_some_and(|n| self.text(*n) == "...") => (LIST, 0),
+                    _ if LISTS.contains(&of) => (LIST, 0),
+                    _ if MAPS.contains(&of) => (MAP, 1),
+                    _ => return None,
+                };
+                let mut path = inner(arguments.get(argument).copied())?;
+                // One level is enough for real code, and keeps an entity simple.
+                if path.last().is_some_and(|part| part != CALL) { return None; }
+                path.push(of.to_owned());
+                Some(path)
             }
             _ => None,
         }
@@ -297,17 +356,17 @@ impl<'a> Reader<'a> {
 
     /// The value an annotation promises, as an origin.
     fn promised(&self, node: Option<Node>, scope: usize) -> Option<Origin> {
-        let mut path = self.annotation(node?, 0)?;
-        path.push(CALL.to_owned());
-        Some(Origin { scope, path })
+        Some(Origin { scope, path: self.annotation(node?, 0)? })
     }
 
     /// `name = value` or `self.name = value`, with or without an annotation.
     fn assigned(&mut self, left: Node, node: Node, at: At) {
         let declared = self.promised(node.child_by_field_name("type"), at.scope);
         let right = node.child_by_field_name("right");
-        let nothing = right.is_none_or(|n| n.kind() == "none") || node.kind() == "augmented_assignment";
-        let value = right.and_then(|n| self.origin(n, 0)).map(|path| Origin { scope: at.scope, path });
+        let values = match right {
+            Some(right) if node.kind() != "augmented_assignment" => self.alternatives(right, 0),
+            _ => Some(Vec::new()),
+        };
         let binding = if left.kind() == "identifier" {
             let name = self.text(left);
             let binding = self.bind(at.scope, name);
@@ -327,9 +386,26 @@ impl<'a> Reader<'a> {
             class.attributes.entry(name).or_default()
         };
         if declared.is_some() { binding.declared = declared; }
-        match value {
-            Some(value) if !nothing => binding.values.push(value),
-            _ => binding.opaque |= !nothing,
+        match values {
+            Some(values) => binding.values.extend(values.into_iter().map(|path| Origin { scope: at.scope, path })),
+            None => binding.opaque = true,
+        }
+    }
+
+    /// `for left in right`: one name for each value, or a pattern.
+    fn looped(&mut self, node: Node, target: At, source: At) -> Result<(), &'static str> {
+        let Some(left) = node.child_by_field_name("left") else { return Ok(()) };
+        let path = node.child_by_field_name("right").and_then(|n| self.origin(n, 0));
+        match path.filter(|_| left.kind() == "identifier" && node.child(0).is_some_and(|n| n.kind() != "async")) {
+            Some(mut path) => {
+                path.push(EACH.to_owned());
+                let name = self.text(left);
+                let binding = self.bind(target.scope, name);
+                binding.local = true;
+                binding.values.push(Origin { scope: source.scope, path });
+                Ok(())
+            }
+            None => self.target(left, target),
         }
     }
 
@@ -381,9 +457,7 @@ impl<'a> Reader<'a> {
                 for child in node.named_children(&mut cursor) {
                     if child.kind() == "for_in_clause" && std::mem::take(&mut first) {
                         // Python reads the first iterable before it enters the comprehension.
-                        if let Some(left) = child.child_by_field_name("left") {
-                            self.target(left, inside)?;
-                        }
+                        self.looped(child, inside, at)?;
                         self.field(child, "right", at)?;
                     } else {
                         self.walk(child, inside)?;
@@ -408,9 +482,7 @@ impl<'a> Reader<'a> {
                 self.field(node, "right", at)?;
             }
             "for_statement" | "for_in_clause" => {
-                if let Some(left) = node.child_by_field_name("left") {
-                    self.target(left, at)?;
-                }
+                self.looped(node, at, at)?;
                 let mut cursor = node.walk();
                 let left = node.child_by_field_name("left").map(|n| n.id());
                 for child in node.named_children(&mut cursor).filter(|c| Some(c.id()) != left) {
@@ -716,6 +788,9 @@ enum Entity {
     Symbol(usize, String),
     /// An object of a class.
     Instance(usize, String),
+    /// A collection of such objects, and a mapping to them.
+    List(usize, String),
+    Map(usize, String),
 }
 
 /// An entity a name may stand for, and whether a `*` import was needed to get there.
@@ -862,7 +937,7 @@ impl<'a> Project<'a> {
             found.push((Entity::Symbol(file, name.to_owned()), false));
         }
         if let Some(binding) = binding {
-            found.extend(self.held(file, (0, name), &binding, hops));
+            found.extend(self.held(file, 0, (0, name), &binding, hops));
         }
         for star in stars {
             if hops > MAX_HOPS { break; }
@@ -875,7 +950,8 @@ impl<'a> Project<'a> {
 
     /// What a variable, parameter or attribute holds, when the source states its class. `own` is
     /// where its name would be in a path that starts from itself: 0, or 1 after `self`.
-    fn held(&mut self, file: usize, (own, name): (usize, &str), binding: &Binding, hops: usize) -> Found {
+    /// `at` is the scope that binds `name`, 0 for an attribute.
+    fn held(&mut self, file: usize, at: usize, (own, name): (usize, &str), binding: &Binding, hops: usize) -> Found {
         if let Some((class, itself)) = binding.receiver.clone() {
             return vec![(if itself { Entity::Symbol(file, class) } else { Entity::Instance(file, class) }, false)];
         }
@@ -884,27 +960,43 @@ impl<'a> Project<'a> {
             None if binding.opaque => &[],
             None => &binding.values,
         };
+        // `node = node.next()` starts from what the other assignments give. A comprehension reads its
+        // first iterable in the scope around it, so there the same name is another variable.
+        let (again, others): (Vec<_>, Vec<_>) = origins.iter().partition(|origin| {
+            origin.scope >= at && origin.path.len() > own + 1 && origin.path[own] == name
+        });
         let mut found = Found::new();
-        for origin in origins {
-            // `node = node.next()` adds nothing to what the other assignments say.
-            if origin.path.len() > own + 1 && origin.path[own] == name { continue; }
+        for origin in others {
             let values = self.resolve(file, origin, hops + 1);
             // It may be this instead, whatever this is.
             if values.is_empty() { return Found::new(); }
-            for (entity, star) in values {
-                // Reading a property gives its value, not the property.
-                let value = match &entity {
-                    Entity::Symbol(file, name) if self.load(*file).is_some_and(|f| f.properties.contains(name)) => {
-                        self.returned(*file, name, hops + 1)
-                    }
-                    _ => vec![(entity, star)],
-                };
-                for entity in value {
-                    if !found.contains(&entity) { found.push(entity); }
-                }
+            self.hold(values, &mut found, hops);
+        }
+        let before = found.clone();
+        for origin in again {
+            let mut values = before.clone();
+            for part in &origin.path[own + 1..] {
+                values = self.step(&values, part, hops + 1);
             }
+            if values.is_empty() { return Found::new(); }
+            self.hold(values, &mut found, hops);
         }
         found
+    }
+
+    /// Adds values to what a name can be. Reading a property gives its value, not the property.
+    fn hold(&mut self, values: Found, found: &mut Found, hops: usize) {
+        for (entity, star) in values {
+            let value = match &entity {
+                Entity::Symbol(file, name) if self.load(*file).is_some_and(|f| f.properties.contains(name)) => {
+                    self.returned(*file, name, hops + 1)
+                }
+                _ => vec![(entity, star)],
+            };
+            for entity in value {
+                if !found.contains(&entity) { found.push(entity); }
+            }
+        }
     }
 
     fn resolve(&mut self, file: usize, origin: &Origin, hops: usize) -> Found {
@@ -934,13 +1026,22 @@ impl<'a> Project<'a> {
         let mut found = Found::new();
         for (entity, star) in from {
             let next = match entity {
-                Entity::Module(_) if name == CALL => continue,
+                Entity::Instance(file, class) if name == LIST => vec![(Entity::List(*file, class.clone()), false)],
+                Entity::Instance(file, class) if name == MAP => vec![(Entity::Map(*file, class.clone()), false)],
+                Entity::List(file, class) if name == EACH || name == AT => vec![(Entity::Instance(*file, class.clone()), false)],
+                Entity::Map(file, class) if name == AT => vec![(Entity::Instance(*file, class.clone()), false)],
+                // `.values()`: the call after it changes nothing.
+                Entity::Map(file, class) if name == "values" => vec![(Entity::List(*file, class.clone()), false)],
+                Entity::List(..) if name == CALL => vec![(entity.clone(), false)],
+                Entity::List(..) | Entity::Map(..) => continue,
+                Entity::Module(_) | Entity::Instance(..) if [CALL, EACH, AT, LIST, MAP].contains(&name) => continue,
                 Entity::Module(module) => self.member(module, name, hops),
-                Entity::Instance(..) if name == CALL => continue,
                 Entity::Instance(file, class) => self.class_member(*file, class, name, hops).unwrap_or_default(),
                 Entity::Symbol(file, symbol) => {
                     let Some(facts) = self.load(*file) else { continue };
-                    if facts.classes.contains_key(symbol) {
+                    if [EACH, AT, LIST, MAP].contains(&name) && !facts.properties.contains(symbol) {
+                        continue;
+                    } else if facts.classes.contains_key(symbol) {
                         if name == CALL {
                             vec![(Entity::Instance(*file, symbol.clone()), false)]
                         } else {
@@ -989,7 +1090,7 @@ impl<'a> Project<'a> {
             let Some(binding) = binding.filter(|_| found.is_empty()) else { continue };
             found = self.follow(file, &binding.imports, hops);
             found.extend(binding.defined.iter().map(|name| (Entity::Symbol(file, name.clone()), false)));
-            found.extend(self.held(file, (own, name), &binding, hops));
+            found.extend(self.held(file, 0, (own, name), &binding, hops));
         }
         Some(found)
     }
@@ -1041,7 +1142,7 @@ impl<'a> Project<'a> {
                 if let Some(binding) = scope.names.get(name).cloned() {
                     let mut found = self.follow(file, &binding.imports, hops);
                     found.extend(binding.defined.iter().map(|name| (Entity::Symbol(file, name.clone()), false)));
-                    found.extend(self.held(file, (0, name), &binding, hops));
+                    found.extend(self.held(file, at, (0, name), &binding, hops));
                     return found;
                 }
             }
@@ -1053,7 +1154,7 @@ impl<'a> Project<'a> {
     fn target(&self, found: &Found) -> Option<(usize, bool)> {
         found.iter().find_map(|(entity, star)| match entity {
             Entity::Symbol(file, name) => self.targets.get(&(*file, name.clone())).map(|t| (*t, *star)),
-            Entity::Module(_) | Entity::Instance(..) => None,
+            _ => None,
         })
     }
 
@@ -1062,8 +1163,8 @@ impl<'a> Project<'a> {
         let path = &at.path;
         if path[0].is_empty() { return None; }
         self.fuel = FUEL;
-        // What comes before a call is a use of its own.
-        let own = path.iter().rposition(|part| part == CALL).map_or(0, |call| call + 1);
+        // What comes before a call or an index is a use of its own.
+        let own = path.iter().rposition(|part| part == CALL || part == AT).map_or(0, |call| call + 1);
         let (mut found, start) = self.first(file, at.scope, path, 0);
         let mut reason = "method";
         if start == 1 {
@@ -1294,7 +1395,7 @@ fn users(
             // `run = cart.add` gives it a second name as well.
             for (name, own, binding) in project.load(index).map(Facts::renamed).unwrap_or_default() {
                 project.fuel = FUEL;
-                let found = project.held(index, (own, &name), &binding, 0);
+                let found = project.held(index, 0, (own, &name), &binding, 0);
                 if project.target(&found).is_some()
                     || constructors && found.iter().any(|(entity, _)| project.constructor(entity).is_some())
                 {
@@ -1330,7 +1431,7 @@ fn users(
                 found.push((target, at.owner, at.line, reason));
                 continue;
             }
-            let own = at.path.iter().rposition(|part| part == CALL).unwrap_or(0) + 1;
+            let own = at.path.iter().rposition(|part| part == CALL || part == AT).unwrap_or(0) + 1;
             for (count, point) in name_only.iter_mut().zip(points) {
                 let name = last(&point.name);
                 *count += usize::from(!name.starts_with("__") && at.path[own..].iter().any(|part| part == name));
@@ -1607,7 +1708,7 @@ mod tests {
         assert_eq!(found["status"], "complete");
     }
 
-    const SHOP: &str = "class Base:\n    def add(self, x): ...\nclass Cart(Base):\n    def total(self): ...\n";
+    const SHOP: &str = "class Base:\n    def add(self, x): ...\nclass Cart(Base):\n    def total(self): ...\n    def next(self) -> 'Cart': ...\n";
 
     /// Edges in `app.py` for a change to something in `shop.py`.
     fn shop(name: &str, app: &str) -> Vec<String> {
@@ -1628,6 +1729,15 @@ mod tests {
             "from shop import Cart\nc = Cart()\ndef bill():\n    c.total()\n",
             "from shop import Cart\ndef bill(c: Cart):\n\n    total = c.total\n",
             "from shop import Cart\ndef bill():\n    c = Cart(); c = c.next()\n    c.total()\n",
+            "from shop import Cart\ndef bill(cs: list[Cart]):\n    for c in cs:\n        c.total()\n",
+            "from shop import Cart\ndef bill(cs: t.Iterable['Cart']):\n\n    [c.total() for c in cs]\n",
+            "from shop import Cart\ndef bill(cs: dict[str, Cart]):\n    for c in cs.values():\n        c.total()\n",
+            "from shop import Cart\ndef bill(cs: Dict[str, Cart]):\n\n    cs['a'].total()\n",
+            "from shop import Cart\ndef bill(cs: tuple[Cart, ...]):\n    for c in cs[1:]:\n        c.total()\n",
+            "from shop import Cart\ndef bill(c: list[Cart]):\n\n    [c.total() for c in c]\n",
+            "from shop import Cart\ndef new() -> list[Cart]: ...\ndef bill():\n    [c.total() for c in new()]\n",
+            "from shop import Cart\ndef bill(c: Cart | None):\n    d = c or Cart()\n    d.total()\n",
+            "from shop import Cart\ndef bill(c: Cart, x):\n    d = c if x else None\n    d.total()\n",
             "from shop import Cart\ndef new() -> Cart: ...\ndef bill():\n    new().total()\n",
         ] {
             assert_eq!(shop("Cart.total", app), ["app.py::bill method [3]"], "{app}");
@@ -1679,6 +1789,14 @@ mod tests {
             "from shop import Cart\ndef bill():\n    c = Cart()\n    c = other()\n    c.total()\n",
             "from shop import Cart\nasync def new() -> Cart: ...\ndef bill(): new().total()\n",
             "from shop import Cart\nclass Mine(Cart):\n    @staticmethod\n    def of(c): c.total()\n",
+            "from shop import Cart\ndef bill(cs: list[Cart]): cs.total()\n",
+            "from shop import Cart\ndef bill(cs: dict[Cart, int]):\n    for c in cs.values(): c.total()\n",
+            "from shop import Cart\ndef bill(cs: dict[str, Cart]):\n    for c in cs: c.total()\n",
+            "from shop import Cart\ndef bill():\n    c = Cart()\n    for c in c.children: c.total()\n",
+            "from shop import Cart\ndef bill():\n    c = Cart()\n    c = c.owner()\n    c.total()\n",
+            "from shop import Cart\ndef bill(cs: tuple[Cart, int]):\n    for c in cs: c.total()\n",
+            "from shop import Cart\ndef bill(c: Cart, x):\n    d = x or c\n    d.total()\n",
+            "from shop import Cart\ndef bill(c: Cart, x):\n    d = x and c\n    d.total()\n",
         ] {
             assert_eq!(shop("Cart.total", app), Vec::<String>::new(), "{app}");
         }

@@ -2,6 +2,8 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- The impact graph follows methods called on loop variables and items of a collection annotated with
+  the class (`for p in self.params`), and on values assigned as `a or b` or `a if test else b` (#378).
 - The impact graph follows methods and classes (#378), for `impact_graph`, `impact_review` and
   `intentumdiff impact`: methods through `self`, `super()`, inheritance, annotations and values made
   by calling a class; constructors through calls of their class; and classes that are deleted,
