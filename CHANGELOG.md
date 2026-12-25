@@ -2,6 +2,9 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- Parsers follow registry #35. T-SQL finds a clause anywhere on a line and ignores keyword case
+  (tsql-parser#14); TOML and YAML report a file they could not read in full as a parse error
+  (toml-parser#5, yaml-parser#13); `Gemfile` and `Rakefile` are read as Ruby (ruby-parser#5).
 - **A changed file with a syntax error no longer stops the whole Git review.** The other files are
   reviewed as usual. The broken one is served as a text comparison with
   `metadata.review_status = "not_reviewed"`, and is named with the parser's message in the review's
