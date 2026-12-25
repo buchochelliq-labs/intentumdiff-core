@@ -2,6 +2,10 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- SQL: changing only the letter case of keywords, or adding a comment, is no longer reported (#382).
+  Changes made only of keywords now are: removing `NOT NULL`, `PRIMARY KEY` or `DISTINCT`, and
+  `UNION ALL` to `UNION`, were called style-only. A renamed table alias is one change, "Rename alias
+  'x' -> 'p'", where it was up to 13. Names, quoted identifiers and strings still compare exactly.
 - Python: changing one method's signature no longer reports methods of the same name in other
   classes. Each was compared with the first one whose annotations differed, so a five-line edit to
   `click` gave 69 changes, most of them false `Change signature` and `Rename variable` reports; it now gives 4. Moving

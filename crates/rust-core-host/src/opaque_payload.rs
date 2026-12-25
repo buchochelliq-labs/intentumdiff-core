@@ -76,7 +76,13 @@ pub(crate) fn changed(
     new_source: &str,
     language: &str,
 ) -> bool {
-    if !local_hash_delta(old, new) || !configured_language(language) {
+    if !local_hash_delta(old, new) {
+        return false;
+    }
+    if crate::sql_spelling::applies(language) {
+        return crate::sql_spelling::own_token_edit(old, new, old_source, new_source).is_some();
+    }
+    if !configured_language(language) {
         return false;
     }
     let (Some(old_gaps), Some(new_gaps)) = (gaps(old, old_source), gaps(new, new_source)) else {
@@ -108,6 +114,13 @@ pub(crate) fn annotate(changes: &mut [ChangeDraft<'_>], old: &str, new: &str, la
                 .to_owned()
         };
         change.text_diff = Some(format!("{} -> {}", source(a, old), source(b, new)));
+        if let Some(edit) = crate::sql_spelling::applies(language)
+            .then(|| crate::sql_spelling::own_token_edit(a, b, old, new))
+            .flatten()
+        {
+            change.description = edit;
+            continue;
+        }
         change.description = format!(
             "Parser payload changed in {}({:?}); source evidence retained",
             a.node_type, a.label
@@ -138,6 +151,9 @@ pub(crate) fn trees_equivalent(
     // Source-backed opaque update generation is scoped to configured profiles.
     // Other source-aware routes retain their existing normalized equivalence;
     // tightening their certificate requires corresponding producer support.
+    if sources.is_some_and(|(_, _, language)| crate::sql_spelling::applies(language)) {
+        return false; // Its hashes already leave out spelling, so a difference is a real one.
+    }
     if sources.is_some_and(|(_, _, language)| !configured_language(language)) {
         return true;
     }
