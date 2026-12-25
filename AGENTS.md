@@ -9,7 +9,7 @@ This is the IntentumDiff **engine**: the complete shared backend. Every binding 
 - Determinism is a contract: trees, hashes, 0-based positions, change ordering.
 - No network I/O in the engine; Wasm guests stay sandboxed (fuel/memory limits).
 
-## Build + test (Rust 1.93.0)
+## Build + test (Rust 1.95.0)
 ```bash
 cd crates/rust-core-host && cargo test          # 178 + 25 tier-c (needs INTENTUMDIFF_TEST_WASM_DIR)
 cargo build --release --target wasm32-wasip2    # workspace wasm members, from repo root

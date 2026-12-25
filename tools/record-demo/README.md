@@ -12,6 +12,20 @@ PATH prefix. For Python release evidence, use the bin directory of a clean
 virtual environment containing the exact candidate wheel. For native evidence,
 use the built native CLI directory. Do not substitute a mocked command.
 
+## The pictures in the READMEs and docs
+
+`review.tape`, `impact.tape` and `guardrail.tape` run in the small project that
+`make_demo_shop.py` creates. The recorder starts in the current folder, so run it from there:
+
+```sh
+python3 make_demo_shop.py /tmp/shop
+cd /tmp/shop
+cargo run --locked --release --manifest-path /path/to/tools/record-demo/Cargo.toml -- \
+  /path/to/tools/record-demo/review.tape /tmp/media/review /absolute/path/to/installed/bin
+```
+
+The VS Code extension keeps the same script and shows the same change (`npm run docs:media`).
+
 The recorder captures a real PTY and writes PNG/SVG stills, text grids,
 asciinema, GIF, HTML and MP4 (requires FFmpeg). Inspect the rendered media and
 text grids before publishing. A successful capture is not correctness proof:

@@ -8,12 +8,22 @@
 
 IntentumDiff diffs code by *meaning*, not lines. It parses both sides into semantic trees,
 matches and classifies every change (meaningful / refactoring / moved / style-only /
-noise), derives risk, and explains *why* — across 69 languages and formats, from Python
+noise), derives risk, and explains *why* — across 70+ languages and formats, from Python
 and TypeScript to Terraform, SQL dialects, and Markdown.
 
 This repo is the **engine** — the complete shared backend. Every product surface (the
 Python package, the VS Code extension, the native CLI, future Go/Java bindings) is a thin
 binding over the code here: bindings do zero functional work.
+
+![A rename, a changed signature and three behavior edits in one file, told apart](docs/media/cli-review.png)
+
+It also follows a change to the code it affects, including files the change did not touch
+(Python for now):
+
+![A renamed function: one import that will fail and three more places to check](docs/media/cli-impact.png)
+
+Both are recordings of the released Python package, which is a thin layer over this engine.
+[tools/record-demo](tools/record-demo/README.md) regenerates them.
 
 ## What lives here
 
@@ -59,7 +69,7 @@ cd crates/cli && cargo build --release           # -> target/release/intentumdif
 cargo build --release --target wasm32-wasip2     # from the repo root workspace
 ```
 
-Toolchain: Rust **1.93.0** (pinned in CI); `wasm32-wasip2` for components.
+Toolchain: Rust **1.95.0** (pinned in CI); `wasm32-wasip2` for components.
 
 Tools that consume `intentumdiff git --json` should code against the versioned output contract
 in [docs/CLI_JSON_SCHEMA.md](docs/CLI_JSON_SCHEMA.md).
