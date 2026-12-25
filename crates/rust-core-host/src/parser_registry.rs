@@ -19,6 +19,9 @@ struct ParserEntry {
     wasm: String,
     #[serde(default)]
     extensions: Vec<String>,
+    /// See `Candidate::names_complete`.
+    #[serde(default)]
+    names_complete: bool,
 }
 
 #[derive(Deserialize)]
@@ -95,8 +98,10 @@ fn catalog_for_platform_with_digest(
         let entry = &manifest.parsers[language];
         if blocked.contains(&entry.wasm) { continue; }
         let candidate = grouped.entry(entry.wasm.clone()).or_insert_with(|| Candidate {
-            id: entry.plugin_id.clone(), ..Default::default()
+            id: entry.plugin_id.clone(), names_complete: true, ..Default::default()
         });
+        // One component can hold several entries: all of them must vouch for their names.
+        candidate.names_complete &= entry.names_complete;
         candidate.languages.push(language.clone());
         candidate.aliases.extend([entry.plugin_id.clone(), language.clone()]);
         candidate.extensions.extend(entry.extensions.clone());
@@ -108,6 +113,23 @@ fn catalog_for_platform_with_digest(
         candidate.extensions.sort(); candidate.extensions.dedup();
         (candidate, path)
     }).collect()
+}
+
+/// Mark the candidates that the packaged list vouches for. A candidate's id is its component
+/// path: only a bundled file itself matches, never a third-party parser for the same language.
+pub(crate) fn mark_complete_names(entries: &mut [Candidate], wasm_dir: &str) -> Result<(), String> {
+    let Some(manifest) = load_manifest(wasm_dir)? else { return Ok(()); };
+    let mut complete: BTreeMap<&str, bool> = BTreeMap::new();
+    for entry in manifest.parsers.values() {
+        *complete.entry(&entry.wasm).or_insert(true) &= entry.names_complete;
+    }
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let vouched: std::collections::BTreeSet<_> = complete.into_iter().filter(|(_, complete)| *complete)
+        .filter_map(|(wasm, _)| real(&Path::new(wasm_dir).join(wasm))).collect();
+    for candidate in entries {
+        candidate.names_complete = real(Path::new(&candidate.id)).is_some_and(|path| vouched.contains(&path));
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -251,6 +273,38 @@ mod tests {
         let candidates: Vec<_> = entries.into_iter().map(|(c,_)|c).collect();
         assert_eq!(crate::parser_routing::filename_candidates(&candidates,"Dockerfile").unwrap(), [1]);
     }
+    #[test]
+    fn a_component_vouches_for_its_names_only_when_all_its_entries_do() {
+        let manifest: Manifest = serde_json::from_value(serde_json::json!({
+            "parsers": {"c":{"plugin_id":"c","wasm":"c.wasm","names_complete":true},
+                "cpp":{"plugin_id":"cpp","wasm":"c.wasm"},
+                "go":{"plugin_id":"go","wasm":"go.wasm","names_complete":true}},
+            "extension_index": {}
+        })).unwrap();
+        let entries = catalog_for_platform(&manifest, "linux", "x86_64");
+        assert_eq!(entries.iter().map(|(c, _)| c.names_complete).collect::<Vec<_>>(), [false, true]);
+    }
+    #[test]
+    fn only_the_bundled_file_itself_is_vouched_for() {
+        let (bundled, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for dir in [&bundled, &other] {
+            for wasm in ["go.wasm", "bash.wasm", "c.wasm"] { std::fs::write(dir.path().join(wasm), "").unwrap(); }
+        }
+        std::fs::write(bundled.path().join("parser_manifest.json"), r#"{"extension_index":{},"parsers":{
+            "go":{"plugin_id":"go","wasm":"go.wasm","names_complete":true},
+            "bash":{"plugin_id":"bash","wasm":"bash.wasm"},
+            "c":{"plugin_id":"c","wasm":"c.wasm","names_complete":true},
+            "cpp":{"plugin_id":"cpp","wasm":"c.wasm"}}}"#).unwrap();
+        let candidate = |dir: &tempfile::TempDir, wasm: &str| Candidate {
+            id: dir.path().join(wasm).to_string_lossy().into_owned(), languages: vec!["go".into()],
+            names_complete: true, ..Default::default()
+        };
+        let mut entries = [candidate(&bundled, "go.wasm"), candidate(&bundled, "bash.wasm"),
+            candidate(&bundled, "c.wasm"), candidate(&other, "go.wasm"), candidate(&other, "missing.wasm")];
+        mark_complete_names(&mut entries, bundled.path().to_str().unwrap()).unwrap();
+        assert_eq!(entries.map(|c| c.names_complete), [true, false, false, false, false]);
+    }
+
     #[test]
     fn native_catalog_excludes_windows_arm_powershell_before_loading() {
         let manifest: Manifest = serde_json::from_value(serde_json::json!({

@@ -103,7 +103,9 @@ pub fn next_action(request: &Request, events: &[Event]) -> Result<Action, String
         }
         let primary = filename_candidates(&request.entries, &request.filename)?;
         phases.push((false, primary.iter().copied().filter(|i| !generic(i)).collect()));
-        phases.push((false, all.iter().copied().filter(|i| !primary.contains(i) && !generic(i)).collect()));
+        // Asking costs a compile, so skip parsers known to answer "not mine" to this name.
+        phases.push((false, all.iter().copied().filter(|&i| !primary.contains(&i) && !generic(&i)
+            && !request.entries[i].names_complete).collect()));
         phases.push((false, all.iter().copied().filter(generic).collect()));
     }
     let mut cursor = 0;
@@ -189,7 +191,62 @@ pub fn next_action(request: &Request, events: &[Event]) -> Result<Action, String
 }
 
 pub(crate) fn next_action_json_impl(input: &str) -> Result<String, String> {
-    #[derive(Deserialize)] struct Input { request: Request, events: Vec<Event> }
-    let input: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    /// `wasm_dir`: the bundled parsers, whose list says which of them name all their files.
+    #[derive(Deserialize)]
+    struct Input { request: Request, events: Vec<Event>, #[serde(default)] wasm_dir: Option<String> }
+    let mut input: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    if let Some(wasm_dir) = &input.wasm_dir {
+        crate::parser_registry::mark_complete_names(&mut input.request.entries, wasm_dir)?;
+    }
     serde_json::to_string(&next_action(&input.request, &input.events)?).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn candidate(id: &str, extension: &str, names_complete: bool) -> Candidate {
+        Candidate { id: id.into(), languages: vec![id.into()], extensions: vec![extension.into()],
+            names_complete, ..Default::default() }
+    }
+
+    /// Every parser answers "not mine" except `generic`; returns the load order and the choice.
+    fn select(entries: Vec<Candidate>, filename: &str) -> (Vec<String>, String) {
+        let request = Request { entries, filename: filename.into(), content: "x".into(), old_content: String::new(),
+            language_hint: None, plugin_id: None, strict: false, allowed_plugins: None };
+        let (mut events, mut loads) = (Vec::new(), Vec::new());
+        loop {
+            match next_action(&request, &events).unwrap() {
+                Action::Load { index } => {
+                    let id = request.entries[index].id.clone();
+                    events.push(Event::Loaded { index, grammar_id: id.clone(), languages: vec![id.clone()], priority: 0 });
+                    loads.push(id);
+                }
+                Action::Probe { index, .. } => {
+                    let id = &request.entries[index].id;
+                    let language = (id == "generic").then(|| id.clone());
+                    events.push(Event::Probed { index, language });
+                }
+                Action::Selected { language, .. } => return (loads, language),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    fn entries(names_complete: bool) -> Vec<Candidate> {
+        vec![candidate("bash", ".sh", false), candidate("generic", "", false),
+            candidate("go", ".go", names_complete), candidate("rust", ".rs", names_complete)]
+    }
+
+    #[test]
+    fn an_unlisted_name_skips_parsers_that_list_all_their_names() {
+        assert_eq!(select(entries(true), "LICENSE"), (vec!["bash".into(), "generic".into()], "generic".into()));
+        // A listed name still loads its own parser, even when that parser then declines it.
+        assert_eq!(select(entries(true), "main.go").0, ["go", "bash", "generic"]);
+    }
+
+    #[test]
+    fn a_parser_that_does_not_vouch_for_its_names_is_still_asked() {
+        assert_eq!(select(entries(false), "LICENSE").0, ["bash", "go", "rust", "generic"]);
+    }
 }
