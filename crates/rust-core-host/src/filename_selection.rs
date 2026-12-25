@@ -191,8 +191,13 @@ pub fn next_action(request: &Request, events: &[Event]) -> Result<Action, String
 }
 
 pub(crate) fn next_action_json_impl(input: &str) -> Result<String, String> {
-    #[derive(Deserialize)] struct Input { request: Request, events: Vec<Event> }
-    let input: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    /// `wasm_dir`: the bundled parsers, whose list says which of them name all their files.
+    #[derive(Deserialize)]
+    struct Input { request: Request, events: Vec<Event>, #[serde(default)] wasm_dir: Option<String> }
+    let mut input: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    if let Some(wasm_dir) = &input.wasm_dir {
+        crate::parser_registry::mark_complete_names(&mut input.request.entries, wasm_dir)?;
+    }
     serde_json::to_string(&next_action(&input.request, &input.events)?).map_err(|e| e.to_string())
 }
 

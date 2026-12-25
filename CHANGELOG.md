@@ -5,6 +5,7 @@
 - A file with a name no parser lists is compared much sooner. The engine loaded and asked every
   bundled parser first, about 11 seconds. A parser marked `names_complete` in the packaged list is
   no longer asked about a name it does not list. Parsers without the mark are asked as before.
+  A host that keeps its own catalogue passes `wasm_dir` to `filename_selection_next`.
 - SQL: changing only the letter case of keywords, or adding a comment, is no longer reported (#382).
   Changes made only of keywords now are: removing `NOT NULL`, `PRIMARY KEY` or `DISTINCT`, and
   `UNION ALL` to `UNION`, were called style-only. A renamed table alias is one change, "Rename alias
