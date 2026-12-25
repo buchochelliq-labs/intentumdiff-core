@@ -91,6 +91,33 @@ fn fully_indexed_commit_reports_complete_cross_file_index() {
     assert_eq!(moves, 1, "{:#}", index.changes);
 }
 
+/// A host that parses files itself hands over the tree of a file core marked as not reviewed.
+/// Its definitions are left out, and core words the reason for the review's `parse_errors`.
+#[test]
+fn hosted_index_leaves_out_a_file_marked_as_not_reviewed() {
+    let tree = |name: &str| json!({"id": "0", "node_type": "module", "label": "",
+        "position": {"start_line": 0, "start_col": 0, "end_line": 1, "end_col": 0},
+        "children": [{"id": "0.0", "node_type": "function_definition", "label": name, "children": [],
+            "position": {"start_line": 0, "start_col": 0, "end_line": 0, "end_col": 9}}]});
+    let file = |path: &str, old: &str, new: &str| json!({"old_filename": path, "new_filename": path,
+        "language": "python", "old_tree": tree(old), "new_tree": tree(new)});
+    let index = |files: &Value| -> Value {
+        serde_json::from_str(&commit_cross_file_index_impl(&files.to_string()).unwrap()).unwrap()
+    };
+    let mut files = json!([file("a.py", "moved", "keep"), file("b.py", "other", "moved")]);
+    files[0]["diff"] = json!({"metadata": {}, "parse_errors": []});
+    let whole = index(&files);
+    assert!(whole["cross_file_changes"].to_string().contains("moved"), "control: {whole:#}");
+    assert_eq!(whole["parse_errors"], json!([]));
+
+    files[0]["diff"] = json!({"metadata": {"review_status": "not_reviewed"}, "parse_errors": ["bad syntax"]});
+    let partial = index(&files);
+    assert!(!partial["cross_file_changes"].to_string().contains("a.py"), "{partial:#}");
+    assert_eq!(partial["cross_file_index_status"], "partial");
+    assert_eq!(partial["index_errors"][0]["path"], "a.py");
+    assert_eq!(partial["parse_errors"], json!(["a.py: bad syntax"]));
+}
+
 fn git(repo: &Path, args: &[&str]) {
     let output = Command::new("git").args(args).current_dir(repo)
         .output().expect("git available on CI");

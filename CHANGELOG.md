@@ -2,6 +2,12 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- **A changed file with a syntax error no longer stops the whole Git review.** The other files are
+  reviewed as usual. The broken one is served as a text comparison with
+  `metadata.review_status = "not_reviewed"`, and is named with the parser's message in the review's
+  `parse_errors`. It is left out of the cross-file analysis, which then reports `partial`. The
+  review still stops when a guardrail protects a file that cannot be read, because the rule cannot
+  be checked, and when a result is malformed. `diff` of a single file is unchanged.
 - A file with a name no parser lists is compared much sooner. The engine loaded and asked every
   bundled parser first, about 11 seconds. A parser marked `names_complete` in the packaged list is
   no longer asked about a name it does not list. Parsers without the mark are asked as before.

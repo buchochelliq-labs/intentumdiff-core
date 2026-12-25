@@ -492,6 +492,36 @@ fn certify_live_diff_value(mut diff: Value) -> Result<Value, String> {
     if let Some(reason) = live_diff_parse_incomplete_reason(&diff) {
         return Err(reason);
     }
+    stamp_rust_owner(&mut diff)?;
+    Ok(diff)
+}
+
+/// One file of a Git review. A file whose syntax could not be read does not stop the review of
+/// the others: it is served as the text comparison core marked `not_reviewed`, and its reason
+/// goes in `parse_errors` of the whole review, so the result never claims to be complete (#193).
+/// Any other uncertified or malformed result still declines the review.
+fn certify_review_file(mut diff: Value, path: &str, parse_errors: &mut Vec<Value>) -> Result<Value, String> {
+    let Some(reason) = live_diff_parse_incomplete_reason(&diff) else {
+        return certify_live_diff_value(diff);
+    };
+    let marked = diff["metadata"]["review_status"] == crate::source_fallback::NOT_REVIEWED
+        && diff["is_fallback"] == true
+        && diff["changes"].is_array()
+        && diff["parse_errors"].as_array().is_some_and(|errors| !errors.is_empty());
+    if !marked {
+        return Err(reason);
+    }
+    stamp_rust_owner(&mut diff)?;
+    parse_errors.push(json!(format!("{path}: {}", crate::source_fallback::not_reviewed_reason(&diff).unwrap_or(&reason))));
+    Ok(diff)
+}
+
+/// `(side, message)` of a parser's in-band error, as `reject_plugin_error_envelope` words it.
+fn plugin_error_parts(reason: &str) -> Option<(&str, &str)> {
+    reason.strip_prefix(PLUGIN_ERROR_PREFIX)?.split_once("): ")
+}
+
+fn stamp_rust_owner(diff: &mut Value) -> Result<(), String> {
     // Both direct and commit-wide native paths must publish the same ownership
     // contract, from Rust itself. Never overwrite a contradictory provenance.
     let metadata = &mut diff["metadata"];
@@ -508,7 +538,7 @@ fn certify_live_diff_value(mut diff: Value) -> Result<Value, String> {
     } else {
         metadata["engine_owner"] = json!("rust");
     }
-    Ok(diff)
+    Ok(())
 }
 
 fn certified_live_diff_response(diff: Value, path: &str) -> String {
@@ -1002,6 +1032,7 @@ fn unparsed_file_diff(old: &str, new: &str, old_path: &str, new_path: &str) -> R
     diff["is_fallback"] = json!(true);
     diff["metadata"]["fallback_reason"] = json!(if binary { "no_parser_binary" } else { "no_parser" });
     diff["metadata"]["semantic_equivalence"] = json!("unknown");
+    diff["metadata"]["review_status"] = json!("text_only");
     if binary {
         diff["is_style_only"] = json!(false);
         diff["has_semantic_changes"] = json!(old != new);
@@ -1188,12 +1219,14 @@ pub fn live_handle_review_impl(
                                             "commit", "certified commit dropped or added source files",
                                         ));
                                     }
+                                    let mut parse_errors = Vec::new();
                                     for (file, diff) in review_files.iter().zip(diffs.iter_mut()) {
-                                        match certify_live_diff_value(diff.clone()) {
+                                        match certify_review_file(diff.clone(), &file.path, &mut parse_errors) {
                                             Ok(certified) => *diff = certified,
                                             Err(reason) => return Ok(live_incomplete_file_response(&file.path, &reason)),
                                         }
                                     }
+                                    commit_diff["parse_errors"] = json!(parse_errors);
                                     commit_diff["cross_file_changes"] = cross_file_changes.clone();
                                     if let Some(diffs) = commit_diff["file_diffs"].as_array_mut() {
                                         for diff in diffs {
@@ -1252,6 +1285,7 @@ pub fn live_handle_review_impl(
         .unwrap_or(&empty_items);
 
     let mut file_diffs: Vec<Value> = Vec::with_capacity(review_files.len());
+    let mut parse_errors: Vec<Value> = Vec::new();
     for (index, f) in review_files.iter().enumerate() {
         let Some(resolved) = f.resolved.as_ref() else {
             let mut diff = match unparsed_file_diff(f.old_content.as_str(), f.new_content.as_str(), &f.old_path, &f.new_path) {
@@ -1291,15 +1325,32 @@ pub fn live_handle_review_impl(
                 guardrail_rules.as_deref(),
             ) {
                 Ok(d) => d,
-                // Name the file: an anonymous per-file error cost a whole debugging round.
-                Err(reason) => return fallback(&format!("{}: {reason}", f.path)),
+                Err(reason) => match plugin_error_parts(&reason) {
+                    // The parser refused this file's syntax: compare it as text. A rule that
+                    // protects the file cannot be checked without a tree, and must not be passed
+                    // over in silence, so it still declines the review.
+                    Some((side, message)) => {
+                        let mut diff = crate::source_fallback::plugin_parse_error_diff(
+                            &f.old_content, &f.new_content, &f.old_path, &f.new_path, &resolved.language, side, message)?;
+                        let lifecycle = crate::infer_file_lifecycle(None, &f.old_content, &f.new_content, None);
+                        crate::apply_file_lifecycle_to_diff(&mut diff, lifecycle, Some((&f.old_content, &f.new_content)));
+                        if let Some(rules) = guardrail_rules.as_deref() {
+                            match crate::evaluate_guardrail_rules_for_diff(
+                                &diff, rules, &resolved.language, &f.old_path, &f.new_path, "null", "null")
+                            {
+                                Ok(violations) => crate::attach_guardrail_violations(&mut diff, violations),
+                                Err(rule) => return fallback(&format!("{}: {rule}: {reason}", f.path)),
+                            }
+                        }
+                        diff
+                    }
+                    // Name the file: an anonymous per-file error cost a whole debugging round.
+                    None => return fallback(&format!("{}: {reason}", f.path)),
+                },
             }
         };
         annotate_incomplete_plugin(&mut diff, resolved);
-        // An incomplete/malformed per-file parse declines the ENTIRE commit,
-        // preserving the file and parser cause rather than manufacturing
-        // commit-level parse_errors: [] (#193). The native transport is a relay.
-        diff = match certify_live_diff_value(diff) {
+        diff = match certify_review_file(diff, &f.path, &mut parse_errors) {
             Ok(certified) => certified,
             Err(reason) => return Ok(live_incomplete_file_response(&f.path, &reason)),
         };
@@ -1337,7 +1388,7 @@ pub fn live_handle_review_impl(
         "file_diffs": file_diffs,
         "cross_file_changes": cross_file_changes,
         "guardrail_violations": commit_guardrails,
-        "parse_errors": [],
+        "parse_errors": parse_errors,
     });
     Ok(json!({ "commit_diff": commit_diff, "metadata": review_metadata }).to_string())
 }

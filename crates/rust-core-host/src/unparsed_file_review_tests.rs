@@ -68,6 +68,8 @@ fn untracked_file_without_parser_is_a_text_fallback_not_a_failed_review() {
     let unparsed = file(&result, ".workspace.yaml");
     assert_eq!(unparsed["is_fallback"], true, "{unparsed:#}");
     assert_eq!(unparsed["metadata"]["fallback_reason"], "no_parser", "{unparsed:#}");
+    assert_eq!(unparsed["metadata"]["review_status"], "text_only", "{unparsed:#}");
+    assert_eq!(result["commit_diff"]["parse_errors"], json!([]), "compared as text on purpose: {result:#}");
     assert_eq!(unparsed["metadata"]["engine_owner"], "rust", "{unparsed:#}");
     assert!(!unparsed["changes"].as_array().unwrap().is_empty(), "its text change is kept: {unparsed:#}");
 
