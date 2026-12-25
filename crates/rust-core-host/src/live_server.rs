@@ -1286,6 +1286,7 @@ pub fn live_handle_review_impl(
 
     let mut file_diffs: Vec<Value> = Vec::with_capacity(review_files.len());
     let mut parse_errors: Vec<Value> = Vec::new();
+    let text_fallback = crate::RustCoreConfig::from_json(config_json)?.fallback_to_token_diff;
     for (index, f) in review_files.iter().enumerate() {
         let Some(resolved) = f.resolved.as_ref() else {
             let mut diff = match unparsed_file_diff(f.old_content.as_str(), f.new_content.as_str(), &f.old_path, &f.new_path) {
@@ -1325,10 +1326,10 @@ pub fn live_handle_review_impl(
                 guardrail_rules.as_deref(),
             ) {
                 Ok(d) => d,
-                Err(reason) => match plugin_error_parts(&reason) {
-                    // The parser refused this file's syntax: compare it as text. A rule that
-                    // protects the file cannot be checked without a tree, and must not be passed
-                    // over in silence, so it still declines the review.
+                Err(reason) => match plugin_error_parts(&reason).filter(|_| text_fallback) {
+                    // The parser refused this file's syntax: compare it as text, unless the host
+                    // turned that off. A rule that protects the file cannot be checked without a
+                    // tree, and must not be passed over in silence, so it declines the review.
                     Some((side, message)) => {
                         let mut diff = crate::source_fallback::plugin_parse_error_diff(
                             &f.old_content, &f.new_content, &f.old_path, &f.new_path, &resolved.language, side, message)?;

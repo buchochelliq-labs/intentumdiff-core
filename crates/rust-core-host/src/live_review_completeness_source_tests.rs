@@ -15,7 +15,7 @@ fn fixture() -> (tempfile::TempDir, tempfile::TempDir) {
     let staged_dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
         .expect("mandatory release CI provisions verified parser components");
     let wasm = tempfile::tempdir().expect("Wasm staging");
-    for name in ["python_parser.wasm", "js_ts_parser.wasm"] {
+    for name in ["python_parser.wasm", "js_ts_parser.wasm", "yaml_parser.wasm"] {
         let source = Path::new(&staged_dir).join(name);
         assert!(source.is_file(), "trusted parser component absent: {}", source.display());
         std::fs::copy(source, wasm.path().join(name)).expect("copy pinned component");
@@ -24,9 +24,10 @@ fn fixture() -> (tempfile::TempDir, tempfile::TempDir) {
         "schema_version": 1,
         "parsers": {
             "python": {"plugin_id": "python", "wasm": "python_parser.wasm", "extensions": [".py"]},
-            "javascript": {"plugin_id": "js-ts", "wasm": "js_ts_parser.wasm", "extensions": [".js"]}
+            "javascript": {"plugin_id": "js-ts", "wasm": "js_ts_parser.wasm", "extensions": [".js"]},
+            "yaml": {"plugin_id": "yaml", "wasm": "yaml_parser.wasm", "extensions": [".yaml"]}
         },
-        "extension_index": {".py": "python", ".js": "javascript"}
+        "extension_index": {".py": "python", ".js": "javascript", ".yaml": "yaml"}
     }).to_string()).expect("isolated manifest");
 
     let repo = tempfile::tempdir().expect("git repository");
@@ -41,8 +42,12 @@ fn fixture() -> (tempfile::TempDir, tempfile::TempDir) {
 }
 
 fn review(repo: &Path, wasm: &Path) -> Value {
+    review_with(repo, wasm, "{}")
+}
+
+fn review_with(repo: &Path, wasm: &Path, config: &str) -> Value {
     let response = live_handle_review_impl(
-        repo.to_str().expect("UTF-8 repo"), "HEAD", "", "{}",
+        repo.to_str().expect("UTF-8 repo"), "HEAD", "", config,
         wasm.to_str().expect("UTF-8 Wasm staging"),
     ).expect("structured Rust result");
     serde_json::from_str(&response).expect("valid JSON envelope")
@@ -109,8 +114,7 @@ fn python_only_review_keeps_the_other_files_and_marks_the_broken_one() {
 /// protects the file cannot be checked then, so the review stops rather than pass over it.
 #[test]
 fn file_a_parser_refuses_is_marked_unless_a_rule_protects_it() {
-    let dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("verified parser components");
-    let (repo, _) = fixture();
+    let (repo, wasm) = fixture();
     std::fs::write(repo.path().join("config.yaml"), "a: 1\n").unwrap();
     git(repo.path(), &["add", "."]);
     git(repo.path(), &["commit", "-m", "config"]);
@@ -120,16 +124,31 @@ fn file_a_parser_refuses_is_marked_unless_a_rule_protects_it() {
         format!("protected:\n  - {{language: {language}, path: a, severity: immutable}}\n")).unwrap();
 
     policy("json");
-    let result = review(repo.path(), Path::new(&dir));
+    let result = review(repo.path(), wasm.path());
     assert_not_reviewed(&result, "config.yaml");
     let message = file(&result, "config.yaml")["metadata"]["plugin_error"].as_str().expect("the parser's message");
     assert_eq!(result["commit_diff"]["parse_errors"][0], format!("config.yaml: {message}"));
 
     policy("yaml");
-    let result = review(repo.path(), Path::new(&dir));
+    let result = review(repo.path(), wasm.path());
     assert!(result.get("commit_diff").is_none(), "{result:#}");
     let reason = result["fallback"].as_str().unwrap();
     assert!(reason.starts_with("config.yaml: guardrail evaluation requires parsed trees"), "{reason}");
+}
+
+/// A host that turned text comparisons off gets the parser's refusal, not a text comparison.
+#[test]
+fn file_a_parser_refuses_declines_the_review_when_text_fallback_is_off() {
+    let (repo, wasm) = fixture();
+    std::fs::write(repo.path().join("config.yaml"), "a: 1\n").unwrap();
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "-m", "config"]);
+    std::fs::write(repo.path().join("good.py"), "answer = 2\n").unwrap();
+    std::fs::write(repo.path().join("config.yaml"), "a: [1,\n").unwrap();
+    assert_not_reviewed(&review(repo.path(), wasm.path()), "config.yaml");
+    let declined = review_with(repo.path(), wasm.path(), r#"{"fallback_to_token_diff": false}"#);
+    assert!(declined.get("commit_diff").is_none(), "{declined:#}");
+    assert!(declined["fallback"].as_str().unwrap().starts_with("config.yaml: "), "{declined:#}");
 }
 
 /// Only what core itself marked is let through: a malformed or unmarked result declines.
