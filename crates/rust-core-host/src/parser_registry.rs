@@ -19,6 +19,9 @@ struct ParserEntry {
     wasm: String,
     #[serde(default)]
     extensions: Vec<String>,
+    /// See `Candidate::names_complete`.
+    #[serde(default)]
+    names_complete: bool,
 }
 
 #[derive(Deserialize)]
@@ -95,8 +98,10 @@ fn catalog_for_platform_with_digest(
         let entry = &manifest.parsers[language];
         if blocked.contains(&entry.wasm) { continue; }
         let candidate = grouped.entry(entry.wasm.clone()).or_insert_with(|| Candidate {
-            id: entry.plugin_id.clone(), ..Default::default()
+            id: entry.plugin_id.clone(), names_complete: true, ..Default::default()
         });
+        // One component can hold several entries: all of them must vouch for their names.
+        candidate.names_complete &= entry.names_complete;
         candidate.languages.push(language.clone());
         candidate.aliases.extend([entry.plugin_id.clone(), language.clone()]);
         candidate.extensions.extend(entry.extensions.clone());
@@ -250,6 +255,17 @@ mod tests {
         assert_eq!(entries[0].0.priority, 0);
         let candidates: Vec<_> = entries.into_iter().map(|(c,_)|c).collect();
         assert_eq!(crate::parser_routing::filename_candidates(&candidates,"Dockerfile").unwrap(), [1]);
+    }
+    #[test]
+    fn a_component_vouches_for_its_names_only_when_all_its_entries_do() {
+        let manifest: Manifest = serde_json::from_value(serde_json::json!({
+            "parsers": {"c":{"plugin_id":"c","wasm":"c.wasm","names_complete":true},
+                "cpp":{"plugin_id":"cpp","wasm":"c.wasm"},
+                "go":{"plugin_id":"go","wasm":"go.wasm","names_complete":true}},
+            "extension_index": {}
+        })).unwrap();
+        let entries = catalog_for_platform(&manifest, "linux", "x86_64");
+        assert_eq!(entries.iter().map(|(c, _)| c.names_complete).collect::<Vec<_>>(), [false, true]);
     }
     #[test]
     fn native_catalog_excludes_windows_arm_powershell_before_loading() {

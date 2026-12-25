@@ -10,6 +10,9 @@ pub struct Candidate {
     #[serde(default)] pub filenames: Vec<String>,
     #[serde(default)] pub extensions: Vec<String>,
     #[serde(default)] pub priority: i32,
+    /// The parser claims no file outside `filenames` and `extensions`, so a file it does not
+    /// list need not load it to ask. Off unless the catalogue says so.
+    #[serde(default)] pub names_complete: bool,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
