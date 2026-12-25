@@ -124,7 +124,9 @@ component or a table/diff fault is not per-file and still fails the call.
   `CommitDiffer.finalize_commit_diff`). `files_json` is an array of `{old_filename,
   new_filename, language, old_tree, new_tree, old_error, new_error}`: a tree is a SemanticNode
   object or `null` (empty side), an error is the host's parse-failure text or `null`. A file with
-  a side error is excluded and reported. Result: the four fields plus `cross_file_changes`.
+  a side error is excluded and reported. An optional `diff` holds the file's served `metadata`
+  and `parse_errors`: a file core marked `not_reviewed` is excluded too. Result: the four fields
+  plus `cross_file_changes` and `parse_errors`, one `<path>: <message>` for each file not reviewed.
 
 ### Impact graph (`impact_graph`)
 
@@ -220,6 +222,16 @@ side, message, config_json)` is the review of such a pair. `side` is `old` or `n
 - with the fallback disabled, it returns
   `{"declined": true, "fallback_code": "plugin_parse_error", "reason": "plugin returned error (<side>): <message>"}`,
   which a binding raises as the parser error.
+
+Both parse reasons set `metadata.review_status = "not_reviewed"` (`"text_only"` marks a file no
+bundled parser claims, which is compared as text on purpose). In a Git review
+(`live_handle_review`) such a file does not stop the review of the others:
+- it stays in `file_diffs` as this fallback, and `parse_errors` of the `commit_diff` holds
+  `<path>: <message>` for it. **A review with a non-empty `parse_errors` is not complete**, and a
+  host must show the marked files as not reviewed;
+- it is excluded from the cross-file analysis and listed in `index_errors`;
+- the review still declines when a guardrail rule applies to the file, because the rule cannot be
+  checked without a tree, and when a per-file result is malformed or not marked by core.
 
 When the live/native review (`live_diff_contents`, `live_handle_diff`, the changed-sources
 dispatcher) declines because a parser returned that envelope, its `{"fallback": <reason>}`

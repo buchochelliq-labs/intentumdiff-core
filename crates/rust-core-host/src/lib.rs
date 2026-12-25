@@ -6014,6 +6014,7 @@ pub(crate) fn commit_cross_file_index_impl(files_json: &str) -> Result<String, S
     let mut old_files = Vec::with_capacity(files.len());
     let mut new_files = Vec::with_capacity(files.len());
     let mut index_errors = Vec::new();
+    let mut parse_errors = Vec::new();
     let mut indexed_file_count = 0;
     for (position, file) in files.iter().enumerate() {
         if !file.is_object() {
@@ -6030,6 +6031,12 @@ pub(crate) fn commit_cross_file_index_impl(files_json: &str) -> Result<String, S
         let language = text("language", "language")?;
         if old_p.is_empty() && new_p.is_empty() {
             return Err(format!("files_json[{position}] requires old_filename or new_filename"));
+        }
+        if let Some(reason) = source_fallback::not_reviewed_reason(&file["diff"]) {
+            let path = if new_p.is_empty() { old_p } else { new_p };
+            parse_errors.push(format!("{path}: {reason}"));
+            index_errors.push(commit_index_error(old_p, new_p, language, "both", "parser_error", reason));
+            continue;
         }
         let mut failure: Option<Value> = None;
         let mut sides: [Option<Value>; 2] = [None, None];
@@ -6079,6 +6086,7 @@ pub(crate) fn commit_cross_file_index_impl(files_json: &str) -> Result<String, S
     };
     let mut result = index.completeness();
     result["cross_file_changes"] = index.changes;
+    result["parse_errors"] = json!(parse_errors);
     Ok(result.to_string())
 }
 
@@ -6203,6 +6211,17 @@ pub(crate) fn compute_commit_cross_file_changes(
             call["purpose"] = json!("symbol_index");
         }
         telemetry.insert((old_p.to_owned(), new_p.to_owned()), pair.calls);
+        // A tree recovered from broken syntax may have lost or invented definitions, which would
+        // show up as moves between files that never happened.
+        let unreadable = [("old", old_parse, &pair.old_tree), ("new", new_parse, &pair.new_tree)]
+            .into_iter()
+            .find(|(_, source, tree)| source.is_some_and(|(source, _)|
+                source_fallback::parse_errors_present_impl(source, tree, language).is_ok_and(|found| found == "true")));
+        if let Some((side, ..)) = unreadable {
+            index_errors.push(commit_index_error(old_p, new_p, language, side, "parser_error",
+                "symbol-index parser: incomplete or invalid syntax"));
+            continue;
+        }
         let old_tree = match old_parse.map(|_| commit_index_tree(&pair.old_tree)).transpose() {
             Ok(tree) => tree,
             Err(reason) => {

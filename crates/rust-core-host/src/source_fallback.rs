@@ -2,6 +2,15 @@
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 const MAX_SOURCE: usize = 4 * 1024 * 1024;
+/// `metadata.review_status` of a file whose syntax could not be read: its text comparison is
+/// served, but nothing in it was reviewed. A host must show it as such.
+pub(crate) const NOT_REVIEWED: &str = "not_reviewed";
+
+/// Why core marked this file as not reviewed, in the parser's words where it gave any.
+pub(crate) fn not_reviewed_reason(diff: &Value) -> Option<&str> {
+    if diff["metadata"]["review_status"] != NOT_REVIEWED { return None; }
+    diff["metadata"]["plugin_error"].as_str().or_else(|| diff["parse_errors"][0].as_str())
+}
 
 pub(crate) fn parse_errors_present_impl(source: &str, tree: &str, language: &str) -> Result<String, String> {
     crate::check_byte_limit("source", source, MAX_SOURCE)?;
@@ -63,6 +72,7 @@ pub(crate) fn source_fallback_diff_impl(old: &str, new: &str, old_filename: &str
     // core #314: the parser component returned its in-band error for a side (`Empty semantic
     // tree`, `Unclosed script or style block`, ...). Same evidence as a parse error.
     if reason == "plugin_parse_error" { diff["parse_errors"] = json!(["The parser could not read this input (incomplete or invalid syntax); source changes preserved without a semantic interpretation"]); }
+    if matches!(reason, "parse_errors" | "plugin_parse_error") { diff["metadata"]["review_status"] = json!(NOT_REVIEWED); }
     if changed { diff["change_groups"] = json!([{"kind":"MEANINGFUL_CHANGE","raw_change_indices":[0],"confidence":0.5,"rule_id":"source.incomplete_review","metadata":{"semantic_equivalence":"unknown"}}]); }
     crate::completeness::attach(&mut diff, Some((old, new)));
     Ok(diff)
@@ -88,10 +98,16 @@ pub(crate) fn plugin_parse_error_review_impl(
     if !config.fallback_to_token_diff {
         return Ok(json!({"declined": true, "fallback_code": "plugin_parse_error", "reason": reason}));
     }
+    Ok(json!({"diff": plugin_parse_error_diff(old, new, old_filename, new_filename, language, side, message)?}))
+}
+
+/// The text comparison of a pair whose `side` the parser component refused with `message`.
+pub(crate) fn plugin_parse_error_diff(old: &str, new: &str, old_filename: &str, new_filename: &str,
+    language: &str, side: &str, message: &str) -> Result<Value, String> {
     let mut diff = source_fallback_diff_impl(old, new, old_filename, new_filename, language, "plugin_parse_error")?;
     diff["metadata"]["plugin_error"] = json!(message);
     diff["metadata"]["plugin_error_side"] = json!(side);
-    Ok(json!({"diff": diff}))
+    Ok(diff)
 }
 
 #[cfg(test)]
