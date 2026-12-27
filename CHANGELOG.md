@@ -12,6 +12,7 @@
   said it was complete. Each moved item is now one `MOVE` that names it, such as "Move number('2')
   from position 2 to 1", where some YAML swaps gave up to six changes. An item shifted by an
   insertion is not a move. More than ten moves in one list are one change.
+  An item that was also edited gives the edit and the move, if it has a unique identity such as an `id` or `name`.
 - JSON, YAML and TOML: reordering the keys of an object inside a list no longer gives false changes.
 - YAML: `null`, `~` and an empty value are the same value, so changing one to another is
   `equivalent` (#399). `null` to `""` or `"null"` is still a change.

@@ -63,9 +63,35 @@ fn a_move_is_not_hidden_by_another_edit() {
     check("a.json", "{\"a\":[1,2],\"b\":3}\n", "{\"a\":[2,1],\"b\":4}\n",
         &["Update number('3') -> number('4') in pair('b')", "Move number('2') from position 2 to 1"]);
     check("a.json", "[1,2,3]\n", "[2,1,3,4]\n", &["Insert -> number('4')", "Move number('2') from position 2 to 1"]);
+    // The edited item stands where an unchanged one stood before.
+    check("a.json", "[[1,2],3]\n", "[3,[2,1]]\n", &["Move number('2') from position 2 to 1"]);
     // The list sits in a named item that was itself shifted by an insertion, in reordered members.
     check("a.json", "[{\"id\":\"p\",\"v\":[1,2],\"w\":0}]\n", "[{\"id\":\"n\"},{\"id\":\"p\",\"w\":0,\"v\":[2,1]}]\n",
         &["Insert id 'n'", "Move number('2') from position 2 to 1"]);
+}
+
+#[test]
+fn an_item_that_was_moved_and_edited_gives_both() {
+    check("a.json", "[{\"id\":\"a\",\"v\":1},{\"id\":\"b\",\"v\":2}]\n", "[{\"id\":\"b\",\"v\":3},{\"id\":\"a\",\"v\":1}]\n",
+        &["Update number('2') -> number('3') in pair('v')", "Move object('b') from position 2 to 1"]);
+    // Both were edited.
+    check("a.json", "[{\"id\":\"a\",\"v\":1},{\"id\":\"b\",\"v\":2}]\n", "[{\"id\":\"b\",\"v\":3},{\"id\":\"a\",\"v\":4}]\n",
+        &["Update number('1') -> number('4') in pair('v')", "Update number('2') -> number('3') in pair('v')",
+          "Move object('b') from position 2 to 1"]);
+    check("a.yaml", "- name: a\n  v: 1\n- name: b\n  v: 2\n", "- name: b\n  v: 3\n- name: a\n  v: 1\n",
+        &["Update integer_scalar('2') -> integer_scalar('3') in block_mapping_pair('v')", "Move block_mapping('b') from position 2 to 1"]);
+    for (path, old, new) in [
+        ("a.toml", "[[p]]\nname = \"a\"\nv = 1\n[[p]]\nname = \"b\"\nv = 2\n", "[[p]]\nname = \"b\"\nv = 3\n[[p]]\nname = \"a\"\nv = 1\n"),
+        ("a.xml", "<a><b id=\"1\">x</b><b id=\"2\">y</b></a>\n", "<a><b id=\"2\">z</b><b id=\"1\">x</b></a>\n"),
+    ] {
+        let diff = review(path, old, new);
+        let changes = diff["changes"].as_array().unwrap();
+        assert_eq!(changes.iter().filter(|c| c["change_type"] == "MOVE").count(), 1, "{path}: {diff}");
+        assert!(changes.iter().any(|c| c["change_type"] != "MOVE"), "{path}: {diff}");
+    }
+    // Edited in place, or only shifted: no move.
+    check("a.json", "[{\"id\":\"a\",\"v\":1}]\n", "[{\"id\":\"n\"},{\"id\":\"a\",\"v\":2}]\n",
+        &["Insert id 'n'", "Update number('1') -> number('2') in pair('v')"]);
 }
 
 #[test]
