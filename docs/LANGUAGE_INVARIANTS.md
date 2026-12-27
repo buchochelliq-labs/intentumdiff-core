@@ -50,3 +50,15 @@ Rules:
 - A `check_directive` whose line of code was also edited, added or deleted is not reported
   separately. The edit to that line is.
 - Directives in other languages, and linter comments such as `# noqa`, are still style-only.
+
+## SQL that is not read
+
+The SQL parser covers standard SQL and the common Databricks, Spark and Snowflake forms (#398). A
+change to one of these is always reported, but only as changed text, such as "Change '1' to '2' in
+program", or as a comparison of the whole file:
+
+- `QUALIFY` in a query with no `FROM`, and `qualify` as an unquoted table alias
+- Snowflake's `SAMPLE` as a short form of `TABLESAMPLE`
+- `CLUSTER BY`, `DISTRIBUTE BY` and `SORT BY` in a query
+- A pipe that starts with `VALUES`, or that uses `LATERAL VIEW`
+- `CREATE TABLE ... CLUSTER BY` with neither columns nor a query

@@ -13,6 +13,12 @@
   from position 2 to 1", where some YAML swaps gave up to six changes. An item shifted by an
   insertion is not a move. More than ten moves in one list are one change.
   An item that was also edited gives the edit and the move, if it has a unique identity such as an `id` or `name`.
+- **SQL for Databricks, Spark and Snowflake is reviewed in detail (#398, registry #37).** Delta table
+  clauses, `CLUSTER BY`, `OPTIMIZE ... ZORDER BY`, `COPY INTO`, `QUALIFY`, `PIVOT`, `UNPIVOT`,
+  `TABLESAMPLE`, `VERSION AS OF`, `SELECT * EXCEPT`, paths such as `raw:a.b[1]` and `|>` pipes gave a
+  vague change or a text comparison. Files of 200 statements are read too, where the limit was
+  about 36. An unquoted table alias named `qualify` is no longer read. The forms still not read are
+  in [LANGUAGE_INVARIANTS.md](docs/LANGUAGE_INVARIANTS.md#sql-that-is-not-read).
 - SQL: renaming a column is one change. The selected term or comparison around it was also reported
   as deleted and inserted, and an `ORDER BY` column was reported twice.
 - SQL: `INNER JOIN` and `JOIN`, `LEFT OUTER JOIN` and `LEFT JOIN`, `<>` and `!=`, `ORDER BY a ASC`
