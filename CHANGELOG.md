@@ -2,6 +2,21 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- **Comments that instruct a tool are no longer style-only (#397).** A changed Go build tag, shebang,
+  Dockerfile `# syntax=`, database hint, `@jsx`, `#Requires`, Python `coding:` or TypeScript
+  `/// <reference>` is now a change with node type `directive`. `@ts-ignore` and `# type: ignore`
+  give `check_directive`, because they only affect the type checker. Other comments are style-only
+  as before. The full list is in [LANGUAGE_INVARIANTS.md](docs/LANGUAGE_INVARIANTS.md).
+- **A moved list item is reported (#399).** Swapping two items in a JSON array, YAML sequence, TOML
+  array or array of tables, or XML element gave no change, and beside another edit the review still
+  said it was complete. Each moved item is now one `MOVE` that names it, such as "Move number('2')
+  from position 2 to 1", where some YAML swaps gave up to six changes. An item shifted by an
+  insertion is not a move. More than ten moves in one list are one change.
+- JSON, YAML and TOML: reordering the keys of an object inside a list no longer gives false changes.
+- YAML: `null`, `~` and an empty value are the same value, so changing one to another is
+  `equivalent` (#399). `null` to `""` or `"null"` is still a change.
+- C and C++: changing `#ifdef` to `#ifndef`, or `#elifdef` to `#elifndef`, is reported (#396,
+  cpp-parser#9, registry #36). It was called style-only.
 - Parsers follow registry #35. T-SQL finds a clause anywhere on a line and ignores keyword case
   (tsql-parser#14); TOML and YAML report a file they could not read in full as a parse error
   (toml-parser#5, yaml-parser#13); `Gemfile` and `Rakefile` are read as Ruby (ruby-parser#5).

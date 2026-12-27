@@ -1,15 +1,15 @@
 {
   "schema_version": 2,
-  "registry_commit": "1899ea4900791f8022f09fc9a6a7b31dcd89684a",
+  "registry_commit": "6dfa779328e25a08b5301d05f09ca1a07950263f",
   "published_distribution": "intentumdiff-python==0.0.2b2",
   "components": {
     "cpp_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-cpp-parser",
-      "commit": "e11d8e25e6abf9d85c2e3432e2f3cc5f2761548a",
-      "artifact_id": 16262230866,
+      "commit": "d6ffa18713b395482f591f6e66ec82b7d6450f3f",
+      "artifact_id": 17864317360,
       "archive_member": "intentumdiff_cpp_parser.wasm",
-      "archive_sha256": "4f4d7664508aae5df1d21faf26492d0fb790a22ca28af34dfe87cd99fde68b90",
-      "component_sha256": "65ba744f1d7625f6962fa47754866b3235862a7399b55c34ae084d84d893fcad"
+      "archive_sha256": "f6be33a1b4bbbbc118dd9c46de57cd766fdd47e9351d93ea008d3a5b759f224a",
+      "component_sha256": "eb0e3599b7062a488cec46fc0989425bc5a4c3d2f26aba90119d42c3eb574743"
     },
     "js_ts_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-js-ts-parser",

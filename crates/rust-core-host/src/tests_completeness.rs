@@ -119,7 +119,6 @@ fn real_suppressed_reorders_are_incomplete_on_every_c_abi_path() {
     for (path, language, old, new) in [
         ("a.go", "go", "package m\nfunc f() {\n\ta()\n\tb()\n}\n", "package m\nfunc f() {\n\tb()\n\ta()\n}\n"),
         ("a.sh", "bash", "x=1\nx=2\n", "x=2\nx=1\n"),
-        ("a.json", "json", "{\"a\": [1, 2]}\n", "{\"a\": [2, 1]}\n"),
     ] {
         let served = live(path, language, old, new);
         assert_incomplete(&served, language);
