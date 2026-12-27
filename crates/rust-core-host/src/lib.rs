@@ -1560,6 +1560,7 @@ use keyed_data::*;
 mod sql_profile;
 use sql_profile::*;
 mod sql_spelling;
+mod directives;
 
 /// Per-stage finalize routing (issue #57): run the SAME refine + finalize pipeline the
 /// certified batch uses, from caller-provided semantic trees. This is the retirement path
@@ -1594,6 +1595,9 @@ fn finalize_review_impl(
     // #274: CommonMark code blocks compare by rendered content + info string, not form.
     markdown_code_block::normalize_code_blocks(&mut old_tree, old_source, language);
     markdown_code_block::normalize_code_blocks(&mut new_tree, new_source, language);
+
+    // #397: comments that instruct a tool, such as `//go:build`, are not in the parser's tree.
+    directives::insert_changed(&mut old_tree, &mut new_tree, old_source, new_source, language);
 
     if config.fallback_to_token_diff && (
         source_fallback::parse_errors_present_impl(old_source, old_tree_json, language)? == "true" ||
@@ -3512,7 +3516,7 @@ fn diff_python_sources_final_impl(
         })?;
         let old_cst_nodes = count_cst_nodes(&old_filtered);
         let new_cst_nodes = count_cst_nodes(&new_filtered);
-        if old_hash == new_hash {
+        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python") {
             if certified_product {
                 return Err(
                     STYLE_ONLY_NOT_CERTIFIED.to_owned(),
@@ -3602,7 +3606,7 @@ fn diff_python_sources_final_impl(
         })?;
         let old_cst_nodes = count_cst_nodes_json(&old_filtered)?;
         let new_cst_nodes = count_cst_nodes_json(&new_filtered)?;
-        if old_hash == new_hash {
+        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python") {
             if certified_product {
                 return Err(
                     STYLE_ONLY_NOT_CERTIFIED.to_owned(),
@@ -3717,6 +3721,7 @@ fn diff_python_sources_final_impl(
     // `enrich_tree_facts` derives from the NORMALISED tree, which is parser-independent, and
     // merges without overwriting — the pre-pruning CST pass still wins every key it computed.
     probe.measure("rust_semantic_facts_enrich", || {
+        directives::insert_changed(&mut old_tree, &mut new_tree, old_source, new_source, "python");
         enrich_tree_facts(&mut old_tree);
         enrich_tree_facts(&mut new_tree);
         declaration_facts::enrich_declaration_facts(&mut old_tree, old_source, "python");

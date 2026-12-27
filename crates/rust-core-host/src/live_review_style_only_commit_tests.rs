@@ -117,3 +117,17 @@ fn a_real_python_change_is_not_mistaken_for_style_only() {
     assert_eq!(m["is_style_only"], false, "{m:#}");
     assert!(m["changes"].as_array().is_some_and(|c| !c.is_empty()), "{m:#}");
 }
+
+/// core#397: the batch proves style equivalence without comments, so a changed shebang must not
+/// reach the style-only completion.
+#[test]
+fn a_changed_python_directive_is_not_mistaken_for_style_only() {
+    let (repo, wasm) = fixture();
+    let committed = std::fs::read_to_string(repo.path().join("m.py")).unwrap();
+    std::fs::write(repo.path().join("m.py"), format!("#!/usr/bin/env python3\n{committed}")).unwrap();
+    let result = review(repo.path(), wasm.path());
+    assert!(result.get("fallback").is_none(), "{result:#}");
+    let m = file_diff(&result, "m.py");
+    assert_eq!(m["is_style_only"], false, "{m:#}");
+    assert_eq!(m["changes"][0]["description"], "Insert -> directive('#!/usr/bin/env python3')", "{m:#}");
+}

@@ -1,0 +1,383 @@
+//! Comments that instruct a compiler, shell, build tool, database or checker (#397).
+//!
+//! Parser components leave comments out of the tree, so an edit to `//go:build linux` or
+//! `#!/bin/bash` gave two identical trees and was certified as style only. This pass reads the
+//! directive forms listed below from the source and gives each one a leaf in the tree, so a
+//! changed directive is an ordinary leaf update.
+//!
+//! Two leaf types keep the claim honest:
+//!
+//! * `directive`: can change what is built, how the file is read, or what it returns
+//! * `check_directive`: only changes what a type checker reports
+//!
+//! | Language | `directive` | `check_directive` |
+//! | --- | --- | --- |
+//! | Go | `//go:NAME`, `// +build` | |
+//! | Any with `#!` on line 1 | the shebang line | |
+//! | Dockerfile | leading `# syntax=`, `# escape=`, `# check=` | |
+//! | SQL, PL/SQL | `/*! ... */`, `/*+ ... */`, `--+ ...` | |
+//! | JavaScript, TypeScript | `/// <reference ... />`, `@jsx`, `@jsxFrag`, `@jsxRuntime`, `@jsxImportSource` | `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `@ts-check` |
+//! | Python | `coding:` on line 1 or 2 | `# type: ignore` |
+//! | PowerShell | `#Requires` | |
+//!
+//! A form is recognised only where its tool would read it, so a comment that mentions one in a
+//! sentence is still a comment. Text inside a string is never a directive. SQL Server reads neither
+//! SQL form, so T-SQL has none.
+
+use crate::SemanticNode;
+
+const DIRECTIVE: &str = "directive";
+const CHECK_DIRECTIVE: &str = "check_directive";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Directive {
+    node_type: &'static str,
+    label: String,
+    /// Byte span in the source.
+    start: usize,
+    end: usize,
+    /// For a check directive, the line of code it applies to.
+    code: Option<String>,
+}
+
+fn collapse(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Every source line with its byte offset, without the line ending.
+fn lines(source: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut offset = 0;
+    source.split_inclusive('\n').map(move |raw| {
+        let start = offset;
+        offset += raw.len();
+        (start, raw.trim_end_matches(['\n', '\r']))
+    })
+}
+
+fn directive(start: usize, text: &str) -> Directive {
+    Directive { node_type: DIRECTIVE, label: collapse(text), start, end: start + text.len(), code: None }
+}
+
+/// The first word is `word`, alone or followed by something that cannot continue a name.
+fn starts_with_word(text: &str, word: &str) -> bool {
+    text.strip_prefix(word)
+        .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-'))
+}
+
+fn shebang(source: &str, language: &str, out: &mut Vec<Directive>) {
+    // `#![...]` opens a Rust file with an attribute, which the parser already keeps.
+    if language != "rust" && source.starts_with("#!") {
+        if let Some((start, line)) = lines(source).next() {
+            out.push(directive(start, line.trim_end()));
+        }
+    }
+}
+
+fn go(source: &str, out: &mut Vec<Directive>) {
+    for (start, line) in lines(source) {
+        // Go reads `//go:name` only at column 0 with no space after the slashes.
+        let named = line.strip_prefix("//go:").is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_lowercase()));
+        let legacy = line.strip_prefix("//").is_some_and(|rest| starts_with_word(rest.trim_start(), "+build"));
+        if named || legacy {
+            out.push(directive(start, line.trim_end()));
+        }
+    }
+}
+
+fn dockerfile(source: &str, out: &mut Vec<Directive>) {
+    // Docker stops looking at the first line that is not a parser directive.
+    for (start, line) in lines(source) {
+        let Some((key, value)) = line.trim_start().strip_prefix('#').and_then(|rest| rest.split_once('=')) else {
+            return;
+        };
+        let key = key.trim().to_ascii_lowercase();
+        if !matches!(key.as_str(), "syntax" | "escape" | "check") {
+            return;
+        }
+        let mut found = directive(start, line.trim_end());
+        found.label = format!("# {key}={}", value.trim());
+        out.push(found);
+    }
+}
+
+fn powershell(source: &str, out: &mut Vec<Directive>) {
+    for (start, line) in lines(source) {
+        let text = line.trim();
+        if text.get(..9).is_some_and(|head| head.eq_ignore_ascii_case("#requires")) && text[9..].starts_with([' ', '\t']) {
+            out.push(directive(start + (line.len() - line.trim_start().len()), text));
+        }
+    }
+}
+
+fn python(source: &str, out: &mut Vec<Directive>) {
+    let all: Vec<(usize, &str)> = lines(source).collect();
+    // PEP 263: a coding comment counts on line 1, or on line 2 after a comment or blank line.
+    for (index, (start, line)) in all.iter().take(2).enumerate() {
+        let text = line.trim();
+        let first_allows = index == 0 || all[0].1.trim().is_empty() || all[0].1.trim_start().starts_with('#');
+        let declared = text.starts_with('#') && !text.starts_with("#!") && first_allows
+            && text.match_indices("coding").any(|(at, word)| {
+                text[at + word.len()..].strip_prefix([':', '=']).is_some_and(|value| {
+                    value.trim_start().starts_with(|c: char| c.is_ascii_alphanumeric() || "-_.".contains(c))
+                })
+            });
+        if declared {
+            out.push(directive(start + (line.len() - line.trim_start().len()), text));
+            break;
+        }
+    }
+    for (start, line) in &all {
+        for (at, _) in line.match_indices('#') {
+            let text = &line[at..];
+            let Some(rest) = text[1..].trim_start().strip_prefix("type:") else { continue };
+            if starts_with_word(rest.trim_start(), "ignore") {
+                // `# type: ignore[code]  # reason`: the reason is an ordinary comment.
+                let end = text[1..].find('#').map_or(text.len(), |next| next + 1);
+                let mut found = directive(start + at, text[..end].trim_end());
+                found.node_type = CHECK_DIRECTIVE;
+                found.code = Some(collapse(&line[..at]));
+                out.push(found);
+                break;
+            }
+        }
+    }
+}
+
+fn javascript(source: &str, out: &mut Vec<Directive>) {
+    let all: Vec<(usize, &str)> = lines(source).collect();
+    for (index, (start, line)) in all.iter().enumerate() {
+        let text = line.trim();
+        let start = start + (line.len() - line.trim_start().len());
+        if text.strip_prefix("///").is_some_and(|rest| rest.trim_start().starts_with("<reference ")) {
+            out.push(directive(start, text));
+            continue;
+        }
+        let Some(body) = text.strip_prefix("//").or_else(|| text.strip_prefix("/*")) else { continue };
+        let body = body.trim_start_matches('*').trim_start();
+        if let Some(name) = ["@ts-ignore", "@ts-expect-error", "@ts-nocheck", "@ts-check"]
+            .into_iter().find(|name| starts_with_word(body, name))
+        {
+            // Text after the name is a reason for people; the compiler reads only the name.
+            let mut found = directive(start, text);
+            found.node_type = CHECK_DIRECTIVE;
+            found.label = format!("// {name}");
+            // `@ts-check` and `@ts-nocheck` apply to the file, the others to the next line.
+            if !name.ends_with("check") {
+                found.code = Some(all.get(index + 1).map(|(_, next)| collapse(next)).unwrap_or_default());
+            }
+            out.push(found);
+        } else if let Some(name) = ["@jsxImportSource", "@jsxRuntime", "@jsxFrag", "@jsx"]
+            .into_iter().find(|name| text.starts_with("/*") && starts_with_word(body, name))
+        {
+            let value = body[name.len()..].split("*/").next().unwrap_or_default().split_whitespace().next();
+            if let Some(value) = value {
+                let mut found = directive(start, text);
+                found.label = format!("{name} {value}");
+                out.push(found);
+            }
+        }
+    }
+}
+
+fn sql(source: &str, out: &mut Vec<Directive>) {
+    let mut at = 0;
+    while at < source.len() {
+        let rest = &source[at..];
+        let line_end = rest.find('\n').unwrap_or(rest.len());
+        let step = if rest.starts_with("/*") {
+            let end = rest[2..].find("*/").map_or(rest.len(), |close| close + 4);
+            if rest[2..].starts_with(['!', '+']) {
+                out.push(directive(at, &rest[..end]));
+            }
+            end
+        } else if rest.starts_with("--") {
+            if rest.starts_with("--+") {
+                out.push(directive(at, rest[..line_end].trim_end()));
+            }
+            line_end
+        } else if let Some(quote) = rest.chars().next().filter(|c| matches!(c, '\'' | '"' | '`')) {
+            rest[1..].find(quote).map_or(rest.len(), |close| close + 2)
+        } else {
+            rest.chars().next().map_or(1, char::len_utf8)
+        };
+        at += step.max(1);
+    }
+}
+
+fn find(source: &str, language: &str) -> Vec<Directive> {
+    let mut out = Vec::new();
+    match language {
+        "sql" | "plsql" => sql(source, &mut out),
+        "dockerfile" => dockerfile(source, &mut out),
+        _ => {
+            shebang(source, language, &mut out);
+            match language {
+                "go" => go(source, &mut out),
+                "python" => python(source, &mut out),
+                "powershell" => powershell(source, &mut out),
+                "javascript" | "typescript" | "tsx" => javascript(source, &mut out),
+                _ => {}
+            }
+        }
+    }
+    out.sort_by_key(|found| found.start);
+    out
+}
+
+/// A check directive that arrives or leaves with its line of code is part of that edit, which is
+/// already reported. Keep only those whose line exists on both sides.
+fn drop_checks_without_their_code(found: &mut Vec<Directive>, other_source: &str) {
+    if found.iter().all(|item| item.code.is_none()) {
+        return;
+    }
+    // A Python directive shares the line with its code, so compare the part before any `#`.
+    let other: std::collections::HashSet<String> = lines(other_source)
+        .flat_map(|(_, line)| [collapse(line), collapse(line.split('#').next().unwrap_or_default())])
+        .collect();
+    found.retain(|item| item.code.as_ref().is_none_or(|code| other.contains(code)));
+}
+
+fn both(old_source: &str, new_source: &str, language: &str) -> (Vec<Directive>, Vec<Directive>) {
+    let (mut old, mut new) = (find(old_source, language), find(new_source, language));
+    drop_checks_without_their_code(&mut old, new_source);
+    drop_checks_without_their_code(&mut new, old_source);
+    (old, new)
+}
+
+fn labels(found: &[Directive]) -> Vec<(&'static str, &str)> {
+    found.iter().map(|item| (item.node_type, item.label.as_str())).collect()
+}
+
+/// Whether the two sources give their tools the same instructions, in the same order.
+pub(crate) fn unchanged(old_source: &str, new_source: &str, language: &str) -> bool {
+    let (old, new) = both(old_source, new_source, language);
+    labels(&old) == labels(&new)
+}
+
+type Point = (u32, u32);
+
+fn point(source: &str, offset: usize) -> Point {
+    let before = &source[..offset];
+    let line_start = before.rfind('\n').map_or(0, |at| at + 1);
+    (before.matches('\n').count() as u32, (offset - line_start) as u32)
+}
+
+fn contains(node: &SemanticNode, start: Point, end: Point) -> bool {
+    let at = &node.position;
+    (at.start_line, at.start_col) <= start && end <= (at.end_line, at.end_col)
+}
+
+/// Whether a leaf already carries this text: a string that only looks like a directive, or a
+/// parser that keeps the comment itself.
+fn inside_leaf(node: &SemanticNode, start: Point, end: Point) -> bool {
+    if node.children.is_empty() {
+        return !node.label.is_empty() && contains(node, start, end);
+    }
+    node.children.iter().any(|child| inside_leaf(child, start, end))
+}
+
+/// Attach to the innermost node that spans the directive, so that deleting a whole function or
+/// statement stays one change.
+fn attach(node: &mut SemanticNode, leaf: SemanticNode, start: Point, end: Point) {
+    if let Some(child) = node.children.iter_mut()
+        .find(|child| !child.children.is_empty() && contains(child, start, end))
+    {
+        attach(child, leaf, start, end);
+    } else {
+        let index = node.children.iter()
+            .position(|child| (child.position.start_line, child.position.start_col) > start)
+            .unwrap_or(node.children.len());
+        node.children.insert(index, leaf);
+    }
+    node.structural_hash = crate::enriched_structural_hash(node, &node.label, &node.children);
+    node.facts = None;
+}
+
+fn insert(tree: &mut SemanticNode, source: &str, found: Vec<Directive>) {
+    for (index, item) in found.into_iter().enumerate() {
+        let (start, end) = (point(source, item.start), point(source, item.end));
+        if tree.children.iter().any(|child| inside_leaf(child, start, end)) {
+            continue;
+        }
+        let leaf = SemanticNode {
+            id: format!("{}.directive.{index}", tree.id),
+            node_type: item.node_type.to_owned(),
+            structural_hash: crate::synthetic_structural_hash(item.node_type, &item.label, &[]),
+            label: item.label,
+            position: crate::NodePosition {
+                start_line: start.0, start_col: start.1, end_line: end.0, end_col: end.1,
+            },
+            children: Vec::new(),
+            parent_type: None,
+            type_info: None,
+            facts: None,
+        };
+        attach(tree, leaf, start, end);
+    }
+}
+
+/// Give the trees a leaf per directive when the directives differ. Files whose directives are
+/// the same keep the parser's trees, hashes and facts untouched.
+pub(crate) fn insert_changed(
+    old_tree: &mut SemanticNode, new_tree: &mut SemanticNode,
+    old_source: &str, new_source: &str, language: &str,
+) {
+    if old_source.is_empty() || new_source.is_empty() {
+        return; // The whole file is the change.
+    }
+    let (old, new) = both(old_source, new_source, language);
+    if labels(&old) != labels(&new) {
+        insert(old_tree, old_source, old);
+        insert(new_tree, new_source, new);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{find, unchanged};
+
+    fn labels(source: &str, language: &str) -> Vec<String> {
+        find(source, language).into_iter().map(|item| item.label).collect()
+    }
+
+    #[test]
+    fn a_form_counts_only_where_its_tool_reads_it() {
+        let none = Vec::<String>::new();
+        assert_eq!(labels("// go:build linux\n //go:build linux\n//go:Build x\n", "go"), none);
+        assert_eq!(labels("FROM a\n# syntax=x\n", "dockerfile"), none);
+        assert_eq!(labels("echo\n#!/bin/sh\n", "bash"), none);
+        assert_eq!(labels("#![allow(dead_code)]\n", "rust"), none);
+        assert_eq!(labels("x = 1\n# coding: latin-1\n", "python"), none);
+        assert_eq!(labels("# read type: ignore\nx  # type: ignored\n", "python"), none);
+        assert_eq!(labels("// use @ts-ignore\n// @ts-ignored\n// @jsx h\n", "typescript"), none);
+        assert_eq!(labels("SELECT '/*+ a */', \"--+ b\" /* c */ -- d\n", "sql"), none);
+        assert_eq!(labels("SELECT /*+ a */ 1\n", "tsql"), none);
+    }
+
+    #[test]
+    fn unfinished_or_non_ascii_text_is_read_without_a_panic() {
+        for source in ["", "#", "#!", "/*", "/*+", "/*+ é", "'é", "--+", "é /*! ü */", "#Requires", "#Requirés x", "# type:", "//", "/**"] {
+            for language in ["sql", "dockerfile", "go", "python", "powershell", "typescript", "bash"] {
+                assert!(unchanged(source, source, language), "{language}: {source}");
+            }
+        }
+        assert_eq!(labels("é /*! ü */", "sql"), ["/*! ü */"]);
+    }
+
+    #[test]
+    fn layout_reasons_and_line_endings_are_not_part_of_a_directive() {
+        for (old, new, language) in [
+            ("x()  # type: ignore[a]  # one\n", "x()  #  type:  ignore[a]  # two\n", "python"),
+            ("// @ts-ignore one\nf();\n", "/* @ts-ignore two */\nf();\n", "typescript"),
+            ("#!/bin/sh\r\necho\r\n", "#!/bin/sh\necho\n", "bash"),
+            ("# syntax=a\nFROM b\n", "#  Syntax = a\nFROM b\n", "dockerfile"),
+        ] {
+            assert!(unchanged(old, new, language), "{old}{new}");
+        }
+        assert!(!unchanged("x()  # type: ignore[a]\n", "x()  # type: ignore[b]\n", "python"));
+    }
+}
+
+#[cfg(all(test, feature = "tier-c-wasm"))]
+#[path = "directives_source_tests.rs"]
+mod directives_source_tests;

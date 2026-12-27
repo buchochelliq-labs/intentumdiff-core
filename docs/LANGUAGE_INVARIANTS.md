@@ -22,3 +22,30 @@ Rules live in the shipped `rules.yaml` catalog (validated against its schema) wi
 
 Evaluation happens in the engine (`invariance_groups`); the allowlisted evaluator set rejects
 arbitrary code in rule definitions.
+
+## Comments that are not trivia
+
+Comments are syntactic trivia, so an edit to one is style-only. Some comments are instructions to a
+tool, and an edit to one of these is reported (#397). There are two node types:
+
+- `directive`: can change what is built, how the file is read, or what it returns
+- `check_directive`: only changes what a type checker reports
+
+| Language | `directive` | `check_directive` |
+| --- | --- | --- |
+| Any with `#!` on line 1 (not Rust) | The shebang line | |
+| Go | `//go:NAME` at the start of a line, `// +build` | |
+| Dockerfile | `# syntax=`, `# escape=` and `# check=` at the top of the file | |
+| SQL, PL/SQL | `/*! ... */`, `/*+ ... */`, `--+ ...` | |
+| JavaScript, TypeScript | `/// <reference ... />`, and `@jsx`, `@jsxFrag`, `@jsxRuntime`, `@jsxImportSource` in a block comment | `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `@ts-check` |
+| Python | `coding:` on line 1 or 2 | `# type: ignore` |
+| PowerShell | `#Requires` | |
+
+Rules:
+
+- A form counts only where its tool reads it. `// use @ts-ignore here` is an ordinary comment.
+- Spacing is ignored. So is a reason written after a `check_directive`.
+- Text in a string is never a directive.
+- A `check_directive` whose line of code was also edited, added or deleted is not reported
+  separately. The edit to that line is.
+- Directives in other languages, and linter comments such as `# noqa`, are still style-only.

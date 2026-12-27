@@ -2,6 +2,11 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- **Comments that instruct a tool are no longer style-only (#397).** A changed Go build tag, shebang,
+  Dockerfile `# syntax=`, database hint, `@jsx`, `#Requires`, Python `coding:` or TypeScript
+  `/// <reference>` is now a change with node type `directive`. `@ts-ignore` and `# type: ignore`
+  give `check_directive`, because they only affect the type checker. Other comments are style-only
+  as before. The full list is in [LANGUAGE_INVARIANTS.md](docs/LANGUAGE_INVARIANTS.md).
 - Parsers follow registry #35. T-SQL finds a clause anywhere on a line and ignores keyword case
   (tsql-parser#14); TOML and YAML report a file they could not read in full as a parse error
   (toml-parser#5, yaml-parser#13); `Gemfile` and `Rakefile` are read as Ruby (ruby-parser#5).
