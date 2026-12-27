@@ -1,9 +1,10 @@
 //! Order changes in data lists (#399): JSON arrays, YAML sequences, TOML arrays and arrays of
 //! tables, and XML child elements are ordered, so moving an item is a change.
 //!
-//! Items are matched by exact content. Only items whose content is the same on both sides and
-//! whose relative order differs are reported, so an insertion that shifts later items is never
-//! a move. Each moved item is reported once: the matcher's own drafts for it are replaced.
+//! Items are matched by exact content, then edited items by their id or name. Only items whose
+//! relative order differs are reported, so an insertion that shifts later items is never a move.
+//! Each moved item is reported once: the matcher's own drafts for the move are replaced. An item
+//! that was also edited keeps its edits. An edited item without a name cannot be followed.
 //! In the same way, a value that is equal on both sides carries no change inside it.
 use crate::keyed_data::keyed_generic_label;
 use crate::source_text::line_starts;
@@ -162,6 +163,19 @@ impl<'a> Side<'a> {
         }
     }
 
+    /// The id or name that identifies an item while its other content changes.
+    fn identity(&self, node: &'a SemanticNode) -> Option<String> {
+        let child = |kind: &str| ["id", "name", "key"].iter().find_map(|key| node.children.iter().find(|c| {
+            let label = c.label.split('=').next().unwrap_or("");
+            c.node_type == kind && label.eq_ignore_ascii_case(key)
+        }));
+        match self.language {
+            "toml" => child("pair").and_then(|pair| self.text(pair)).map(str::to_owned),
+            "xml" => Some(format!("{} {}", node.label, child("attribute").map_or("", |a| a.label.as_str()))),
+            _ => is_named(node).then(|| node.label.clone()),
+        }
+    }
+
     fn of(&self, node: &SemanticNode) -> Option<&[u8; 32]> {
         self.digests.get(node.id.as_str())
     }
@@ -212,6 +226,34 @@ fn null_digest() -> [u8; 32] {
     hash.finalize().into()
 }
 
+/// Items not yet matched that carry the same id or name, where no other item on that side does.
+fn named_pairs<'a>(old_items: &[&'a SemanticNode], new_items: &[&'a SemanticNode], a: &Side<'a>, b: &Side<'a>,
+    settled: &Settled<'a>) -> Vec<(usize, usize)> {
+    fn index<'a>(items: &[&'a SemanticNode], side: &Side<'a>) -> HashMap<(String, String), Vec<usize>> {
+        let mut names: HashMap<(String, String), Vec<usize>> = HashMap::new();
+        for (at, item) in items.iter().enumerate() {
+            if let Some(name) = side.identity(item) { names.entry((item.node_type.clone(), name)).or_default().push(at); }
+        }
+        names
+    }
+    let (left, right) = (index(old_items, a), index(new_items, b));
+    let mut pairs: Vec<(usize, usize)> = left.iter().filter_map(|(name, from)| match (from.as_slice(), right.get(name)?.as_slice()) {
+        (&[from], &[to]) if !settled.old.contains(old_items[from].id.as_str()) && !settled.new.contains(new_items[to].id.as_str()) =>
+            Some((from, to)),
+        _ => None,
+    }).collect();
+    pairs.sort_unstable();
+    pairs
+}
+
+/// The item and the YAML wrappers down to its value.
+fn wrappers(node: &SemanticNode) -> Vec<&SemanticNode> {
+    let value = value_node(node);
+    let mut chain = vec![node];
+    while !std::ptr::eq(chain[chain.len() - 1], value) { chain.push(&chain[chain.len() - 1].children[0]); }
+    chain
+}
+
 /// The node a change is drawn on: the value itself rather than the YAML wrappers around it.
 fn value_node(mut node: &SemanticNode) -> &SemanticNode {
     while node.children.len() == 1
@@ -228,10 +270,19 @@ fn collect_ids<'a>(node: &'a SemanticNode, ids: &mut HashSet<&'a str>) {
 }
 
 #[derive(Default)]
+struct Settled<'a> {
+    old: HashSet<&'a str>,
+    new: HashSet<&'a str>,
+}
+
+#[derive(Default)]
 struct Found<'a> {
     moves: Vec<ChangeDraft<'a>>,
     old_ids: HashSet<&'a str>,
     new_ids: HashSet<&'a str>,
+    /// Pairs whose move is not reported by itself: an edited item, whose move is reported here,
+    /// and what an XML element carries with it.
+    in_place: HashSet<(&'a str, &'a str)>,
 }
 
 impl<'a> Found<'a> {
@@ -239,16 +290,23 @@ impl<'a> Found<'a> {
         collect_ids(old, &mut self.old_ids);
         collect_ids(new, &mut self.new_ids);
     }
+
+    fn carried(&mut self, old: &'a SemanticNode, new: &'a SemanticNode) {
+        self.in_place.insert((old.id.as_str(), new.id.as_str()));
+        for (child, other) in old.children.iter().zip(&new.children) { self.carried(child, other); }
+    }
 }
 
 fn compare<'a>(old: &'a SemanticNode, new: &'a SemanticNode, a: &Side<'a>, b: &Side<'a>, found: &mut Found<'a>) {
     if a.of(old) == b.of(new) {
-        // XML whitespace is collapsed here although it can be content, so it proves nothing.
-        if a.language != "xml" { found.unchanged(old, new); }
+        // XML whitespace is collapsed here although it can be content, so it does not prove that
+        // nothing changed, only that this value did not move within its parent.
+        if a.language != "xml" { found.unchanged(old, new); } else { found.carried(old, new); }
         return;
     }
-    // Children already paired as unchanged list items need no further look.
-    let mut settled: HashSet<&str> = HashSet::new();
+    // Children already paired as list items need no further look. Ids are positions, so each
+    // side has its own set.
+    let mut settled = Settled::default();
     if old.node_type == new.node_type {
         let new_lists = b.lists(new);
         for (name, old_items) in a.lists(old) {
@@ -256,8 +314,8 @@ fn compare<'a>(old: &'a SemanticNode, new: &'a SemanticNode, a: &Side<'a>, b: &S
             compare_list(old, &old_items, new_items, a, b, found, &mut settled);
         }
     }
-    let left: Vec<&SemanticNode> = old.children.iter().filter(|c| !settled.contains(c.id.as_str())).collect();
-    let right: Vec<&SemanticNode> = new.children.iter().filter(|c| !settled.contains(c.id.as_str())).collect();
+    let left: Vec<&SemanticNode> = old.children.iter().filter(|c| !settled.old.contains(c.id.as_str())).collect();
+    let right: Vec<&SemanticNode> = new.children.iter().filter(|c| !settled.new.contains(c.id.as_str())).collect();
     if is_mapping(old, a.language) && is_mapping(new, b.language) {
         let mut by_key: HashMap<&str, Vec<&SemanticNode>> = HashMap::new();
         for child in &right { if let Some(key) = b.key(child) { by_key.entry(key).or_default().push(child); } }
@@ -272,15 +330,6 @@ fn compare<'a>(old: &'a SemanticNode, new: &'a SemanticNode, a: &Side<'a>, b: &S
     if left.len() == right.len() {
         for (child, other) in left.into_iter().zip(right) {
             if child.node_type == other.node_type { compare(child, other, a, b, found); }
-        }
-        return;
-    }
-    // Something was added or removed as well: pair the edited items that carry a name.
-    for child in left.iter().filter(|c| is_named(c)) {
-        let same = |c: &&&SemanticNode| c.node_type == child.node_type && c.label == child.label;
-        let mut others = right.iter().filter(same);
-        if let (Some(other), None, 1) = (others.next(), others.next(), left.iter().filter(same).count()) {
-            compare(child, other, a, b, found);
         }
     }
 }
@@ -317,7 +366,7 @@ fn stationary(pairs: &[(usize, usize)]) -> HashSet<usize> {
 
 #[allow(clippy::too_many_arguments)]
 fn compare_list<'a>(parent: &'a SemanticNode, old_items: &[&'a SemanticNode], new_items: &[&'a SemanticNode],
-    a: &Side<'a>, b: &Side<'a>, found: &mut Found<'a>, settled: &mut HashSet<&'a str>) {
+    a: &Side<'a>, b: &Side<'a>, found: &mut Found<'a>, settled: &mut Settled<'a>) {
     let mut places: HashMap<&[u8; 32], VecDeque<usize>> = HashMap::new();
     for (index, item) in new_items.iter().enumerate() {
         if let Some(digest) = b.of(item) { places.entry(digest).or_default().push_back(index); }
@@ -332,14 +381,29 @@ fn compare_list<'a>(parent: &'a SemanticNode, old_items: &[&'a SemanticNode], ne
     let pairs: Vec<(usize, usize)> = pairs.into_iter()
         .filter(|(index, _)| a.of(old_items[*index]).is_some_and(|d| balance.get(d) == Some(&0))).collect();
     for (from, to) in &pairs {
-        settled.insert(old_items[*from].id.as_str());
-        settled.insert(new_items[*to].id.as_str());
+        settled.old.insert(old_items[*from].id.as_str());
+        settled.new.insert(new_items[*to].id.as_str());
         if a.language != "xml" { found.unchanged(old_items[*from], new_items[*to]); }
     }
+    let edited = named_pairs(old_items, new_items, a, b, settled);
+    for (from, to) in &edited {
+        settled.old.insert(old_items[*from].id.as_str());
+        settled.new.insert(new_items[*to].id.as_str());
+        compare(old_items[*from], new_items[*to], a, b, found);
+    }
+    let unchanged = pairs.clone();
+    let mut pairs = pairs;
+    pairs.extend(&edited);
+    pairs.sort_unstable();
     if pairs.windows(2).all(|pair| pair[0].1 < pair[1].1) { return; }
 
+    for (from, to) in &edited {
+        for old in wrappers(old_items[*from]) {
+            for new in wrappers(new_items[*to]) { found.in_place.insert((old.id.as_str(), new.id.as_str())); }
+        }
+    }
     if a.language == "xml" {
-        for (from, to) in &pairs { found.unchanged(old_items[*from], new_items[*to]); }
+        for (from, to) in &unchanged { found.unchanged(old_items[*from], new_items[*to]); }
     }
     let moved: Vec<(usize, usize)> = if pairs.len() > MAX_LOCATED_ITEMS { Vec::new() } else {
         let stationary = stationary(&pairs);
@@ -378,6 +442,9 @@ pub(crate) fn report_moves<'a>(changes: &mut Vec<ChangeDraft<'a>>, old: &'a Sema
     changes.retain(|change| {
         !(change.old_node.is_none_or(|n| found.old_ids.contains(n.id.as_str()))
             && change.new_node.is_none_or(|n| found.new_ids.contains(n.id.as_str())))
+            && !(matches!(change.change_type, "MOVE" | "REORDER")
+                && matches!((change.old_node, change.new_node), (Some(o), Some(n))
+                    if found.in_place.contains(&(o.id.as_str(), n.id.as_str()))))
     });
     changes.extend(found.moves);
 }
