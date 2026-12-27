@@ -15,6 +15,8 @@
   An item that was also edited gives the edit and the move, if it has a unique identity such as an `id` or `name`.
 - SQL: renaming a column is one change. The selected term or comparison around it was also reported
   as deleted and inserted, and an `ORDER BY` column was reported twice.
+- SQL: `INNER JOIN` and `JOIN`, `LEFT OUTER JOIN` and `LEFT JOIN`, `<>` and `!=`, `ORDER BY a ASC`
+  and `ORDER BY a`, and `a AS x` and `a x` are `equivalent` (#382).
 - JSON, YAML and TOML: reordering the keys of an object inside a list no longer gives false changes.
 - YAML: `null`, `~` and an empty value are the same value, so changing one to another is
   `equivalent` (#399). `null` to `""` or `"null"` is still a change.

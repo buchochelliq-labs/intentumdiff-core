@@ -131,6 +131,36 @@ fn child_role(parent: &SemanticNode, index: usize, role: Role) -> Role {
     }
 }
 
+/// Drops the words a statement means the same without, and gives "not equal" one spelling. Each
+/// rule holds only in its own kind of node: `OUTER` alone in `OUTER APPLY` is not optional.
+fn drop_optional_words(node: &SemanticNode, mut own: Vec<Vec<String>>) -> Vec<Vec<String>> {
+    match node.node_type.as_str() {
+        "join" => for run in &mut own {
+            let sided = run.iter().any(|word| matches!(word.as_str(), "LEFT" | "RIGHT" | "FULL"));
+            if run.iter().any(|word| word == "JOIN") {
+                run.retain(|word| word != "INNER" && !(sided && word == "OUTER"));
+            }
+        },
+        // Ascending is the default order.
+        "order_target" => for run in &mut own {
+            run.retain(|word| word != "ASC");
+        },
+        // `a AS x` and `a x`, but not the `AS OF` of a table version.
+        "term" | "relation" => for run in &mut own {
+            if *run == ["AS"] {
+                run.clear();
+            }
+        },
+        OPERATOR_NODE_TYPE => for run in &mut own {
+            if *run == ["<", ">"] {
+                *run = vec!["!".to_owned(), "=".to_owned()];
+            }
+        },
+        _ => {}
+    }
+    own
+}
+
 fn normalize(node: &mut SemanticNode, text: &Text<'_>, role: Role, aliases: &HashMap<String, String>) {
     for index in 0..node.children.len() {
         let role = child_role(node, index, role);
@@ -140,7 +170,7 @@ fn normalize(node: &mut SemanticNode, text: &Text<'_>, role: Role, aliases: &Has
         text.span(&node.position).and_then(|(start, end)| {
             let raw = &text.source[start..end];
             if role == Role::StandardFunction || !leaf_is_exact(node, raw) {
-                tokens(raw).map(|own| vec![own])
+                tokens(raw).map(|own| drop_optional_words(node, vec![own]))
             } else if role == Role::Alias {
                 Some(vec![vec![aliases.get(raw).cloned().unwrap_or_else(|| raw.to_owned())]])
             } else {
@@ -148,7 +178,7 @@ fn normalize(node: &mut SemanticNode, text: &Text<'_>, role: Role, aliases: &Has
             }
         })
     } else {
-        text.own_tokens(node)
+        text.own_tokens(node).map(|own| drop_optional_words(node, own))
     };
     let own = match own {
         Some(own) => format!("{own:?}"),
