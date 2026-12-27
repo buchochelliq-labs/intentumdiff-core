@@ -389,6 +389,8 @@ def main():
             if case['language_id'] in args.languages:
                 cases[case['language_id']].append(case)
                 counts[case['language_id']].update(made=1, valid=1)
+        if not cases:
+            raise ValueError(f'{args.replay} holds no saved failure for these languages')
     else:
         with ThreadPoolExecutor(args.jobs) as pool:
             for language in args.languages:
@@ -438,7 +440,7 @@ def main():
     unseen = sorted(name for name in set(known) - set(failures) if name.split()[0] in args.languages)
     if unseen:
         print('Known, but not seen in this run: ' + '; '.join(unseen))
-    if not all(count['passed'] for count in counts.values()):
+    if not args.replay and not all(count['passed'] for count in counts.values()):
         print('A language has no passing edit, so this run checked nothing for it.')
         return 1
     return 1 if new else 0
