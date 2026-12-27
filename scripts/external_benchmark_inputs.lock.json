@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "registry_commit": "6dfa779328e25a08b5301d05f09ca1a07950263f",
+  "registry_commit": "6c96a20d9e3757f4a038349795d3d6d777fcefec",
   "published_distribution": "intentumdiff-python==0.0.2b2",
   "components": {
     "cpp_parser.wasm": {
@@ -37,11 +37,11 @@
     },
     "sql_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-sql-parser",
-      "commit": "fa10bb693b779e5c0fde906b6beaef4ffc048b60",
-      "artifact_id": 16263149775,
+      "commit": "36db19a3746bbd9d50b23852cb32331d036df6e2",
+      "artifact_id": 17977841789,
       "archive_member": "intentumdiff_sql_parser.wasm",
-      "archive_sha256": "a529305c2fc55ff2960e15c2e213638e364c77b76478a7daf7eeab9ae8f8abac",
-      "component_sha256": "a9442ffd36eac3f20e56a03bfd52ae11027255968468ea6ff03179b7ea3e5641"
+      "archive_sha256": "77109f7eeadbb903610ac73466e58ad89a3239617dc9ce0a301221b9c052db6d",
+      "component_sha256": "cdc2beb78b03658226821eaf35ceac44b26b3c2a078a424b2048cbf233e315f7"
     },
     "adf_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-adf-parser",

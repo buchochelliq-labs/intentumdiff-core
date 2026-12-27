@@ -145,3 +145,41 @@ fn an_alias_that_means_something_else_is_not_a_rename() {
         assert!(!got.iter().any(|d| d.starts_with("Rename alias")), "{old}{new}{got:?}");
     }
 }
+
+/// core#398: each clause was a text comparison, or a vague "Change '1' to '2' in program".
+#[test]
+fn warehouse_statements_give_one_precise_change() {
+    for (statement, from, to, expected) in [
+        ("CREATE TABLE t (id INT, d DATE) USING DELTA PARTITIONED BY (d) TBLPROPERTIES ('a' = '1');", "'1'", "'2'", "literal"),
+        ("CREATE TABLE t (id INT, d DATE) CLUSTER BY (id);", "(id);", "(d);", "identifier"),
+        ("SELECT raw:a.b[1]::int FROM t;", "[1]", "[2]", "literal"),
+        ("SELECT * FROM t PIVOT (SUM(x) FOR q IN ('a', 'b'));", "SUM", "MAX", "identifier"),
+        ("OPTIMIZE t ZORDER BY (a);", "(a)", "(b)", "identifier"),
+        ("COPY INTO t FROM 's3://x' FILEFORMAT = CSV;", "CSV", "JSON", "identifier"),
+        ("SELECT a FROM t QUALIFY ROW_NUMBER() OVER (PARTITION BY a ORDER BY b) = 1;", "= 1", "= 2", "literal"),
+        ("SELECT * EXCEPT (a) FROM t;", "(a)", "(b)", "identifier"),
+        ("SELECT * FROM t TABLESAMPLE (1 PERCENT);", "(1", "(2", "literal"),
+        ("SELECT * FROM t VERSION AS OF 1;", "OF 1", "OF 2", "literal"),
+        ("FROM t |> WHERE a > 1;", "> 1;", "> 2;", "literal"),
+    ] {
+        let diff = review(&format!("{statement}\n"), &format!("{}\n", statement.replace(from, to)));
+        let got = descriptions(&diff);
+        assert!(got.len() == 1 && got[0].starts_with(&format!("Update {expected}(")), "{statement} {got:?}");
+        assert_eq!(diff["completeness"], "complete", "{statement}");
+    }
+    let sorted = "SELECT a FROM t QUALIFY ROW_NUMBER() OVER (PARTITION BY a ORDER BY b) = 1;\n";
+    let diff = review(sorted, &sorted.replace("BY b", "BY b DESC"));
+    assert_eq!(descriptions(&diff), ["Add 'DESC' to order_target"]);
+}
+
+/// The old grammar ran out of its work budget at about 36 statements like these.
+#[test]
+fn a_file_of_two_hundred_statements_is_read() {
+    let file = |value: u32| (0..200).map(|i| {
+        let value = if i == 150 { value } else { 1 };
+        format!("SELECT a, SUM(b) AS total FROM t{i} JOIN u ON t{i}.id = u.id WHERE c = {value} GROUP BY a ORDER BY a;\n")
+    }).collect::<String>();
+    let diff = review(&file(1), &file(9));
+    assert_eq!(descriptions(&diff), ["Update literal('1') -> literal('9')"]);
+    assert_eq!(diff["completeness"], "complete");
+}
