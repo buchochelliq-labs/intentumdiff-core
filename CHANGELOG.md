@@ -10,6 +10,8 @@
   order of attributes are not changes (registry #40).
 - **JSX text that is only indented again is no longer a change (js-ts-parser#6, registry #40).** Text over
   several lines is compared as it is rendered.
+- **A `go.mod` change names its module (gomod-parser#4).** "Update version('v1.2.0') ->
+  version('v1.3.0')" now ends with "in require_spec('d.e/f')". So does an added or removed `// indirect`.
 - **Comments that instruct a tool are no longer style-only (#397).** A changed Go build tag, shebang,
   Dockerfile `# syntax=`, database hint, `@jsx`, `#Requires`, Python `coding:` or TypeScript
   `/// <reference>` is now a change with node type `directive`. `@ts-ignore` and `# type: ignore`

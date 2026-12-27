@@ -10,7 +10,7 @@ use std::collections::HashMap;
 fn keyed_value_language(language: &str) -> bool {
     matches!(
         language,
-        "yaml" | "xml" | "toml" | "json" | "ini" | "ocaml" | "reasonml" | "scss" | "css" | "mfl"
+        "yaml" | "xml" | "toml" | "json" | "ini" | "ocaml" | "reasonml" | "scss" | "css" | "mfl" | "gomod"
     )
 }
 
@@ -165,6 +165,29 @@ mod tests {
             change_type, old_node: old, new_node: new, old_index: None, new_index: None,
             confidence: 1.0, description: description.into(), refactoring_kind: None, text_diff: None,
         }
+    }
+
+    #[test]
+    fn a_go_mod_change_names_its_requirement() {
+        let requirement = |version: &str, indirect: bool| {
+            let mut parts = vec![
+                node("0.0.0", "module_path", "a.b/c", vec![]),
+                node("0.0.1", "version", version, vec![]),
+            ];
+            if indirect {
+                parts.push(node("0.0.2", "indirect", "// indirect", vec![]));
+            }
+            node("0", "source_file", "source_file", vec![node("0.0", "require_spec", "a.b/c", parts)])
+        };
+        let (old, new) = (requirement("v1.0.0", false), requirement("v1.1.0", true));
+        let (old_parts, new_parts) = (&old.children[0].children, &new.children[0].children);
+        let mut changes = vec![
+            draft("MODIFICATION", "Update version", Some(&old_parts[1]), Some(&new_parts[1])),
+            draft("ADDITION", "Insert indirect", None, Some(&new_parts[2])),
+        ];
+        name_value_update_keys(&mut changes, &old, &new, "gomod");
+        assert_eq!(changes[0].description, "Update version in require_spec('a.b/c')");
+        assert_eq!(changes[1].description, "Insert indirect in require_spec('a.b/c')");
     }
 
     #[test]
