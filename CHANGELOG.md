@@ -6,6 +6,10 @@
   the text of an `<option>` with no end tag, or text outside every tag was called style-only. Each piece
   of text is now reported by itself, at its own position. Line breaks, indentation and comments
   beside a tag are not changes.
+  An unclosed `<script>` or `<style>` no longer hides the edits in it. Tag case (`<p>` to `<P>`) and the
+  order of attributes are not changes (registry #40).
+- **JSX text that is only indented again is no longer a change (js-ts-parser#6, registry #40).** Text over
+  several lines is compared as it is rendered.
 - **Comments that instruct a tool are no longer style-only (#397).** A changed Go build tag, shebang,
   Dockerfile `# syntax=`, database hint, `@jsx`, `#Requires`, Python `coding:` or TypeScript
   `/// <reference>` is now a change with node type `directive`. `@ts-ignore` and `# type: ignore`
