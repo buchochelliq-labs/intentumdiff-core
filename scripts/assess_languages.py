@@ -351,6 +351,10 @@ def worker(request):
             if not isinstance(envelope, dict) or not isinstance(envelope.get('diff'), dict):
                 raise ValueError(f'missing review envelope: {envelope}')
             review = envelope['diff']; row['review'] = review
+            if request.get('review_only'):
+                rows.append(row)
+                print(json.dumps({'type': 'case', 'row': row}, ensure_ascii=False), flush=True)
+                continue
             row['classification_errors'] = check_classification(case, review)
             row['parse_errors'] = review.get('parse_errors', [])
             row['review_errors'] = check_review_nodes(review, case['old'], case['new'])
@@ -421,6 +425,8 @@ def run_group(language, cases, args):
                'repo': str(Path(__file__).resolve().parents[1])}
     if args.native_library is not None:
         request['native_library'] = str(args.native_library.resolve())
+    if getattr(args, 'review_only', False):  # No trees and no second review: the caller judges.
+        request['review_only'] = True
     started = time.monotonic()
     try:
         result = subprocess.run([sys.executable, str(Path(__file__).resolve()), '--worker'],

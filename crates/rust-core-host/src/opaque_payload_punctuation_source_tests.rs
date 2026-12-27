@@ -18,6 +18,9 @@ fn staged_parsers(path: &str) -> tempfile::TempDir {
     {
         Some("js") => ("javascript", "js_ts_parser.wasm", ".js"),
         Some("py") => ("python", "python_parser.wasm", ".py"),
+        Some("ts") => ("typescript", "js_ts_parser.wasm", ".ts"),
+        Some("go") => ("go", "go_parser.wasm", ".go"),
+        Some("c") => ("c", "cpp_parser.wasm", ".c"),
         other => panic!("no staged component for extension {other:?}"),
     };
     let staged = std::path::Path::new(&staged_dir).join(wasm);
@@ -176,4 +179,29 @@ fn punctuation_normalisation_keeps_semantic_commas() {
     assert_eq!(last(";", &node("return_statement", 1), "javascript"), "");
     assert_eq!(last(";", &node("return_statement", 1), "tsx"), "");
     assert_eq!(last(";", &node("return_statement", 1), "java"), "token:;");
+}
+
+/// Parser hashes cover comments, so one between the statements of a loop changed the loop's hash
+/// and was reported as an update of the loop (#401).
+#[test]
+fn a_comment_inside_a_statement_is_not_a_change() {
+    let go = |body: &str| format!("package m\nfunc f() {{\n\tfor {{\n{body}\t}}\n}}\n");
+    let base = go("\t\ta()\n\t\tb()\n\t\tc()\n");
+    let c = |condition: &str| format!("void f() {{ x = {condition} ? 1 : 2; }}\n");
+    let ts = |comment: &str| format!("e({{\n  a: v.a,{comment}\n  b: v.b,\n  c: [],\n  d: [],\n}});\n");
+    for (path, old, new) in [
+        ("a.go", base.clone(), go("\t\ta()\n\t\t// note\n\t\tb()\n\t\tc()\n")),
+        ("a.go", base.clone(), go("\t\ta() // note\n\t\tb()\n\t\tc()\n")),
+        ("a.c", c("e"), c("e /* note */")),
+        ("a.ts", ts(""), ts(" // note")),
+    ] {
+        let diff = review(path, &old, &new);
+        assert_eq!(diff["changes"], json!([]), "{new}{diff:#}");
+        assert_eq!(diff["is_style_only"], true, "{new}{diff:#}");
+    }
+    // An edit beside the comment is still reported, and only that edit.
+    let diff = review("a.go", &base, &go("\t\ta()\n\t\t// note\n\t\tb()\n\t\td()\n"));
+    let changes = diff["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1, "{diff:#}");
+    assert!(changes[0]["description"].as_str().unwrap().contains("'d'"), "{diff:#}");
 }

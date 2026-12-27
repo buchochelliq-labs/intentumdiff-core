@@ -4992,7 +4992,7 @@ fn serialize_ts_node(node: tree_sitter::Node<'_>, source: &[u8]) -> Result<CstNo
             });
         }
     }
-    let keep_text = children.is_empty() || matches!(node.kind(), "string" | "integer" | "float");
+    let keep_text = children.is_empty() || matches!(node.kind(), "string" | "string_content" | "integer" | "float");
     // The full text: it is identity (structural hashing and literal semantics read it), so a
     // cap made a suffix-only edit past it hash-equal and the review fell back (#289). Display
     // labels apply their own bounds downstream.
@@ -7744,7 +7744,9 @@ fn structural_hash_cst_with_memo(node: &CstNode, memo: &mut HashMap<usize, Strin
         return cached.clone();
     }
     let mut hasher = Sha256::new();
-    if node.children.is_empty() {
+    // The children of a string's content are only its escapes: `'a\nb'` has one child, `\n`. The
+    // text around them is in no child, so the content hashes as a whole.
+    if node.children.is_empty() || node.node_type == "string_content" && !node.text.is_empty() {
         hasher.update(node.node_type.as_bytes());
         hasher.update(b":");
         hasher.update(node.text.as_bytes());
@@ -9160,7 +9162,8 @@ fn generate_edit_script_with_diagnostics_indexed_source_aware<'a>(
             let respelled = sources.is_some_and(|(_, _, language)| sql_spelling::applies(language))
                 && pair.old_node.structural_hash == pair.new_node.structural_hash;
             if (pair.old_node.label != pair.new_node.label && !respelled)
-                || should_report_structural_update(pair)
+                || (should_report_structural_update(pair)
+                    && !opaque_payload::only_trivia_differs(pair.old_node, pair.new_node, sources))
                 || sources.is_some_and(|(old, new, language)| opaque_payload::changed(
                     pair.old_node, pair.new_node, old, new, language)) {
                 let kind = if update_looks_moved(

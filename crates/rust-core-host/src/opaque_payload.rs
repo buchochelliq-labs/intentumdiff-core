@@ -180,6 +180,17 @@ pub(crate) fn trees_equivalent(
     explained(old, new, sources)
 }
 
+/// Proof from the sources that two subtrees with different hashes differ only in layout or
+/// comments: parser hashes cover comments, so one inside a loop changes the loop's hash (#401).
+/// A language whose tokens are not known here gives no proof.
+pub(crate) fn only_trivia_differs(
+    old: &SemanticNode,
+    new: &SemanticNode,
+    sources: Option<(&str, &str, &str)>,
+) -> bool {
+    sources.is_some_and(|(_, _, language)| configured_language(language)) && trees_equivalent(old, new, sources)
+}
+
 /// A small lexical comparison, not a new language parser. Strings and escaped
 /// comment markers stay intact; only the grammar's comments and layout disappear.
 /// Unsupported multiline/backtick literals decline proof rather than guess.

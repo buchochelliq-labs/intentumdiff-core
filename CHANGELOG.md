@@ -7,6 +7,14 @@
   `/// <reference>` is now a change with node type `directive`. `@ts-ignore` and `# type: ignore`
   give `check_directive`, because they only affect the type checker. Other comments are style-only
   as before. The full list is in [LANGUAGE_INVARIANTS.md](docs/LANGUAGE_INVARIANTS.md).
+- **Python text beside an escape was lost (#401).** With an escape such as `\n` in a string, a change to
+  the rest of its text was called style-only in VS Code, the live server and whole-commit reviews: `'a\nb'`
+  to `'a\nc'`, or a docstring. It is now an update of the string. Comparing two strings or files with the Python API was not affected.
+- A comment between the statements of a loop or condition, or inside a long call or `?:`, is no longer
+  reported as an update of the statement in Go, C, C++, JavaScript, TypeScript and the other languages
+  whose comments the engine knows (#401).
+- **A generator of edits whose right answer is known (#401)** checks the engine in CI. It found both
+  faults above. See [GENERATED_EDITS.md](docs/GENERATED_EDITS.md).
 - **A moved list item is reported (#399).** Swapping two items in a JSON array, YAML sequence, TOML
   array or array of tables, or XML element gave no change, and beside another edit the review still
   said it was complete. Each moved item is now one `MOVE` that names it, such as "Move number('2')
