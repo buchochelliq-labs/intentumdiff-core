@@ -684,7 +684,9 @@ pub(crate) fn augment_sql_query_changes_drafts<'a>(
             text_diff: None,
         });
     }
+    drop_recovered_parts_already_reported(&mut recovered, changes);
     changes.extend(recovered);
+    drop_repeated_modifications(changes);
     suppress_sql_clause_modifications_explained_by_children(changes);
     for rename in sql_spelling::alias_renames(old_tree, new_tree) {
         changes.push(ChangeDraft {
@@ -699,6 +701,53 @@ pub(crate) fn augment_sql_query_changes_drafts<'a>(
             text_diff: None,
         });
     }
+}
+
+/// A renamed column changes the key of the term or comparison around it, so that part looks
+/// deleted and inserted. When the edits reported inside it explain every difference, the delete
+/// and the insert repeat them: `SELECT a` -> `SELECT b` is one change, not three.
+fn drop_recovered_parts_already_reported(recovered: &mut Vec<ChangeDraft<'_>>, changes: &[ChangeDraft<'_>]) {
+    let pairs: HashSet<(&str, &str)> = changes
+        .iter()
+        .filter_map(|c| Some((c.old_node?.id.as_str(), c.new_node?.id.as_str())))
+        .collect();
+    let old_reported: HashSet<&str> = changes
+        .iter()
+        .filter(|c| c.new_node.is_none())
+        .filter_map(|c| c.old_node.map(|n| n.id.as_str()))
+        .collect();
+    let new_reported: HashSet<&str> = changes
+        .iter()
+        .filter(|c| c.old_node.is_none())
+        .filter_map(|c| c.new_node.map(|n| n.id.as_str()))
+        .collect();
+    let inside = |id: &str, node: &SemanticNode| {
+        id.strip_prefix(node.id.as_str()).is_some_and(|rest| rest.starts_with('.'))
+    };
+    let mut drop = vec![false; recovered.len()];
+    for (old_id, new_id) in &pairs {
+        let deleted = recovered.iter().position(|c| c.old_node.is_some_and(|n| inside(old_id, n)));
+        let inserted = recovered.iter().position(|c| c.new_node.is_some_and(|n| inside(new_id, n)));
+        let (Some(deleted), Some(inserted)) = (deleted, inserted) else { continue };
+        let (Some(old), Some(new)) = (recovered[deleted].old_node, recovered[inserted].new_node) else {
+            continue;
+        };
+        if sql_children_explained(old, new, &pairs, &old_reported, &new_reported, 0) {
+            drop[deleted] = true;
+            drop[inserted] = true;
+        }
+    }
+    let mut kept = drop.into_iter().map(|dropped| !dropped);
+    recovered.retain(|_| kept.next().unwrap_or(true));
+}
+
+/// The same two nodes are one modification, however many steps found it.
+fn drop_repeated_modifications(changes: &mut Vec<ChangeDraft<'_>>) {
+    let mut seen: HashSet<(String, String)> = HashSet::new();
+    changes.retain(|c| match (c.change_type, c.old_node, c.new_node) {
+        ("MODIFICATION", Some(old), Some(new)) => seen.insert((old.id.clone(), new.id.clone())),
+        _ => true,
+    });
 }
 
 /// A clause MODIFICATION (`from('FROM users WHERE active = 1') -> from('FROM users u LEFT JOIN

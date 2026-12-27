@@ -856,3 +856,30 @@ fn a_java_primitive_swapped_for_a_kept_type_is_not_an_added_one() {
         assert!(!records.iter().any(|r| r.contains("Remove type annotation")), "{records:#?}");
     }
 }
+
+/// A renamed column is one change. The term or comparison around it used to be reported as
+/// deleted and inserted too, and an `ORDER BY` column as the same update twice.
+#[test]
+fn a_renamed_sql_column_is_one_change() {
+    for (old, new, expected) in [
+        ("SELECT a FROM t;", "SELECT b FROM t;", 1),
+        ("SELECT f(a) FROM t;", "SELECT f(b) FROM t;", 1),
+        ("SELECT a AS x, c FROM t;", "SELECT a AS y, c FROM t;", 1),
+        ("SELECT a FROM t WHERE x = 1;", "SELECT a FROM t WHERE y = 1;", 1),
+        ("SELECT a FROM t ORDER BY x;", "SELECT a FROM t ORDER BY y;", 1),
+        ("SELECT a FROM t GROUP BY x;", "SELECT a FROM t GROUP BY y;", 1),
+        ("SELECT f(a, 1) FROM t;", "SELECT f(b, 2) FROM t;", 2),
+    ] {
+        let records = records_of("a.sql", old, new);
+        assert_eq!(records.len(), expected, "{old} -> {new}: {records:#?}");
+        assert!(records.iter().all(|r| r.starts_with("MODIFICATION")), "{records:#?}");
+    }
+}
+
+/// The delete and the insert stay when the edits inside them do not explain everything.
+#[test]
+fn a_partly_explained_sql_term_is_still_reported() {
+    let records = records_of("a.sql", "SELECT a + x FROM t;", "SELECT b + x + y FROM t;");
+    assert!(records.iter().any(|r| r.starts_with("DELETION")), "{records:#?}");
+    assert!(records.iter().any(|r| r.starts_with("ADDITION")), "{records:#?}");
+}
