@@ -44,6 +44,70 @@ fn collapse(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// [`collapse`], keeping quoted text exactly: MySQL runs `/*! 'a  b' */`, so its spaces are data.
+fn collapse_outside_quotes(text: &str) -> String {
+    let (mut out, mut quote) = (String::new(), None);
+    for c in text.chars() {
+        match quote {
+            Some(open) => {
+                out.push(c);
+                if c == open {
+                    quote = None;
+                }
+            }
+            None if c.is_whitespace() => {
+                if !out.ends_with(' ') {
+                    out.push(' ');
+                }
+            }
+            None => {
+                if matches!(c, '\'' | '"' | '`') {
+                    quote = Some(c);
+                }
+                out.push(c);
+            }
+        }
+    }
+    out.trim().to_owned()
+}
+
+/// Block comments as byte spans. Quotes and line comments are skipped, so `"/*"` opens nothing.
+fn block_comments(source: &str, open: &str, close: &str, line: &str, multiline_quote: Option<char>) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut at = 0;
+    while let Some(c) = source[at..].chars().next() {
+        let rest = &source[at..];
+        at += if rest.starts_with(open) {
+            let end = rest[open.len()..].find(close).map_or(rest.len(), |found| open.len() + found + close.len());
+            spans.push((at, at + end));
+            end
+        } else if rest.starts_with(line) {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if Some(c) == multiline_quote {
+            rest[1..].find(c).map_or(rest.len(), |found| found + 2)
+        } else if matches!(c, '\'' | '"') {
+            // Stops at the line end, so a stray quote (a regex, an apostrophe) costs one line.
+            let mut escaped = false;
+            rest.char_indices().skip(1)
+                .find(|(_, next)| {
+                    let ends = *next == '\n' || (*next == c && !escaped);
+                    escaped = *next == '\\' && !escaped;
+                    ends
+                })
+                .map_or(rest.len(), |(index, last)| index + last.len_utf8())
+        } else if c == '\\' {
+            1 + rest[1..].chars().next().map_or(0, char::len_utf8)
+        } else {
+            c.len_utf8()
+        };
+    }
+    spans
+}
+
+fn starts_inside(spans: &[(usize, usize)], line_start: usize) -> bool {
+    spans.iter().any(|(open, close)| *open < line_start && line_start < *close)
+}
+
 /// Every source line with its byte offset, without the line ending.
 fn lines(source: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut offset = 0;
@@ -74,7 +138,8 @@ fn shebang(source: &str, language: &str, out: &mut Vec<Directive>) {
 }
 
 fn go(source: &str, out: &mut Vec<Directive>) {
-    for (start, line) in lines(source) {
+    let comments = block_comments(source, "/*", "*/", "//", Some('`'));
+    for (start, line) in lines(source).filter(|(start, _)| !starts_inside(&comments, *start)) {
         // Go reads `//go:name` only at column 0 with no space after the slashes.
         let named = line.strip_prefix("//go:").is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_lowercase()));
         let legacy = line.strip_prefix("//").is_some_and(|rest| starts_with_word(rest.trim_start(), "+build"));
@@ -101,7 +166,8 @@ fn dockerfile(source: &str, out: &mut Vec<Directive>) {
 }
 
 fn powershell(source: &str, out: &mut Vec<Directive>) {
-    for (start, line) in lines(source) {
+    let comments = block_comments(source, "<#", "#>", "#", None);
+    for (start, line) in lines(source).filter(|(start, _)| !starts_inside(&comments, *start)) {
         let text = line.trim();
         if text.get(..9).is_some_and(|head| head.eq_ignore_ascii_case("#requires")) && text[9..].starts_with([' ', '\t']) {
             out.push(directive(start + (line.len() - line.trim_start().len()), text));
@@ -145,8 +211,15 @@ fn python(source: &str, out: &mut Vec<Directive>) {
 
 fn javascript(source: &str, out: &mut Vec<Directive>) {
     let all: Vec<(usize, &str)> = lines(source).collect();
+    let comments = block_comments(source, "/*", "*/", "//", Some('`'));
     for (index, (start, line)) in all.iter().enumerate() {
         let text = line.trim();
+        if starts_inside(&comments, *start) {
+            // A JSX pragma may sit on any line of a block comment. The other forms may not.
+            let body = text.trim_start_matches('*').trim_start();
+            out.extend(jsx_pragma(start + (line.len() - line.trim_start().len()), text, body));
+            continue;
+        }
         let start = start + (line.len() - line.trim_start().len());
         if text.strip_prefix("///").is_some_and(|rest| rest.trim_start().starts_with("<reference ")) {
             out.push(directive(start, text));
@@ -166,17 +239,19 @@ fn javascript(source: &str, out: &mut Vec<Directive>) {
                 found.code = Some(all.get(index + 1).map(|(_, next)| collapse(next)).unwrap_or_default());
             }
             out.push(found);
-        } else if let Some(name) = ["@jsxImportSource", "@jsxRuntime", "@jsxFrag", "@jsx"]
-            .into_iter().find(|name| text.starts_with("/*") && starts_with_word(body, name))
-        {
-            let value = body[name.len()..].split("*/").next().unwrap_or_default().split_whitespace().next();
-            if let Some(value) = value {
-                let mut found = directive(start, text);
-                found.label = format!("{name} {value}");
-                out.push(found);
-            }
+        } else if text.starts_with("/*") {
+            out.extend(jsx_pragma(start, text, body));
         }
     }
+}
+
+fn jsx_pragma(start: usize, text: &str, body: &str) -> Option<Directive> {
+    let name = ["@jsxImportSource", "@jsxRuntime", "@jsxFrag", "@jsx"]
+        .into_iter().find(|name| starts_with_word(body, name))?;
+    let value = body[name.len()..].split("*/").next()?.split_whitespace().next()?;
+    let mut found = directive(start, text);
+    found.label = format!("{name} {value}");
+    Some(found)
 }
 
 fn sql(source: &str, out: &mut Vec<Directive>) {
@@ -187,7 +262,9 @@ fn sql(source: &str, out: &mut Vec<Directive>) {
         let step = if rest.starts_with("/*") {
             let end = rest[2..].find("*/").map_or(rest.len(), |close| close + 4);
             if rest[2..].starts_with(['!', '+']) {
-                out.push(directive(at, &rest[..end]));
+                let mut found = directive(at, &rest[..end]);
+                found.label = collapse_outside_quotes(&rest[..end]);
+                out.push(found);
             }
             end
         } else if rest.starts_with("--") {
@@ -355,8 +432,29 @@ mod tests {
     }
 
     #[test]
+    fn block_comments_are_followed_across_lines() {
+        let none = Vec::<String>::new();
+        assert_eq!(labels("/*\n//go:build a\n*/\npackage a\n", "go"), none);
+        assert_eq!(labels("<#\n#Requires -Version 5\n#>\n", "powershell"), none);
+        assert_eq!(labels("/*\n// @ts-ignore\n/// <reference path=\"a\" />\n*/\nf();\n", "typescript"), none);
+        assert_eq!(labels("/**\n * use @jsx h\n */\n", "javascript"), none);
+        assert_eq!(labels("/**\n * @jsx h\n * @jsxFrag F */\n", "javascript"), ["@jsx h", "@jsxFrag F"]);
+        // Text that only looks like the start of a block comment opens nothing.
+        for before in ["/* ` \" */", "// /*", "x := \"/*\"", "x := `/*`", "x := \"\\\"/*\"", "y := '\"'"] {
+            assert_eq!(labels(&format!("{before}\n//go:build a\n"), "go"), ["//go:build a"], "{before}");
+        }
+        assert_eq!(labels("a = /\\/*'/;\n// @ts-ignore\nf();\n", "javascript"), ["// @ts-ignore"]);
+    }
+
+    #[test]
+    fn quoted_text_in_an_executable_comment_keeps_its_spaces() {
+        assert!(!unchanged("SELECT /*! 'a  b' */;", "SELECT /*! 'a b' */;", "sql"));
+        assert!(unchanged("SELECT /*+ A  B */ 1;", "SELECT /*+ A\n B */ 1;", "sql"));
+    }
+
+    #[test]
     fn unfinished_or_non_ascii_text_is_read_without_a_panic() {
-        for source in ["", "#", "#!", "/*", "/*+", "/*+ é", "'é", "--+", "é /*! ü */", "#Requires", "#Requirés x", "# type:", "//", "/**"] {
+        for source in ["", "#", "#!", "/*", "/*+", "/*+ é", "'é", "--+", "é /*! ü */", "#Requires", "#Requirés x", "# type:", "//", "/**", "<#", "'\\", "\\", "`é", "/*\n@jsx"] {
             for language in ["sql", "dockerfile", "go", "python", "powershell", "typescript", "bash"] {
                 assert!(unchanged(source, source, language), "{language}: {source}");
             }

@@ -32,6 +32,7 @@ fn descriptions(diff: &Value) -> Vec<String> {
 const GO: (&str, &str, &str) = ("a.go", "go", "go_parser.wasm");
 const PY: (&str, &str, &str) = ("a.py", "python", "python_parser.wasm");
 const TS: (&str, &str, &str) = ("a.ts", "typescript", "js_ts_parser.wasm");
+const JS: (&str, &str, &str) = ("a.js", "javascript", "js_ts_parser.wasm");
 const SH: (&str, &str, &str) = ("a.sh", "bash", "bash_parser.wasm");
 const SQL: (&str, &str, &str) = ("a.sql", "sql", "sql_parser.wasm");
 const PS: (&str, &str, &str) = ("a.ps1", "powershell", "powershell_parser.wasm");
@@ -54,6 +55,9 @@ fn a_changed_directive_is_one_reported_change() {
         (TS, "// @ts-ignore\nf();\n", "f();\n", "Delete check_directive('// @ts-ignore')"),
         (SQL, "SELECT /*+ INDEX(t a) */ x FROM t;\n", "SELECT /*+ INDEX(t b) */ x FROM t;\n",
          "Update directive('/*+ INDEX(t a) */') -> directive('/*+ INDEX(t b) */')"),
+        (SQL, "SELECT /*! 'a  b' */ 1;\n", "SELECT /*! 'a b' */ 1;\n",
+         r"Update directive('/*! \'a  b\' */') -> directive('/*! \'a b\' */')"),
+        (JS, "/**\n * @jsx h\n */\nf();\n", "/**\n * @jsx g\n */\nf();\n", "Update directive('@jsx h') -> directive('@jsx g')"),
         (PS, "#Requires -Version 5\nGet-Item a\n", "#Requires -Version 7\nGet-Item a\n",
          "Update directive('#Requires -Version 5') -> directive('#Requires -Version 7')"),
         (DOCKER, "# syntax=a:1\nFROM b\n", "# syntax=a:2\nFROM b\n",
@@ -73,6 +77,8 @@ fn ordinary_comments_stay_style_only() {
         (GO, "//go:build linux\n\n// one\npackage a\n", "//go:build linux\n\n// two\npackage a\n"),
         (PY, "# type: ignore is odd\nx = 1  # a\n", "# type: ignore is odd\nx = 1  # b\n"),
         (PY, "x = f()  # type: ignore  # a\n", "x = f()  # type: ignore  # b\n"),
+        (GO, "package a\n\n/*\n//go:build linux\n*/\n", "package a\n\n/*\n//go:build windows\n*/\n"),
+        (PS, "<#\n#Requires -Version 5\n#>\nGet-Item a\n", "<#\n#Requires -Version 7\n#>\nGet-Item a\n"),
         (TS, "// use @ts-ignore\nf();\n", "// avoid @ts-ignore\nf();\n"),
         (SQL, "SELECT 1 /* a */ FROM t;\n", "SELECT 1 /* b */ FROM t;\n"),
         (DOCKER, "FROM a\n# syntax=x\nRUN b\n", "FROM a\n# syntax=y\nRUN b\n"),

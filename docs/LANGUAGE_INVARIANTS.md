@@ -44,8 +44,9 @@ tool, and an edit to one of these is reported (#397). There are two node types:
 Rules:
 
 - A form counts only where its tool reads it. `// use @ts-ignore here` is an ordinary comment.
-- Spacing is ignored. So is a reason written after a `check_directive`.
-- Text in a string is never a directive.
+- Spacing is ignored, except inside quotes. So is a reason written after a `check_directive`.
+- Text in a string is never a directive. Nor is a line inside a longer block comment, except a
+  `@jsx` pragma.
 - A `check_directive` whose line of code was also edited, added or deleted is not reported
   separately. The edit to that line is.
 - Directives in other languages, and linter comments such as `# noqa`, are still style-only.
