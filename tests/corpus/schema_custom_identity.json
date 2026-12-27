@@ -33,18 +33,33 @@
           9,
           14
         ]
+      },
+      {
+        "change_type": "MOVE",
+        "old_label": "search",
+        "new_label": "search",
+        "old_start": [
+          7,
+          2
+        ],
+        "new_start": [
+          3,
+          2
+        ]
       }
     ],
     "forbidden_change_types": [
       "ADDITION",
-      "DELETION",
-      "MOVE"
+      "DELETION"
     ],
     "has_semantic_changes": true,
     "is_style_only": false,
     "meaningful_group_indices": [
       [
         0
+      ],
+      [
+        1
       ]
     ]
   }
