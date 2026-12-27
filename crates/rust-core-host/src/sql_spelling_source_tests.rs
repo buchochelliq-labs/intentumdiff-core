@@ -51,6 +51,38 @@ where o.status = 'Open' and o.qty > 3 group by c.name having count(*) > 2 order 
 }
 
 #[test]
+fn words_a_statement_means_the_same_without_are_equivalent() {
+    for (old, new) in [
+        ("SELECT a FROM t INNER JOIN u ON t.i = u.i;\n", "SELECT a FROM t JOIN u ON t.i = u.i;\n"),
+        ("SELECT a FROM t LEFT OUTER JOIN u ON t.i = u.i;\n", "SELECT a FROM t LEFT JOIN u ON t.i = u.i;\n"),
+        ("SELECT a FROM t FULL OUTER JOIN u ON t.i = u.i;\n", "SELECT a FROM t FULL JOIN u ON t.i = u.i;\n"),
+        ("SELECT a FROM t WHERE a <> 1;\n", "SELECT a FROM t WHERE a != 1;\n"),
+        ("SELECT a FROM t ORDER BY a ASC, b DESC;\n", "SELECT a FROM t ORDER BY a, b DESC;\n"),
+        ("SELECT a AS x, b + 1 AS y FROM t AS q;\n", "SELECT a x, b + 1 y FROM t q;\n"),
+    ] {
+        for (old, new) in [(old, new), (new, old)] {
+            let diff = review(old, new);
+            assert_eq!(descriptions(&diff), Vec::<String>::new(), "{old}{new}");
+            assert_eq!(diff["completeness"], "equivalent", "{old}{new}");
+        }
+    }
+    for (old, new) in [
+        ("SELECT a FROM t LEFT OUTER JOIN u ON t.i = u.i;\n", "SELECT a FROM t JOIN u ON t.i = u.i;\n"),
+        ("SELECT a FROM t LEFT JOIN u ON t.i = u.i;\n", "SELECT a FROM t FULL OUTER JOIN u ON t.i = u.i;\n"),
+        ("SELECT a FROM t INNER JOIN u ON t.i = u.i;\n", "SELECT a FROM t CROSS JOIN u;\n"),
+        ("SELECT a FROM t WHERE a <> 1;\n", "SELECT a FROM t WHERE a = 1;\n"),
+        ("SELECT a FROM t WHERE a <> 1;\n", "SELECT a FROM t WHERE a < 1;\n"),
+        ("SELECT a FROM t ORDER BY a ASC;\n", "SELECT a FROM t ORDER BY a DESC;\n"),
+        ("SELECT a AS x FROM t;\n", "SELECT a FROM t;\n"),
+        ("SELECT a FROM t WHERE a = '<>';\n", "SELECT a FROM t WHERE a = '!=';\n"),
+    ] {
+        let diff = review(old, new);
+        assert!(!descriptions(&diff).is_empty(), "{old}{new}");
+        assert_eq!(diff["completeness"], "complete", "{old}{new}");
+    }
+}
+
+#[test]
 fn a_change_made_only_of_keywords_is_reported_and_named() {
     for (old, new, expected) in [
         ("CREATE TABLE t (id INT, n VARCHAR(20) NOT NULL);\n", "CREATE TABLE t (id INT, n VARCHAR(20));\n",
