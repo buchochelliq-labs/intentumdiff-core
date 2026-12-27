@@ -106,3 +106,15 @@ fn a_directive_is_not_reported_twice_or_hidden_by_other_edits() {
         "Update int_literal('1') -> int_literal('2')",
     ]);
 }
+
+/// core#396: the C and C++ parser keeps the directive word, which only the word itself changes here.
+#[test]
+fn an_inverted_c_preprocessor_condition_is_reported() {
+    for path in ["a.cpp", "a.hpp"] {
+        let guarded = |word: &str| format!("#{word} X\nint a;\n#endif\n");
+        let diff = review(path, "cpp", "cpp_parser.wasm", &guarded("ifdef"), &guarded("ifndef"));
+        assert_eq!(descriptions(&diff), ["Update preproc_directive('#ifdef') -> preproc_directive('#ifndef')"], "{path}");
+        let diff = review(path, "cpp", "cpp_parser.wasm", &guarded("ifdef"), &guarded("ifdef  "));
+        assert_eq!(diff["is_style_only"], true, "{path}: {diff:#}");
+    }
+}

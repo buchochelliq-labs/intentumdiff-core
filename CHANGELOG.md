@@ -7,6 +7,8 @@
   `/// <reference>` is now a change with node type `directive`. `@ts-ignore` and `# type: ignore`
   give `check_directive`, because they only affect the type checker. Other comments are style-only
   as before. The full list is in [LANGUAGE_INVARIANTS.md](docs/LANGUAGE_INVARIANTS.md).
+- C and C++: changing `#ifdef` to `#ifndef`, or `#elifdef` to `#elifndef`, is reported (#396,
+  cpp-parser#9, registry #36). It was called style-only.
 - Parsers follow registry #35. T-SQL finds a clause anywhere on a line and ignores keyword case
   (tsql-parser#14); TOML and YAML report a file they could not read in full as a parse error
   (toml-parser#5, yaml-parser#13); `Gemfile` and `Rakefile` are read as Ruby (ruby-parser#5).
