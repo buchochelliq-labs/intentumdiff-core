@@ -1290,6 +1290,89 @@ fn html_preformatted_text_runs(snippet: &str) -> Option<(Vec<XmlTextRun>, bool)>
     Some((runs, has_child_element))
 }
 
+/// The text of an HTML element or document that also has child elements: what the source has
+/// between those children. The parser knows where a child ends when its end tag is implied
+/// or missing, which a scan of the tags cannot tell.
+///
+/// Whitespace is collapsed and trimmed, so that a line break beside a tag is layout.
+fn html_text_between_children(
+    node: &SemanticNode,
+    snippet: &str,
+    children: &[SemanticNode],
+) -> Vec<XmlTextRun> {
+    let (open_end, content_end) = if node.node_type.eq_ignore_ascii_case("document") {
+        (0, snippet.len())
+    } else {
+        let Some(open_end) = markup_opening_tag_end(snippet) else { return Vec::new() };
+        let Some(content_end) = markup_content_end(snippet, open_end, true) else { return Vec::new() };
+        (open_end, content_end)
+    };
+    let line_starts: Vec<usize> =
+        std::iter::once(0).chain(snippet.match_indices('\n').map(|(at, _)| at + 1)).collect();
+    let offset = |line: u32, col: u32| {
+        let line = line.checked_sub(node.position.start_line)? as usize;
+        let col = if line == 0 { col.checked_sub(node.position.start_col)? } else { col } as usize;
+        // An element that is open at the end of the source can end after its last line break.
+        Some(line_starts.get(line).map_or(snippet.len(), |start| (start + col).min(snippet.len())))
+    };
+    let mut covered = Vec::new();
+    // The tags of an element end before `open_end`. Those of a document belong to no element.
+    for child in children {
+        let position = &child.position;
+        let (Some(start), Some(end)) =
+            (offset(position.start_line, position.start_col), offset(position.end_line, position.end_col))
+        else {
+            return Vec::new();
+        };
+        covered.push(start..end);
+    }
+    covered.sort_by_key(|range| range.start);
+    covered.push(content_end..content_end);
+    let mut runs = Vec::new();
+    let mut from = open_end;
+    for range in covered {
+        let gap = snippet.get(from..range.start.clamp(from, content_end.max(from))).unwrap_or("");
+        // A comment is not text. Nor is a tag the parser gave no node, which also ends the run.
+        let (mut text, mut span, mut at) = (String::new(), None::<std::ops::Range<usize>>, 0);
+        let mut end_run = |text: &mut String, span: &mut Option<std::ops::Range<usize>>| {
+            if let Some(span) = span.take() {
+                runs.push(XmlTextRun { span, text: compact_ws(text), between_children: false });
+            }
+            text.clear();
+        };
+        while at < gap.len() {
+            let rest = &gap[at..];
+            if rest.starts_with("<!--") {
+                at += rest.find("-->").map_or(rest.len(), |end| end + 3);
+                continue;
+            }
+            if rest.strip_prefix('<').is_some_and(|tag| {
+                tag.starts_with(|c: char| matches!(c, '/' | '!' | '?') || c.is_ascii_alphabetic())
+            }) {
+                end_run(&mut text, &mut span);
+                if let Some(end) = markup_opening_tag_end(rest) {
+                    at += end;
+                    continue;
+                }
+            }
+            // A `<` that opens no tag is text, and so is a tag that has no end.
+            let first = rest.chars().next().map_or(1, char::len_utf8);
+            let len = rest[first..].find('<').map_or(rest.len(), |next| first + next);
+            let data = &rest[..len];
+            if !data.trim().is_empty() {
+                let start = from + at + data.len() - data.trim_start().len();
+                let end = from + at + data.trim_end().len();
+                span = Some(span.map_or(start, |s| s.start)..end);
+            }
+            text.push_str(data);
+            at += len;
+        }
+        end_run(&mut text, &mut span);
+        from = from.max(range.end);
+    }
+    runs
+}
+
 /// python path_profiles._enrich_markup_children: attributes + a synthetic `text` child
 /// so text-value changes surface as element-level MODIFICATIONs (xml decodes entities).
 #[cfg(test)]
@@ -1311,6 +1394,11 @@ fn enrich_markup_children_scoped(
     language: &str,
     xml_preserve: bool,
 ) -> Vec<SemanticNode> {
+    if language == "html" && node.node_type.eq_ignore_ascii_case("document") {
+        let snippet = path_source_slice(source_lines, node);
+        let runs = html_text_between_children(node, &snippet, &children);
+        return emit_markup_text_runs(node, &snippet, children, runs, true, true, true);
+    }
     if !matches!(
         node.node_type.to_lowercase().as_str(),
         "element" | "script_element" | "style_element"
@@ -1334,12 +1422,10 @@ fn enrich_markup_children_scoped(
             return emit_markup_text_runs(node, &snippet, children, runs, has_child_element, true, true);
         }
     }
-    let mut text = direct_markup_text(&snippet, label);
-    if language == "xml" && !text.is_empty() {
-        text = decode_xml_entities(&text);
-    }
+    let text = direct_markup_text(&snippet, label);
     if text.is_empty() {
-        return children;
+        let runs = html_text_between_children(node, &snippet, &children);
+        return emit_markup_text_runs(node, &snippet, children, runs, true, true, true);
     }
     children.push(path_synthetic_node(
         format!("{}.path_text", node.id),
@@ -2551,3 +2637,7 @@ mod web_dynamic_equivalence_source_tests;
 #[cfg(all(test, feature = "tier-c-wasm"))]
 #[path = "html_implied_end_source_tests.rs"]
 mod html_implied_end_source_tests;
+
+#[cfg(all(test, feature = "tier-c-wasm"))]
+#[path = "html_mixed_text_source_tests.rs"]
+mod html_mixed_text_source_tests;
