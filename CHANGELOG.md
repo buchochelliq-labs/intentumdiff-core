@@ -2,8 +2,9 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
-- **Edits that a parser saw but gave no node were called "equivalent".** They are reported now: `entity "A"` to `dimension "A"` in MetaForge, `$a + $b` to `$x + $b` in Perl,
-  a parameter's type in Odin and PowerShell, and anything past character 120 of a string in Ruby, Groovy and CMake.
+- **Edits of text that a parser gave no node were called "equivalent".** They are reported now: `entity "A"` to `dimension "A"` in MetaForge, `$a + $b` to `$x + $b` in Perl,
+  a parameter's type in Odin, PowerShell and AssemblyScript, a Kotlin property's value (`val a = 1` to `val a = 2`),
+  any edit of a DAX measure written as `Name = expression`, `EXPOSE 3000` to `EXPOSE 7000` and `COPY --from=` in a Dockerfile, and anything past character 120 of a string in Ruby, Groovy and CMake.
 - **"Parser payload changed in block("A"); source evidence retained"** now says what changed:
   "Change 'entity' to 'dimension' in block('A')".
 - **HTML text beside a nested tag was lost (html-parser#4).** Changing `Hello` in `<p>Hello <b>world</b></p>`,

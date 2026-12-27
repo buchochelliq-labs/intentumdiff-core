@@ -25,6 +25,10 @@ fn staged_parsers(path: &str) -> tempfile::TempDir {
         Some("rb") => ("ruby", "ruby_parser.wasm", ".rb"),
         Some("pl") => ("perl", "perl_parser.wasm", ".pl"),
         Some("odin") => ("odin", "odin_parser.wasm", ".odin"),
+        Some("kt") => ("kotlin", "kotlin_parser.wasm", ".kt"),
+        Some("as") => ("assemblyscript", "assemblyscript_parser.wasm", ".as"),
+        Some("dockerfile") => ("dockerfile", "dockerfile_parser.wasm", ".dockerfile"),
+        Some("dax") => ("dax", "dax_parser.wasm", ".dax"),
         Some("svelte") => ("svelte", "svelte_parser.wasm", ".svelte"),
         other => panic!("no staged component for extension {other:?}"),
     };
@@ -270,6 +274,28 @@ fn text_that_only_the_hash_covers_is_a_change() {
                 y = "x".repeat(59)
             ),
         ),
+        // This parser gives the whole file no node.
+        ("a.dax", "M = SUM(T[a]) + 1\n", "M = SUM(T[a]) + 2\n", "Change '1' to '2' in dax_file"),
+        // The hashes of these parsers do not cover the text either.
+        ("a.kt", "val a = 1\n", "val a = 2\n", "Change '1' to '2' in property_declaration('a')"),
+        (
+            "a.kt",
+            "fun f(): Int = 1\n",
+            "fun f() = 1\n",
+            "Update signature('fun f(): Int = 1') -> signature('fun f() = 1')",
+        ),
+        (
+            "a.as",
+            "export function f(a: i32): i32 { return a; }\n",
+            "export function f(a: f32): i32 { return a; }\n",
+            "Change 'i32' to 'f32' in function('f')",
+        ),
+        (
+            "a.dockerfile",
+            "FROM a\nEXPOSE 3000\n",
+            "FROM a\nEXPOSE 7000\n",
+            "Change '3000' to '7000' in expose_instruction('EXPOSE')",
+        ),
         (
             "C.svelte",
             "<h1>a</h1>\n",
@@ -287,6 +313,10 @@ fn text_that_only_the_hash_covers_is_a_change() {
 #[test]
 fn layout_and_comments_that_the_hash_covers_are_not() {
     for (path, old, new) in [
+        ("a.kt", "val a = 1\n", "val a  =  1; // c\n"),
+        ("a.dax", "M = SUM(T[a])\n", "M =\n  SUM( T[a] ) // c\n"),
+        ("a.as", "let a: i32[] = [1, 2];\n", "let a: i32[] = [1, 2,]\n"),
+        ("a.dockerfile", "from a as b\nENV A=b\n", "FROM a AS b\n# c\nENV A b\n"),
         ("code.pl", "sub f { return $a + $b; }\n", "sub f {\n  return $a  +  $b; # c\n}\n"),
         ("code.odin", "package m\nf :: proc(a: int) { g(a) }\n", "package m\nf :: proc(a:int) {\n  g(a) // c\n}\n"),
     ] {

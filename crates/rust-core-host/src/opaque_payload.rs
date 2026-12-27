@@ -15,7 +15,7 @@ fn local_hash_delta(old: &SemanticNode, new: &SemanticNode) -> bool {
 
 /// Compare only source owned by this node; projected children cannot
 /// supply a false payload delta or mask a missing type/table-header/value token.
-fn gaps(node: &SemanticNode, source: &str) -> Option<Vec<String>> {
+pub(crate) fn gaps(node: &SemanticNode, source: &str) -> Option<Vec<String>> {
     let (start, end) = rust_source_span_offsets(source, &node.position)?;
     let mut cursor = start;
     let mut result = Vec::new();
