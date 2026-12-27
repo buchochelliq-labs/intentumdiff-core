@@ -215,8 +215,8 @@ def _python_tree(text):
 
 def _yaml_value(text):
     import yaml
-    try:
-        return [repr(value) for value in yaml.safe_load_all(text)]
+    try:  # Every scalar as text: a decoded `!!binary` or date hides a change to how it is written.
+        return [repr(value) for value in yaml.load_all(text, Loader=yaml.BaseLoader)]
     except yaml.YAMLError:
         return None
 
