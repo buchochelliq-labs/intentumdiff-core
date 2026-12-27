@@ -1,16 +1,3 @@
 {
-  "c keyword: signed -> unsigned missed": "cpp-parser drops `signed` and `unsigned` from the tree",
-  "c keyword: unsigned -> signed missed": "cpp-parser drops `signed` and `unsigned` from the tree",
-  "c trailing_comment false_alarm": "cpp-parser keeps a `//` comment as part of a macro's text",
-  "typescript keyword_removed: get -> nothing missed": "js-ts-parser drops most keywords from the tree",
-  "typescript keyword_removed: readonly -> nothing missed": "js-ts-parser drops most keywords from the tree",
-  "typescript keyword_removed: static -> nothing missed": "js-ts-parser drops most keywords from the tree",
-  "typescript keyword_removed: type -> nothing missed": "js-ts-parser drops most keywords from the tree",
-  "typescript optional_mark missed": "js-ts-parser drops `?` and `!` after a member's name",
-  "yaml blank_line false_alarm": "yaml-parser hashes the text between document markers",
-  "yaml comment_line false_alarm": "yaml-parser hashes the text between document markers",
-  "yaml number missed": "yaml-parser ignores the indentation number of a block scalar such as `|2`",
-  "yaml trailing_comment false_alarm": "yaml-parser takes a comment after `|` or `>` as part of the text",
-  "yaml trailing_space false_alarm": "yaml-parser takes spaces after `|` or `>`, or at a folded line's end, as part of the text",
-  "yaml wider_space false_alarm": "yaml-parser takes spaces at a folded line's end as part of the text"
+  "yaml blank_line false_alarm": "only in the YAML test suite's S98Z, an invalid file: a blank line before an empty block scalar's extra spaces counts as text"
 }

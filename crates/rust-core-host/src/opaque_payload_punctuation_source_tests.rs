@@ -21,6 +21,7 @@ fn staged_parsers(path: &str) -> tempfile::TempDir {
         Some("ts") => ("typescript", "js_ts_parser.wasm", ".ts"),
         Some("go") => ("go", "go_parser.wasm", ".go"),
         Some("c") => ("c", "cpp_parser.wasm", ".c"),
+        Some("yaml") => ("yaml", "yaml_parser.wasm", ".yaml"),
         other => panic!("no staged component for extension {other:?}"),
     };
     let staged = std::path::Path::new(&staged_dir).join(wasm);
@@ -204,4 +205,36 @@ fn a_comment_inside_a_statement_is_not_a_change() {
     let changes = diff["changes"].as_array().unwrap();
     assert_eq!(changes.len(), 1, "{diff:#}");
     assert!(changes[0]["description"].as_str().unwrap().contains("'d'"), "{diff:#}");
+}
+
+/// core#401: the parsers left these words and marks out of the tree, so each was called style-only.
+#[test]
+fn a_word_or_mark_the_grammar_does_not_name_is_a_change() {
+    for (path, old, from, to) in [
+        ("a.ts", "class A { readonly a = 1; static b = 2; }\n", "readonly ", ""),
+        ("a.ts", "class A { readonly a = 1; static b = 2; }\n", "static ", ""),
+        ("a.ts", "interface A { key?: string }\n", "key?", "key"),
+        ("a.ts", "let a = 1;\n", "let", "const"),
+        ("a.c", "unsigned int a = 1;\n", "unsigned", "signed"),
+        ("a.c", "int f(struct s *a) { return (*a).b; }\n", "(*a).b", "(*a)->b"),
+        ("a.yaml", "run: | # note\n  make\n", "make", "make all"),
+        ("a.yaml", "a: |2\n    b\n", "|2", "|3"),
+    ] {
+        let diff = review(path, old, &old.replace(from, to));
+        assert_eq!(diff["has_semantic_changes"], true, "{old}{from} -> {to}");
+    }
+}
+
+/// core#401: comments and layout that the C++ and YAML parsers took as part of a value.
+#[test]
+fn a_comment_or_layout_beside_a_value_is_not_a_change() {
+    for (path, old, new) in [
+        ("a.c", "#define A 1 // one\n", "#define A 1 // two\n"),
+        ("a.yaml", "run: | # one\n  make\n", "run: | # two\n  make\n"),
+        ("a.yaml", "a: b\n  c\n", "a: b  \n    c\n"),
+        ("a.yaml", "a: 1\n---\nb: 2\n", "a: 1\n\n---\nb: 2\n"),
+    ] {
+        let diff = review(path, old, new);
+        assert_eq!(diff["has_semantic_changes"], false, "{old}{:#}", diff["changes"]);
+    }
 }

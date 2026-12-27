@@ -13,7 +13,11 @@
 - A comment between the statements of a loop or condition, or inside a long call or `?:`, is no longer
   reported as an update of the statement in Go, C, C++, JavaScript, TypeScript and the other languages
   whose comments the engine knows (#401).
-- **A generator of edits whose right answer is known (#401)** checks the engine in CI. It found both
+- **More real changes are reported in TypeScript, JavaScript, C, C++ and YAML (#401, registry #38).**
+  Removing `readonly` or `static`, `key?` to `key`, `let` to `const`, `unsigned` to `signed`, `a.b` to
+  `a->b`, `delete[]` to `delete`, and any edit inside a YAML `run: | # comment` block were called
+  style-only. A comment after a C macro, and spaces at the end of a folded YAML line, are no longer changes.
+- **A generator of edits whose right answer is known (#401)** checks the engine in CI. It found the
   faults above. See [GENERATED_EDITS.md](docs/GENERATED_EDITS.md).
 - **A moved list item is reported (#399).** Swapping two items in a JSON array, YAML sequence, TOML
   array or array of tables, or XML element gave no change, and beside another edit the review still
