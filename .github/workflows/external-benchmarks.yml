@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main, release/v0.0.3-rc]
+  schedule:
+    - cron: '23 3 * * 6'  # The long run of generated edits. GitHub runs it on the default branch.
   # No workflow_dispatch: a manual run on an arbitrary ref is a privileged default-branch
   # context, and this job checks out and runs the registry commit the lock file names.
 
@@ -67,6 +69,17 @@ jobs:
       - name: Execute source-judged pilot without network
         run: |
           crates/rust-core-host/target/debug/examples/external_benchmarks --fixtures tests/fixtures/external --parsers build/benchmark-inputs --report build/benchmarks/results.json
+      - name: Review generated edits whose answer is known
+        # About 300 edits (#401). docs/GENERATED_EDITS.md says how to replay a failure.
+        run: |
+          python scripts/generated_edits.py --per-file 25 --parsers build/benchmark-inputs --native-library crates/rust-core-host/target/debug/libintentumdiff_rust_core.so --out build/generated-edits
+      - name: Review generated edits to every small file in the repository
+        if: github.event_name == 'schedule'
+        env:
+          SEED: ${{ github.run_number }}
+        run: |
+          cargo build --locked --release --manifest-path crates/rust-core-host/Cargo.toml --no-default-features --lib
+          python scripts/generated_edits.py --repository --per-file 60 --seed "$SEED" --parsers build/benchmark-inputs --native-library crates/rust-core-host/target/release/libintentumdiff_rust_core.so --out build/generated-edits-long
       - name: Guard all 767 language probes against reviewed baseline
         run: |
           python scripts/assess_languages.py --fixtures tests/fixtures/language_assessment --parsers build/benchmark-inputs --native-library crates/rust-core-host/target/debug/libintentumdiff_rust_core.so --baseline docs/evidence/2026-12-20-mfl-language-baseline.json --report build/language-assessment/results.json
@@ -91,4 +104,5 @@ jobs:
           path: |
             build/benchmarks/
             build/language-assessment/
+            build/generated-edits*/
           if-no-files-found: error

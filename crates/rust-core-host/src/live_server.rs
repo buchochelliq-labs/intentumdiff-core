@@ -753,7 +753,8 @@ fn python_significant_tokens(source: &str) -> Result<Vec<(String, String)>, Stri
         if node.is_missing() || node.is_error() {
             return Err("Python syntax is not sufficiently parsed for style-only proof".to_owned());
         }
-        if node.child_count() == 0 {
+        // String content is one token: its children are only the escapes, not the text between.
+        if node.child_count() == 0 || node.kind() == "string_content" {
             let token = node.utf8_text(bytes)
                 .map_err(|error| format!("Python token is not UTF-8: {error}"))?;
             out.push((node.kind().to_owned(), token.to_owned()));
@@ -2335,6 +2336,37 @@ mod style_only_python_live_tests {
             python_significant_tokens("def f(a,b):\n return a + b\n").unwrap(),
             python_significant_tokens("def f(a,b):\n return a - b\n").unwrap()
         );
+    }
+
+    /// core#401: the text beside an escape was in no token and no hash.
+    #[test]
+    fn python_text_beside_an_escape_is_a_token() {
+        for (old, new) in [
+            ("x = 'a\\nb'\n", "x = 'a\\nc'\n"),
+            ("x = b'{}\\n'\n", "x = b'{}\\nx'\n"),
+            ("x = f'a\\nz{q}b'\n", "x = f'a\\ny{q}b'\n"),
+            ("x = f'a{{b}}'\n", "x = f'c{{b}}'\n"),
+        ] {
+            assert_ne!(python_significant_tokens(old).unwrap(), python_significant_tokens(new).unwrap(), "{old}{new}");
+        }
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "tier-c-wasm"), ignore = "needs staged parser wasm")]
+    fn python_text_beside_an_escape_is_reported() {
+        for (old, new) in [
+            ("x = 'a\\nb'\n", "x = 'a\\nc'\n"),
+            ("print(b'{}\\n', 1)\n", "print(b'{}\\nx', 1)\n"),
+            ("x = f'a\\nz{q}b'\n", "x = f'a\\ny{q}b'\n"),
+            ("def f():\n    '''a\\nb'''\n", "def f():\n    '''a\\nc'''\n"),
+        ] {
+            let r = live(old, new);
+            let changes = r["diff"]["changes"].as_array().unwrap_or_else(|| panic!("declined: {r}"));
+            assert_eq!(changes.len(), 1, "{r}");
+            assert!(changes[0]["description"].as_str().unwrap().starts_with("Update string("), "{r}");
+        }
+        let r = live("x = 'a\\nb'  # one\n", "x = 'a\\nb'  # two\n");
+        assert_eq!(r["diff"]["is_style_only"], true, "{r}");
     }
 
     #[test]

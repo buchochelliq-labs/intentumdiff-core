@@ -1,0 +1,30 @@
+# Deploys the shop.
+name: shop
+version: 3
+debug: false
+replicas: 2
+timeout: 1.5
+owner: null
+env: &defaults
+  LOG_LEVEL: info
+  RETRIES: 4
+  REGION: "eu-west-1"
+production:
+  <<: *defaults
+  LOG_LEVEL: warn
+ports:
+  - 80
+  - 443
+hosts: [alpha, beta, gamma]
+limits: {cpu: 2, memory: 512}
+steps:
+  - name: build
+    run: |
+      make clean
+      make all
+    enabled: true
+  - name: notify
+    run: >-
+      echo done
+      echo again
+    enabled: false
