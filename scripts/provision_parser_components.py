@@ -91,6 +91,8 @@ TIER_C_COMPONENTS = [
     "tsql",
     # Comments that instruct a tool: `# syntax=` and `#Requires` (core #397).
     "dockerfile", "powershell",
+    # Edits of text that a parser gives no node are reported.
+    "odin", "ruby", "dax",
 ]
 
 
