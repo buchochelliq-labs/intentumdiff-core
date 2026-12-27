@@ -2,6 +2,10 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- **HTML text beside a nested tag was lost (html-parser#4).** Changing `Hello` in `<p>Hello <b>world</b></p>`,
+  the text of an `<option>` with no end tag, or text outside every tag was called style-only. Each piece
+  of text is now reported by itself, at its own position. Line breaks, indentation and comments
+  beside a tag are not changes.
 - **Comments that instruct a tool are no longer style-only (#397).** A changed Go build tag, shebang,
   Dockerfile `# syntax=`, database hint, `@jsx`, `#Requires`, Python `coding:` or TypeScript
   `/// <reference>` is now a change with node type `directive`. `@ts-ignore` and `# type: ignore`
