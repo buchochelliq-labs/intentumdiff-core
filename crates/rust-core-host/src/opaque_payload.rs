@@ -82,12 +82,12 @@ pub(crate) fn changed(
     if crate::sql_spelling::applies(language) {
         return crate::sql_spelling::own_token_edit(old, new, old_source, new_source).is_some();
     }
-    if !configured_language(language) {
-        return false;
-    }
     let (Some(old_gaps), Some(new_gaps)) = (gaps(old, old_source), gaps(new, new_source)) else {
         return false; // Invalid spans cannot supply source-owned evidence.
     };
+    if !configured_language(language) {
+        return !unparsed_text::same_gaps(&old_gaps, &new_gaps, language);
+    }
     match (
         gap_tokens(old, old_source, language),
         gap_tokens(new, new_source, language),
@@ -121,10 +121,9 @@ pub(crate) fn annotate(changes: &mut [ChangeDraft<'_>], old: &str, new: &str, la
             change.description = edit;
             continue;
         }
-        change.description = format!(
-            "Parser payload changed in {}({:?}); source evidence retained",
-            a.node_type, a.label
-        );
+        if let Some((old, new)) = gaps(a, old).zip(gaps(b, new)) {
+            change.description = crate::unparsed_text::describe_gaps(&old, &new, b, language);
+        }
     }
 }
 
@@ -148,14 +147,13 @@ pub(crate) fn trees_equivalent(
     if old.structural_hash == new.structural_hash {
         return true;
     }
-    // Source-backed opaque update generation is scoped to configured profiles.
-    // Other source-aware routes retain their existing normalized equivalence;
-    // tightening their certificate requires corresponding producer support.
     if sources.is_some_and(|(_, _, language)| crate::sql_spelling::applies(language)) {
         return false; // Its hashes already leave out spelling, so a difference is a real one.
     }
-    if sources.is_some_and(|(_, _, language)| !configured_language(language)) {
-        return true;
+    if let Some((a, b, language)) = sources.filter(|(_, _, language)| !configured_language(language)) {
+        // No token rules for this language: a hash that moved is explained only by a source
+        // that is the same apart from its layout and comments.
+        return unparsed_text::same(a, b, language) || unread_text_is_same(old, new, (a, b, language));
     }
     fn explained(
         old: &SemanticNode,
@@ -178,6 +176,21 @@ pub(crate) fn trees_equivalent(
             .all(|(a, b)| explained(a, b, sources))
     }
     explained(old, new, sources)
+}
+
+/// Whether every node whose hash moved has the same text of its own. Text that a child of an
+/// equal hash covers is not looked at: its parser has already called it equal.
+fn unread_text_is_same(old: &SemanticNode, new: &SemanticNode, sources: (&str, &str, &str)) -> bool {
+    let (a, b, language) = sources;
+    old.structural_hash == new.structural_hash
+        || (gaps(old, a)
+            .zip(gaps(new, b))
+            .is_some_and(|(a, b)| unparsed_text::same_gaps(&a, &b, language))
+            && old
+                .children
+                .iter()
+                .zip(&new.children)
+                .all(|(a, b)| unread_text_is_same(a, b, sources)))
 }
 
 /// Proof from the sources that two subtrees with different hashes differ only in layout or

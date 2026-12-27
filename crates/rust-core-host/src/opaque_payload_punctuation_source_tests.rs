@@ -22,6 +22,10 @@ fn staged_parsers(path: &str) -> tempfile::TempDir {
         Some("go") => ("go", "go_parser.wasm", ".go"),
         Some("c") => ("c", "cpp_parser.wasm", ".c"),
         Some("yaml") => ("yaml", "yaml_parser.wasm", ".yaml"),
+        Some("rb") => ("ruby", "ruby_parser.wasm", ".rb"),
+        Some("pl") => ("perl", "perl_parser.wasm", ".pl"),
+        Some("odin") => ("odin", "odin_parser.wasm", ".odin"),
+        Some("svelte") => ("svelte", "svelte_parser.wasm", ".svelte"),
         other => panic!("no staged component for extension {other:?}"),
     };
     let staged = std::path::Path::new(&staged_dir).join(wasm);
@@ -68,7 +72,7 @@ fn payload_changes(diff: &Value) -> Vec<Value> {
         .filter(|c| {
             c["description"]
                 .as_str()
-                .is_some_and(|d| d.starts_with("Parser payload changed"))
+                .is_some_and(|d| ["Change '", "Add '", "Remove '"].iter().any(|w| d.starts_with(w)))
         })
         .cloned()
         .collect()
@@ -236,5 +240,57 @@ fn a_comment_or_layout_beside_a_value_is_not_a_change() {
     ] {
         let diff = review(path, old, new);
         assert_eq!(diff["has_semantic_changes"], false, "{old}{:#}", diff["changes"]);
+    }
+}
+
+/// These parsers hash the text but give it no node, and the engine called each edit "equivalent".
+#[test]
+fn text_that_only_the_hash_covers_is_a_change() {
+    let long = "x".repeat(200);
+    for (path, old, new, expected) in [
+        (
+            "code.pl",
+            "sub f { return $a + $b; }\n",
+            "sub f { return $x + $b; }\n",
+            "Change 'a' to 'x' in binary_expression",
+        ),
+        (
+            "code.odin",
+            "package m\nf :: proc(a: int) -> int { return a }\n",
+            "package m\nf :: proc(a: f32) -> int { return a }\n",
+            "Change 'int' to 'f32' in function('f')",
+        ),
+        (
+            "code.rb",
+            &format!("a = \"{long}1\"\n"),
+            &format!("a = \"{long}2\"\n"),
+            &format!(
+                "Change '…{x}1\"' to '…{x}2\"' in string('\"{y}…')",
+                x = "x".repeat(20),
+                y = "x".repeat(59)
+            ),
+        ),
+        (
+            "C.svelte",
+            "<h1>a</h1>\n",
+            "<h2>a</h2>\n",
+            "Update element('h1') -> element('h2')",
+        ),
+    ] {
+        let diff = review(path, old, new);
+        let changes = diff["changes"].as_array().unwrap();
+        assert_eq!(changes.len(), 1, "{path}: {diff:#}");
+        assert_eq!(changes[0]["description"], *expected, "{path}");
+    }
+}
+
+#[test]
+fn layout_and_comments_that_the_hash_covers_are_not() {
+    for (path, old, new) in [
+        ("code.pl", "sub f { return $a + $b; }\n", "sub f {\n  return $a  +  $b; # c\n}\n"),
+        ("code.odin", "package m\nf :: proc(a: int) { g(a) }\n", "package m\nf :: proc(a:int) {\n  g(a) // c\n}\n"),
+    ] {
+        let diff = review(path, old, new);
+        assert_eq!(diff["has_semantic_changes"], false, "{path}: {diff:#}");
     }
 }
