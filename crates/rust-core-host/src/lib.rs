@@ -1561,6 +1561,7 @@ mod sql_profile;
 use sql_profile::*;
 mod sql_spelling;
 mod directives;
+mod list_order;
 
 /// Per-stage finalize routing (issue #57): run the SAME refine + finalize pipeline the
 /// certified batch uses, from caller-provided semantic trees. This is the retirement path
@@ -1806,6 +1807,11 @@ fn finalize_review_impl(
         }
         finalize_debug_probe("review:suppress_yaml_representation_equivalent", &drafts);
     }
+    // #399: a moved list item is one change; `null`, `~` and an empty value are one YAML value.
+    let null_respelling = language == "yaml"
+        && list_order::drop_null_respellings(&mut drafts, &old_tree, &new_tree, old_source, new_source);
+    list_order::report_moves(&mut drafts, &old_tree, &new_tree, old_source, new_source, language);
+    finalize_debug_probe("review:list_order", &drafts);
     // js/ts style rule (issue #57 javascript): relabel suppression residue as IGNORED_STYLE.
     if let Some((group, ignored)) =
         js_style_group_from_suppression(&draft_snapshot, &drafts, language)
@@ -1831,6 +1837,15 @@ fn finalize_review_impl(
                 "rule_id": UNORDERED_MAPPING_RULE,
                 "metadata": {"index_space": "equivalence_proof", "reason":
                     "Only the order of members of an unordered mapping changed; keys and values are identical."},
+            }));
+        } else if null_respelling {
+            finalization.is_style_only = false;
+            finalization.equivalence_proof = Some(list_order::YAML_NULL_RULE);
+            finalization.change_groups.push(json!({
+                "kind": "NOISE_SUPPRESSED", "raw_change_indices": [], "confidence": 1.0,
+                "rule_id": list_order::YAML_NULL_RULE,
+                "metadata": {"index_space": "equivalence_proof", "reason":
+                    "Only the spelling of null changed; `null`, `~` and an empty value are the same YAML value."},
             }));
         } else if string_quote_respelling_equivalent(&old_tree, &new_tree, old_source, new_source, language) {
             // Only plain string literals changed quote spelling; every other byte is
