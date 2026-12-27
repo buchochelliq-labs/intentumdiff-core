@@ -89,6 +89,8 @@ TIER_C_COMPONENTS = [
     "groovy",
     # T-SQL select-list edits are reported by column (core #371).
     "tsql",
+    # Comments that instruct a tool: `# syntax=` and `#Requires` (core #397).
+    "dockerfile", "powershell",
 ]
 
 
