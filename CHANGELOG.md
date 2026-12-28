@@ -21,6 +21,8 @@
 - **A signature change says what kind of parameter was added (#332).** `fact_delta` now has `default_count`,
   `keyword_only_count`, `has_variadic` and `has_kwargs` beside `param_count`, so a new required parameter differs
   from a new optional one. Python's bare `*` and `/` are not counted as parameters.
+- **An added or deleted function, class or other named item carries its source text (#330)** in `text_diff`, on one line and
+  at most 120 characters long, as edits already do. Items of more than 4 KB have none.
 - "Reorder decorator decorator('@b') from sibling 1 to 1" now says "Reorder decorator('@b') relative to its siblings" (#48).
 - **Edits of text that a parser gave no node were called "equivalent".** They are reported now: `entity "A"` to `dimension "A"` in MetaForge, `$a + $b` to `$x + $b` in Perl,
   a parameter's type in Odin, PowerShell and AssemblyScript, a Kotlin property's value (`val a = 1` to `val a = 2`),

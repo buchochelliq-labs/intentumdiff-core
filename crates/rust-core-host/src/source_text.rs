@@ -63,7 +63,8 @@ pub(crate) fn node_text_full(source: &str, starts: &[usize], node: &SemanticNode
 }
 
 /// Fill `text_diff` for modifications that have none (non-leaf statements) with the bounded
-/// old/new source, and make additions/deletions of unlabelled nodes name their text.
+/// old/new source, and additions/deletions of labelled nodes with the text that came or went.
+/// Additions/deletions of unlabelled nodes name their text in the description instead.
 pub(crate) fn annotate_source_text_drafts(changes: &mut [ChangeDraft<'_>], old_source: &str, new_source: &str) {
     if old_source.is_empty() && new_source.is_empty() {
         return;
@@ -92,8 +93,12 @@ pub(crate) fn annotate_source_text_drafts(changes: &mut [ChangeDraft<'_>], old_s
                     (change.new_node, new_source, &new_starts)
                 };
                 let Some(node) = node else { continue };
-                // Only unlabelled nodes: a real label already names the thing.
+                // A real label already names the thing in the description. Its text is evidence beside
+                // that (#330), so that a consumer can say what was added without the files.
                 if !(node.label.is_empty() || node.label == node.node_type) {
+                    if change.text_diff.is_none() {
+                        change.text_diff = node_text(source, starts, node);
+                    }
                     continue;
                 }
                 let Some(text) = node_text(source, starts, node) else { continue };
@@ -282,6 +287,33 @@ mod tests {
             changes[0].description,
             "Update binary_operator('\"Hello, \" + name') -> string('f\"Hello, {name}\"')"
         );
+    }
+
+    #[test]
+    fn an_added_or_deleted_definition_carries_its_bounded_text() {
+        let short = "def handle(req):\n    return req\n";
+        let long = format!("def handle(req):\n    return {}\n", "req + ".repeat(40) + "req");
+        let huge = format!("def handle(req):\n    return \"{}\"\n", "x".repeat(MAX_SPAN_BYTES));
+        let text = |source: &str, change_type: &'static str, label: &str| {
+            let mut node = expr("n", "function_definition", label, 0);
+            node.position = NodePosition { start_line: 0, start_col: 0, end_line: 2, end_col: 0 };
+            let mut change = modification(&node, &node, "Insert -> function_definition('handle')");
+            change.change_type = change_type;
+            if change_type == "ADDITION" { change.old_node = None } else { change.new_node = None }
+            let (old, new) = if change_type == "ADDITION" { ("", source) } else { (source, "") };
+            let mut changes = [change];
+            annotate_source_text_drafts(&mut changes, old, new);
+            changes[0].text_diff.clone()
+        };
+        for change_type in ["ADDITION", "DELETION"] {
+            assert_eq!(text(short, change_type, "handle").as_deref(), Some("def handle(req): return req"));
+            let bounded = text(&long, change_type, "handle").unwrap();
+            assert_eq!(bounded.chars().count(), MAX_TEXT_CHARS);
+            assert!(bounded.starts_with("def handle(req): return req + ") && bounded.ends_with('…'), "{bounded}");
+            assert_eq!(text(&huge, change_type, "handle"), None);
+            // An unlabelled node names its text in the description.
+            assert_eq!(text(short, change_type, "function_definition"), None);
+        }
     }
 
     #[test]
