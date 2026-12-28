@@ -253,6 +253,43 @@ fn decorator_order_is_behavior_with_or_without_rename() {
     }
 }
 
+/// core #51: a new name stays visible when the text that holds the same word changes too.
+#[test]
+fn a_changed_name_is_not_hidden_by_the_same_change_in_a_string() {
+    for (route, result) in rename_review_routes("def alpha(): return \"alpha\"\n", "def beta(): return \"beta\"\n") {
+        let changes = result["changes"].as_array().unwrap();
+        let names: Vec<(&str, &str)> = changes.iter().filter_map(|c| {
+            let node = if c["change_type"] == "DELETION" { &c["old_node"] } else { &c["new_node"] };
+            (node["node_type"] == "function_definition").then(|| (c["change_type"].as_str().unwrap(), node["label"].as_str().unwrap()))
+        }).collect();
+        assert!(names.iter().any(|(_, label)| *label == "beta"), "{route}: {result}");
+        assert!(changes.iter().any(|c| c["description"].as_str().unwrap().contains("\"beta\"")), "{route}: {result}");
+    }
+}
+
+/// core #48: an inserted decorator can leave the moved one at the same number, so "from sibling 1 to 1"
+/// said nothing.
+#[test]
+fn a_decorator_order_change_is_worded_without_equal_places() {
+    for (old, new) in [
+        ("@a(1)\n@b\ndef f(x): return x\n", "@c\n@b\n@a(2)\ndef f(x): return x\n"),
+        ("@a\n@b\n@a\ndef f(x): return x\n", "@c\n@a\n@a\n@b\ndef f(x): return x\n"),
+    ] {
+        for (route, result) in rename_review_routes(old, new) {
+            let order: Vec<&str> = result["changes"].as_array().unwrap().iter()
+                .filter_map(|c| c["description"].as_str()).filter(|d| d.starts_with("Reorder decorator")).collect();
+            assert!(!order.is_empty(), "{route} {new:?}: {result}");
+            for text in order {
+                assert!(text.ends_with("relative to its siblings") || {
+                    let places: Vec<&str> = text.rsplit("from sibling ").next().unwrap().split(" to ").collect();
+                    places[0] != places[1]
+                }, "{route}: {text}");
+                assert!(!text.contains("decorator decorator"), "{route}: {text}");
+            }
+        }
+    }
+}
+
 #[test]
 fn decorator_insertion_does_not_hide_existing_order_change() {
     for (_, result) in rename_review_routes("@a\n@b\ndef f(x): return x\n",

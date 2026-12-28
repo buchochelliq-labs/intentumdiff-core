@@ -327,6 +327,22 @@ pub(crate) fn compute_fact_delta(before: &Value, after: &Value) -> Vec<Value> {
         if from != to {
             out.push(json!({ "kind": "param_count", "from": from, "to": to }));
         }
+        // What decides whether old calls still work (#332). `default_count` is always there with a
+        // parameter list; the others are left out when they are 0 or false.
+        if let (Some(from), Some(to)) = (fact_u64(before, "default_count"), fact_u64(after, "default_count")) {
+            if from != to {
+                out.push(json!({ "kind": "default_count", "from": from, "to": to }));
+            }
+        }
+        let keyword_only = |facts: &Value| fact_u64(facts, "keyword_only_count").unwrap_or(0);
+        if keyword_only(before) != keyword_only(after) {
+            out.push(json!({ "kind": "keyword_only_count", "from": keyword_only(before), "to": keyword_only(after) }));
+        }
+        for flag in ["has_variadic", "has_kwargs"] {
+            if fact_bool(before, flag) != fact_bool(after, flag) {
+                out.push(json!({ "kind": flag, "from": fact_bool(before, flag), "to": fact_bool(after, flag) }));
+            }
+        }
     }
 
     // Asynchrony is only reported when GAINED. Losing `async` is nearly always a revert or a
@@ -432,6 +448,17 @@ mod fact_delta_tests {
         // parser pruned the parameter list would be a confident lie.
         assert!(compute_fact_delta(&json!({}), &json!({ "param_count": 3 })).is_empty());
         assert!(compute_fact_delta(&json!({ "param_count": 3 }), &json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_required_parameter_reads_differently_from_an_optional_one() {
+        let before = json!({ "param_count": 2, "default_count": 1 });
+        let optional = compute_fact_delta(&before, &json!({ "param_count": 3, "default_count": 2 }));
+        assert_eq!(optional, [json!({"kind": "param_count", "from": 2, "to": 3}), json!({"kind": "default_count", "from": 1, "to": 2})]);
+        let required = compute_fact_delta(&before, &json!({ "param_count": 3, "default_count": 1, "keyword_only_count": 1 }));
+        assert_eq!(required, [json!({"kind": "param_count", "from": 2, "to": 3}), json!({"kind": "keyword_only_count", "from": 0, "to": 1})]);
+        let variadic = compute_fact_delta(&before, &json!({ "param_count": 2, "default_count": 1, "has_kwargs": true }));
+        assert_eq!(variadic, [json!({"kind": "has_kwargs", "from": false, "to": true})]);
     }
 
     #[test]

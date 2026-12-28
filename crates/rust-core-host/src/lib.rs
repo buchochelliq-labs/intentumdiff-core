@@ -6636,6 +6636,11 @@ fn cst_classify_body(block: &CstNode) -> &'static str {
     }
 }
 
+/// How many parameters a list has. The bare `*` and `/` of Python stand between parameters (#332).
+fn parameter_count<'a>(node_types: impl Iterator<Item = &'a str>) -> usize {
+    node_types.filter(|t| !matches!(*t, "keyword_separator" | "positional_separator")).count()
+}
+
 /// Privacy-safe structural facts for a Python definition node, computed from the
 /// full CST (only counts/enums/flags — never source text, names, or literals).
 /// Mirrors the Wasm python-parser so the native batch path emits the same facts.
@@ -6651,7 +6656,7 @@ fn python_node_facts_value(node: &CstNode) -> Option<Value> {
     let mut facts = serde_json::Map::new();
     if is_fn {
         if let Some(params) = node.children.iter().find(|c| c.node_type == "parameters") {
-            facts.insert("param_count".to_owned(), json!(params.children.len()));
+            facts.insert("param_count".to_owned(), json!(parameter_count(params.children.iter().map(|c| c.node_type.as_str()))));
             // Param kinds (#69 catalog C): counts/flags only — never a parameter name. A param
             // after `*args`/`*` is keyword-only; `*args`/`**kwargs` make the signature variadic.
             let mut default_count = 0usize;
@@ -7195,7 +7200,7 @@ fn derive_node_facts(node: &SemanticNode) -> Option<Value> {
         .iter()
         .find(|c| is_parameter_list_type(c.node_type.as_str()))
     {
-        facts.insert("param_count".to_owned(), json!(params.children.len()));
+        facts.insert("param_count".to_owned(), json!(parameter_count(params.children.iter().map(|c| c.node_type.as_str()))));
         // Signature shape, counts only — never a parameter name. The CST pass derives these
         // from tree-sitter-Python spellings, so every other parser lost them; reading the
         // normalised tree makes them available whoever parsed it.
@@ -7586,6 +7591,14 @@ fn merge_facts(target: &mut Option<Value>, extra: Value) -> usize {
                     {
                         existing.insert(k, v);
                         added += 1;
+                    }
+                    // The Python parser counts all that stands in the brackets, also a bare `*` or `/`
+                    // (#332). The normalised tree holds only the parameters.
+                    Some(current)
+                        if k == "param_count"
+                            && matches!((current.as_u64(), v.as_u64()), (Some(all), Some(parameters)) if parameters < all) =>
+                    {
+                        existing.insert(k, v);
                     }
                     Some(current) if !current.is_null() => {}
                     _ => {
