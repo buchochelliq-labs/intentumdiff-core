@@ -125,6 +125,8 @@ const MAP: &str = "[map]";
 /// `await value`, and the promise it waits for.
 const AWAIT: &str = "[await]";
 const LATER: &str = "[later]";
+/// How the name of a module that `require` gives starts.
+const REQUIRE: &str = "\0require";
 const LISTS: [&str; 17] = ["list", "List", "set", "Set", "frozenset", "FrozenSet", "Sequence", "MutableSequence",
     "Iterable", "Iterator", "Collection", "Generator", "deque", "Deque", "AbstractSet", "MutableSet", "Reversible"];
 const MAPS: [&str; 7] = ["dict", "Dict", "Mapping", "MutableMapping", "defaultdict", "DefaultDict", "OrderedDict"];
@@ -216,6 +218,8 @@ struct Facts {
     /// Functions declared with overloads, and the code of each function, by qualified name.
     overloaded: HashSet<String>,
     bodies: BTreeMap<String, String>,
+    /// Whether it exports with `module.exports` or `exports.name`.
+    common_js: bool,
     /// The parser had to skip something, so uses may be missing.
     syntax_error: bool,
 }
@@ -969,6 +973,7 @@ impl<'a> Project<'a> {
         // A CommonJS module is its own default export.
         let whole = facts.exports.get(WHOLE).is_some();
         let key = if name == DEFAULT && whole && !facts.exports.contains_key(DEFAULT) { WHOLE } else { name };
+        let common_js = facts.common_js;
         let (exports, stars) = (facts.exports.get(key).cloned().unwrap_or_default(), facts.stars.clone());
         for export in &exports {
             found.extend(match export {
@@ -977,6 +982,8 @@ impl<'a> Project<'a> {
             });
         }
         if !exports.is_empty() { return found; }
+        // `import price from "./price.cjs"` gives what `require` does.
+        if name == DEFAULT && common_js && !whole { return vec![(Entity::Module(self.files[file].path.to_owned()), false)]; }
         if whole && name != WHOLE {
             let module = self.script_member(file, WHOLE, hops + 1);
             found = self.step(&module, name, hops + 1);
@@ -1231,9 +1238,15 @@ impl<'a> Project<'a> {
     fn lookup(&mut self, file: usize, start: usize, name: &str, hops: usize) -> Found {
         let Some(facts) = self.load(file) else { return Found::new() };
         let mut at = start;
+        // `function bill(require) { require("./x") }` loads something else.
+        let shadowed = |scope: &Scope| name.starts_with(REQUIRE) && scope.names.get("require").is_some_and(|binding| {
+            !binding.values.iter().any(|value| value.path.iter().any(|part| part == "createRequire"))
+        });
+        if shadowed(&facts.scopes[0]) { return Found::new(); }
         while at != 0 {
             let scope = &facts.scopes[at];
             if scope.globals.contains(name) { break; }
+            if shadowed(scope) { return Found::new(); }
             if scope.kind != ScopeKind::Class || at == start {
                 if let Some(binding) = scope.names.get(name).cloned() {
                     let mut found = self.follow(file, &binding.imports, hops);

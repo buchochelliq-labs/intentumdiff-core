@@ -173,7 +173,7 @@ own rules:
   of the repository's own packages lead; `extends` is not read. `impact_review` sends them itself.
 - A `<Total/>` element is a use of `Total`. So are `new Cart()` and `super()` of a constructor.
 - Types the source states count as in Python: `cart: Cart`, `Cart | null`, `Cart[]`, `Map<K, Cart>`, `Promise<Cart>`, a
-  typed field, `constructor(private cart: Cart)`, and the parameter of `carts.map(cart => ...)`. JSDoc types are not read.
+  typed field, `constructor(private cart: Cart)`, `{ cart }: { cart: Cart }`, a `type` that names any of these, and the parameter of `carts.map(cart => ...)`. JSDoc types are not read.
 - Interfaces, and objects and namespaces that hold functions (`api.total`), are followed like classes.
 - `exported` on a deleted or renamed function lists the names it was exported as, when they differ from `name`
   (`default`, or `=` for `module.exports = ...`).

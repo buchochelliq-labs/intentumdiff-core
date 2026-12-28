@@ -135,9 +135,10 @@ impl Script<'_> {
     /// A name for the module that `require("./x")` or `import("./x")` gives.
     fn loaded(&mut self, node: Node) -> Option<String> {
         let function = node.child_by_field_name("function")?;
-        if function.kind() != "import" && self.text(function) != "require" { return None; }
+        let by = if function.kind() == "import" { "" } else { REQUIRE };
+        if !by.is_empty() && self.text(function) != "require" { return None; }
         let module = self.string(*named(node.child_by_field_name("arguments")?).first()?)?;
-        let name = format!("\0{module}");
+        let name = format!("{by}\0{module}");
         let binding = self.facts.scopes[0].names.entry(name.clone()).or_default();
         if binding.imports.is_empty() {
             binding.imports.push(Import { level: 0, module: vec![module], name: None });
@@ -219,6 +220,7 @@ impl Script<'_> {
             "type_identifier" | "nested_type_identifier" | "identifier" | "member_expression" => {
                 Some(self.text(node).split('.').map(|part| part.trim().to_owned()).chain([CALL.to_owned()]).collect())
             }
+            "object_type" | "intersection_type" => Some(vec![format!("\0{}", node.start_byte()), CALL.to_owned()]),
             "array_type" => within(parts.first(), LIST),
             "union_type" => {
                 let empty = |n: &&Node| !(n.kind() == "literal_type" && matches!(self.text(**n).as_str(), "null" | "undefined"));
@@ -292,12 +294,21 @@ impl Script<'_> {
                 }
             }
             "type_alias_declaration" | "enum_declaration" => {
-                if let Some(name) = node.child_by_field_name("name").map(|n| self.text(n)) {
-                    self.bind(at.scope, &name).opaque = true;
-                }
                 let inside = self.generic(node, at)?;
                 self.fields(node, &["value", "body"], inside)?;
+                // `type Row = Cart | null` is another name for the class.
+                let class = node.child_by_field_name("value").and_then(|n| self.annotation(n, 0))
+                    .filter(|path| path.iter().position(|part| part == CALL) == Some(path.len() - 1))
+                    .map(|mut path| { path.pop(); Origin { scope: inside.scope, path } });
+                if let Some(name) = node.child_by_field_name("name").map(|n| self.text(n)) {
+                    let binding = self.bind(at.scope, &name);
+                    match class {
+                        Some(class) => binding.values.push(class),
+                        None => binding.opaque = true,
+                    }
+                }
             }
+            "object_type" | "intersection_type" => self.shape(node, at)?,
             "internal_module" | "module" => {
                 let Some(name) = node.child_by_field_name("name").filter(|n| n.kind() == "identifier") else { return Ok(()) };
                 let name = self.text(name);
@@ -538,6 +549,7 @@ impl Script<'_> {
         if at.scope != 0 || left.kind() != "member_expression" { return Ok(false); }
         let text = self.text(left);
         let Some(name) = text.strip_prefix("module.exports").or_else(|| text.strip_prefix("exports")) else { return Ok(false) };
+        self.facts.common_js = true;
         let right = bare(right);
         if let Some(name) = name.strip_prefix('.').filter(|name| !name.contains('.')) {
             return self.exported_value(name, name, right, at);
@@ -792,6 +804,34 @@ impl Script<'_> {
         let Some(body) = node.child_by_field_name("body") else { return Ok(()) };
         for member in named(body) {
             self.class_part(member, own, &class, At { scope, owner, ..outside })?;
+        }
+        Ok(())
+    }
+
+    /// `{ cart: Cart }` and `Props & { cart: Cart }` are classes without a name of their own.
+    fn shape(&mut self, node: Node, at: At) -> Done {
+        let class = format!("\0{}", node.start_byte());
+        // One that starts where the other does is a part of it.
+        if self.facts.classes.contains_key(&class) { return self.children(node, at); }
+        self.bind(at.scope, &class).defined.push(class.clone());
+        let scope = self.scope(ScopeKind::Class, at.scope);
+        self.facts.scopes[scope].class = Some(class.clone());
+        self.facts.classes.insert(class.clone(), Class { scope, bases: Vec::new(), attributes: HashMap::new() });
+        if node.kind() == "object_type" {
+            for member in named(node) { self.class_part(member, false, &class, At { scope, ..at })?; }
+            return Ok(());
+        }
+        for part in named(node) {
+            if part.kind() == "object_type" {
+                for member in named(part) { self.class_part(member, false, &class, At { scope, ..at })?; }
+                continue;
+            }
+            self.walk(part, at)?;
+            let base = self.annotation(part, 0).filter(|path| path.iter().position(|part| part == CALL) == Some(path.len() - 1));
+            if let Some(mut path) = base {
+                path.pop();
+                if let Some(info) = self.facts.classes.get_mut(&class) { info.bases.push(Origin { scope: at.scope, path }); }
+            }
         }
         Ok(())
     }

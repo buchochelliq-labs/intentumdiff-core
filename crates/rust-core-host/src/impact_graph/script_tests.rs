@@ -145,10 +145,23 @@ fn common_js_exports_are_followed() {
         "function total() {}\nexports.total = total;\n",
         "function total() {}\nmodule.exports.total = total;\n",
     ] {
-        let app = "const price = require('./price');\nfunction bill() { price.total(1) }\n";
-        let found = signature("price.js", "total", &[("price.js", price), ("app.js", app)]);
-        assert!(found.contains(&"app.js::bill module_attribute [1]".to_owned()), "{price}: {found:?}");
+        for app in ["const price = require('./price');", "import price from './price';", "import * as price from './price';"] {
+            let app = format!("{app}\nfunction bill() {{ price.total(1) }}\n");
+            let found = signature("price.js", "total", &[("price.js", price), ("app.js", &app)]);
+            assert!(found.contains(&"app.js::bill module_attribute [1]".to_owned()), "{price}{app}: {found:?}");
+        }
     }
+}
+
+#[test]
+fn another_require_loads_something_else() {
+    let load = "const price = require('./price'); price.total(1)";
+    for app in [format!("function bill(require) {{ {load} }}"), format!("function bill() {{ {load}; function require() {{}} }}"),
+        format!("function bill() {{ {load} }}\nfunction require() {{}}")] {
+        assert_eq!(users(&app), Vec::<String>::new(), "{app}");
+    }
+    let own = format!("const require = createRequire(import.meta.url);\nfunction bill() {{ {load} }}\n");
+    assert_eq!(users(&own), ["app.ts::bill module_attribute [1]"]);
 }
 
 #[test]
@@ -167,6 +180,13 @@ fn a_method_is_followed_when_the_source_says_what_it_is_called_on() {
         "async function bill() { const cart = await open(); cart.add(1) }",
         "function bill(props: { a: 1 }, { cart }: Props) { cart.add(1) } interface Props { cart: Cart }",
         "function bill(x: unknown) { (x as Cart).add(1) }",
+        "function bill({ cart }: { cart: Cart }) { cart.add(1) }",
+        "function bill(props: { cart: Cart }) { props.cart.add(1) }",
+        "function bill({ cart }: Props) { cart.add(1) } type Props = { cart: Cart }",
+        "function bill({ cart }: Props & { x: 1 }) { cart.add(1) } type Props = { cart: Cart }",
+        "function bill({ cart }: Props) { cart.add(1) } type Props = Base & { cart: Cart }; interface Base { x: 1 }",
+        "function bill({ rows }: { rows: { cart: Cart }[] }) { rows.map(({ cart }) => cart.add(1)) }",
+        "function bill(cart: Basket) { cart.add(1) } type Basket = Cart | null",
         "function bill() { const { add } = new Cart(); add(1) }",
     ] {
         let found = method_users(&format!("{import}{code}\n"));
@@ -178,6 +198,10 @@ fn a_method_is_followed_when_the_source_says_what_it_is_called_on() {
         "function bill(cart: Cart | Till) { cart.add(1) }",
         "function bill() { let cart = new Cart(); cart = other(); cart.add(1) }",
         "function bill<Cart>(cart: Cart) { cart.add(1) }",
+        "function bill({ cart }: { cart: Till }) { cart.add() }",
+        "function bill({ add }: { add: Cart }) { add(1) }",
+        "function bill({ cart }: Props) { cart.add(1) } type Props = { [cart: string]: Cart }",
+        "function bill(cart: Basket) { cart.add(1) } type Basket = Cart[]",
     ] {
         assert_eq!(method_users(&format!("{import}{code}\n")), Vec::<String>::new(), "{code}");
     }
@@ -237,6 +261,12 @@ fn changes(old: &str, new: &str) -> Vec<String> {
     found["nodes"].as_array().unwrap().iter().filter(|n| !n["change"].is_null()).map(|n| {
         format!("{} {} {}", n["change"].as_str().unwrap(), n["name"].as_str().unwrap(), n["now"]["name"].as_str().unwrap_or("")).trim_end().to_owned()
     }).collect()
+}
+
+#[test]
+fn a_type_is_no_starting_point() {
+    let old = "export type Props = { a: 1, go(x): void };\ntype Two = Props & { b: 1 };\nexport const a = 1;\n";
+    assert_eq!(changes(old, "export type Props = { go(x, y): void };\nexport const a = 1;\n"), Vec::<String>::new());
 }
 
 #[test]
