@@ -51,6 +51,6 @@ local function of a class field taken for a method.
 ## Limits
 
 - The grammar cannot read some valid TypeScript, such as a call signature with type parameters on a line of its own. Such a file is
-  listed in `unread_files`. In the current sources that is 4 of 32 files in zustand, 5 of 811 in excalidraw, 1 of 727 in prettier, and none in
+  listed in `unread_files`. In the current sources that is 5 of 32 files in zustand, 5 of 811 in excalidraw, 1 of 727 in prettier, and none in
   the other two. If the changed file itself has one, its changes are not followed.
 - The engine's library grows by 3 MB (32 to 35 MB).
