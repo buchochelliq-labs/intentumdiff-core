@@ -92,6 +92,13 @@ quote = { path = "../patches/quote" }
 zmij = { path = "../patches/zmij" }
 serde_core = { path = "../patches/serde_core" }
 
+# The tests compile parser components with Wasmtime. Without optimisation that takes most of the
+# run, so the dependencies are optimised, and built without debug information. This crate itself
+# stays as it is, and every debug assertion and overflow check stays on, in the dependencies too.
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
 [profile.release]
 opt-level = 3
 codegen-units = 1

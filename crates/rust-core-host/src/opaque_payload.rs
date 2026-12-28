@@ -27,16 +27,12 @@ pub(crate) fn gaps_at(
     lines: &[usize],
     taken: &[(usize, usize)],
 ) -> Option<Vec<String>> {
-    let (start, end) = span_at(node, source, lines)?;
+    let (start, end) = reach(node, source, lines)?;
     let mut stray = Vec::new();
     let mut cursor = start;
     let mut free = Vec::new();
     for child in &node.children {
-        let (cs, ce) = span_at(child, source, lines)?;
-        if cs < start || ce > end {
-            return None;
-        }
-        strays(child, &child.position, &mut stray);
+        let (cs, ce) = reach(child, source, lines)?;
         // One that lies in the child before it, or that is listed out of order.
         if cs < cursor {
             stray.push(child);
@@ -47,7 +43,7 @@ pub(crate) fn gaps_at(
         cursor = ce;
     }
     free.push((cursor, end));
-    let stray = stray.into_iter().filter_map(|node| span_at(node, source, lines));
+    let stray = stray.into_iter().filter_map(|node| reach(node, source, lines));
     let mut stray: Vec<_> = stray.chain(taken.iter().copied()).collect();
     stray.sort_unstable();
     let mut next = 0;
@@ -80,18 +76,15 @@ pub(crate) fn span_at(node: &SemanticNode, source: &str, lines: &[usize]) -> Opt
     (start <= end).then_some((start, end))
 }
 
-/// The nodes below `node` that lie outside `within`: some parsers place a declaration at its
-/// name, and its members after it. Their text is not the text of a node further up either.
-fn strays<'a>(node: &'a SemanticNode, within: &NodePosition, out: &mut Vec<&'a SemanticNode>) {
-    for child in &node.children {
-        let at = &child.position;
-        if (at.start_line, at.start_col) < (within.start_line, within.start_col)
-            || (at.end_line, at.end_col) > (within.end_line, within.end_col)
-        {
-            out.push(child);
-        }
-        strays(child, within, out);
-    }
+/// The span of the node and of every node below it. Some parsers place a declaration at its name,
+/// and its type or its members after it: the `:` between them belongs to the declaration, and not
+/// to the node around it.
+fn reach(node: &SemanticNode, source: &str, lines: &[usize]) -> Option<(usize, usize)> {
+    let own = span_at(node, source, lines)?;
+    node.children.iter().try_fold(own, |(start, end), child| {
+        let (cs, ce) = reach(child, source, lines)?;
+        Some((start.min(cs), end.max(ce)))
+    })
 }
 
 fn gap_tokens(node: &SemanticNode, source: &str, language: &str) -> Option<Vec<Vec<String>>> {
