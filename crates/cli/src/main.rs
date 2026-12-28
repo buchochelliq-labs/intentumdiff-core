@@ -83,6 +83,29 @@ enum Command {
         #[command(flatten)]
         opts: DiffOpts,
     },
+    /// Diff two folders: every file that differs, with moves between files. Needs no git.
+    Tree {
+        /// Folder with the old version of the project.
+        old: PathBuf,
+        /// Folder with the new version of the project.
+        new: PathBuf,
+        #[command(flatten)]
+        opts: DiffOpts,
+    },
+    /// Diff a list of file pairs as one change, with moves between files. Needs no git.
+    ///
+    /// The list is JSON: [{"old_path", "new_path", "old", "new"}]. "old" and "new" are files on
+    /// disk, or null for a file that was added or deleted; the paths are the names to report.
+    Pairs {
+        /// The list, or "-" to read it from standard input.
+        #[arg(default_value = "-")]
+        list: PathBuf,
+        /// Project folder, for its guardrail policy and schemas.
+        #[arg(long, default_value = ".")]
+        root: String,
+        #[command(flatten)]
+        opts: DiffOpts,
+    },
     /// Show what else uses the functions a git change deleted, renamed, moved or re-signed.
     ///
     /// Includes files the change did not touch. Covers Python functions, methods and classes;
@@ -581,12 +604,20 @@ fn run_git(
     let raw = intentumdiff_rust_core::live_server::live_handle_review_impl(
         repo, &old_ref, new_ref, "{}", &wasm_dir,
     )?;
-    let result: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    print_review(&raw, file, opts)
+}
+
+/// Print a review of many files: the whole of it as JSON, or a line per file.
+fn print_review(raw: &str, file: Option<&str>, opts: &DiffOpts) -> Result<(), String> {
+    let result: serde_json::Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
 
     if let Some(reason) = result.get("fallback").and_then(|v| v.as_str()) {
         return Err(format!("the native engine did not produce a review: {reason}"));
     }
     let commit_diff = result.get("commit_diff").unwrap_or(&result);
+    for path in result["metadata"]["binary_files"].as_array().into_iter().flatten() {
+        eprintln!("not reviewed, not a text file: {}", path.as_str().unwrap_or_default());
+    }
 
     if opts.json {
         println!("{}", serde_json::to_string_pretty(commit_diff).map_err(|e| e.to_string())?);
@@ -961,6 +992,27 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::String { old, new, filename, opts } => run_diff(&filename, &old, &new, &opts, None),
         Command::Git { repo, file, old, new, staged, unpushed, opts } => {
             run_git(&repo, file.as_deref(), old.as_deref(), &new, staged, unpushed, &opts)
+        }
+        Command::Tree { old, new, opts } => print_review(
+            &intentumdiff_rust_core::tree_review::review_trees_impl(
+                &old.to_string_lossy(), &new.to_string_lossy(), "{}", &resolve_wasm_dir(opts.wasm_dir.as_deref()),
+            )?,
+            None,
+            &opts,
+        ),
+        Command::Pairs { list, root, opts } => {
+            let pairs = if list.as_os_str() == "-" {
+                std::io::read_to_string(std::io::stdin()).map_err(|e| format!("read standard input: {e}"))?
+            } else {
+                std::fs::read_to_string(&list).map_err(|e| format!("read {}: {e}", list.display()))?
+            };
+            print_review(
+                &intentumdiff_rust_core::tree_review::review_file_pairs_impl(
+                    &pairs, &root, "{}", &resolve_wasm_dir(opts.wasm_dir.as_deref()),
+                )?,
+                None,
+                &opts,
+            )
         }
         Command::Impact { repo, old, new, staged, unpushed, depth, json } => {
             let (old_ref, new_ref) = scope_refs(old.as_deref(), &new, staged, unpushed);

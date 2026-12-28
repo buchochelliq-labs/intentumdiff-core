@@ -2,9 +2,23 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- **A whole project can be reviewed without git (#345).** `intentumdiff tree old new` compares two folders,
+  and `intentumdiff pairs` reviews a list of file pairs from any version control system. Both give the output of
+  `intentumdiff git --json`, moves between files included. See [CLI_JSON_SCHEMA.md](docs/CLI_JSON_SCHEMA.md).
+- **A MetaForge block moved to another file is reported as a move (#345)**, in git reviews too: "'users' moved
+  from 'a.mfl' to 'b.mfl'", with the kind of block (`table`, `entity`). It is matched by kind and name, so a
+  deleted table is not matched with a new entity of the same name.
+- **New accuracy scorecard (#380).** The 5,054 benchmark cases were run again: all 666 real changes are found, where 49 were
+  missed in November. See [the scorecard](docs/evidence/2026-12-28-external-scorecard/README.md). CI fails if a
+  real change is called `equivalent`.
+- **Each review says how well its language has been measured (#385)**, in `metadata.language_support`: `measured`, `limited`,
+  `unmeasured`, or `text_comparison` when the parser was not used. The levels are generated from the scorecard.
+  See [LANGUAGE_SUPPORT.md](docs/LANGUAGE_SUPPORT.md).
 - **Edits of text that a parser gave no node were called "equivalent".** They are reported now: `entity "A"` to `dimension "A"` in MetaForge, `$a + $b` to `$x + $b` in Perl,
   a parameter's type in Odin, PowerShell and AssemblyScript, a Kotlin property's value (`val a = 1` to `val a = 2`),
   any edit of a DAX measure written as `Name = expression`, `EXPOSE 3000` to `EXPOSE 7000` and `COPY --from=` in a Dockerfile, and anything past character 120 of a string in Ruby, Groovy and CMake.
+- A GraphQL field, argument or type that is added or removed is one change. Its `:` was also reported, as
+  "Add ':' to graphql_document('graphql')".
 - **"Parser payload changed in block("A"); source evidence retained"** now says what changed:
   "Change 'entity' to 'dimension' in block('A')".
 - **HTML text beside a nested tag was lost (html-parser#4).** Changing `Hello` in `<p>Hello <b>world</b></p>`,
@@ -15,6 +29,9 @@
   order of attributes are not changes (registry #40).
 - **JSX text that is only indented again is no longer a change (js-ts-parser#6, registry #40).** Text over
   several lines is compared as it is rendered.
+- **New T-SQL, JSON, JavaScript/TypeScript and CMake parsers (registry #41).** Re-wrapping a T-SQL script is not a
+  change, and a stored procedure is read as statements. JSON commas and escapes that no dialect allows, and
+  CMake files that CMake refuses to read, are parse errors. The case of a CMake command name is not a change.
 - **A `go.mod` change names its module (gomod-parser#4).** "Update version('v1.2.0') ->
   version('v1.3.0')" now ends with "in require_spec('d.e/f')". So does an added or removed `// indirect`.
 - **Comments that instruct a tool are no longer style-only (#397).** A changed Go build tag, shebang,
@@ -50,6 +67,8 @@
   as deleted and inserted, and an `ORDER BY` column was reported twice.
 - SQL: `INNER JOIN` and `JOIN`, `LEFT OUTER JOIN` and `LEFT JOIN`, `<>` and `!=`, `ORDER BY a ASC`
   and `ORDER BY a`, and `a AS x` and `a x` are `equivalent` (#382).
+- T-SQL follows the same rules as SQL (#382): the spellings above are `equivalent`, and a table alias renamed
+  everywhere is one change, "Rename alias 'x' -> 'p'". 52 harmless and 53 real edits are checked in both.
 - JSON, YAML and TOML: reordering the keys of an object inside a list no longer gives false changes.
 - YAML: `null`, `~` and an empty value are the same value, so changing one to another is
   `equivalent` (#399). `null` to `""` or `"null"` is still a change.

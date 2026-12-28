@@ -11,6 +11,32 @@ against it, so the schema and the engine cannot drift apart unnoticed.
 intentumdiff git <repo> --json [--old <ref>] [--new <ref> | --staged | --unpushed] [--wasm-dir <dir>]
 ```
 
+Two more commands print the same object for a project that git does not hold:
+
+```bash
+intentumdiff tree <old-folder> <new-folder> --json [--wasm-dir <dir>]
+intentumdiff pairs [<list.json> | -] --json [--root <project-folder>] [--wasm-dir <dir>]
+```
+
+- **`tree`** reviews every file that differs between two folders. It leaves out `.git`, `.hg`, `.svn`
+  and `.jj` and does not follow links. A file whose content is the same under another name is
+  reported as renamed; a file that was renamed and edited is a deletion and an addition.
+- **`pairs`** reviews the files its caller lists, in that order. The list comes from a file or from
+  standard input (`-`, the default):
+
+  ```json
+  [{ "old_path": "model/a.mfl", "new_path": "model/a.mfl", "old": "/tmp/a-old.mfl", "new": "/work/a.mfl" },
+   { "new_path": "model/b.mfl", "old": null, "new": "/work/b.mfl" }]
+  ```
+
+  `old_path` and `new_path` are the names to report; one is enough when the name did not change.
+  `old` and `new` are files on disk. `null` is a file that was added or deleted. `--root` (default:
+  the current folder) is where the guardrail policy and schemas are looked up.
+
+`old_ref` and `new_ref` are the two folders for `tree`, and `old` and `new` for `pairs`. A file that is
+not text is not reviewed. Both commands name each one on stderr (`not reviewed, not a text file: <path>`)
+and still exit with `0`.
+
 ## Process contract
 
 | Outcome | Exit code | stdout | stderr |
@@ -44,7 +70,7 @@ Binary files are never part of the text review.
 |---|---|---|
 | `old_ref`, `new_ref` | string | The compared refs as resolved by the CLI (`""` = working tree, `":staged"`, `":unpushed"`). |
 | `file_diffs` | SemanticDiff[] | One entry per changed file, in git's order. |
-| `cross_file_changes` | CrossFileChange[] | Symbol moves and renames across files. |
+| `cross_file_changes` | CrossFileChange[] | Symbol moves and renames across files. For MetaForge (MFL) it holds moved blocks: `node_type` is the kind (`table`, `entity`), and the columns of a moved table are not listed again. |
 | `guardrail_violations` | GuardrailViolation[] | Union of every file's violations. |
 | `parse_errors` | string[] | Commit-level parse diagnostics (normally empty). |
 
@@ -63,6 +89,7 @@ Binary files are never part of the text review.
 | `guardrail_violations` | GuardrailViolation[] | Protected-setting violations in this file. |
 | `completeness` | `"complete"` \| `"equivalent"` \| `"incomplete"` | Whether every source difference is accounted for. `equivalent`: the sources differ, but provably mean the same thing. `incomplete`: some source difference is not explained by any change. Optional. |
 | `incomplete` | object \| null | When `completeness` is `incomplete`: `reason`, `message`, `report_url`. |
+| `metadata.language_support` | object | How far the language has been measured: `level` is `measured`, `limited`, `unmeasured` or `text_comparison`. See [LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md). Optional. |
 | `content_class` | string \| null | Coarse file classification. Optional. |
 | `staging_status` | string | Working-tree reviews only (for example `"untracked"`). Optional. |
 | `metadata.fallback_reason` | string | Present when `is_fallback`: `no_parser`, `no_parser_binary`, `parse_errors`, … |

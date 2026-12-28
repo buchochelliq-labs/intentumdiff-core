@@ -93,6 +93,8 @@ TIER_C_COMPONENTS = [
     "dockerfile", "powershell",
     # Edits of text that a parser gives no node are reported.
     "odin", "ruby", "dax", "graphql", "plsql",
+    # A table moved between model files is one move (core #345).
+    "metaforge",
 ]
 
 

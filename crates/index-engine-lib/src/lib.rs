@@ -48,6 +48,10 @@ struct FileEntry {
     filename: String,
     language: String,
     tree: SemanticNode,
+    /// The file's text. Only a language whose tree leaves out what kind of thing a node declares
+    /// needs it ([`declares_by_keyword`]).
+    #[serde(default)]
+    source: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -277,6 +281,43 @@ fn is_definition_node(node: &SemanticNode, language: &str) -> bool {
     }
 }
 
+/// A MetaForge (MFL) block is a `block` in the tree whether it declares a table, an entity or a
+/// column; the word that says which is only in the source.
+pub fn declares_by_keyword(language: &str) -> bool {
+    language == "mfl"
+}
+
+/// The word the source has where *node* starts: `table` for `table "users" { … }`.
+fn keyword_at<'a>(node: &SemanticNode, lines: &[&'a str]) -> Option<&'a str> {
+    let rest = lines.get(node.position.start_line as usize)?.get(node.position.start_col as usize..)?;
+    let end = rest.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(rest.len());
+    (end > 0).then(|| &rest[..end])
+}
+
+/// Index every named block under its own kind. The parser already qualifies the names
+/// (`users.id`), so they take no prefix here. Without the source the kind is unknown, and a
+/// `table` could pass for an `entity` of the same name, so nothing is indexed.
+fn extract_keyword_blocks(node: &SemanticNode, entry: &FileEntry, lines: &[&str], table: &mut SymbolTable) {
+    if matches!(node.node_type.as_str(), "block" | "metatype_definition") && !node.label.is_empty() {
+        if let Some(kind) = keyword_at(node, lines) {
+            table.entry(node.label.clone()).or_default().push(SymbolDefinition {
+                qualified_name: node.label.clone(),
+                file: entry.filename.clone(),
+                node_type: kind.to_string(),
+                node_id: node.id.clone(),
+                start_line: node.position.start_line,
+                start_col: node.position.start_col,
+                end_line: node.position.end_line,
+                end_col: node.position.end_col,
+                language: entry.language.clone(),
+            });
+        }
+    }
+    for child in &node.children {
+        extract_keyword_blocks(child, entry, lines, table);
+    }
+}
+
 fn position_from_definition(defn: &SymbolDefinition) -> ReferencePosition {
     ReferencePosition {
         start_line: defn.start_line,
@@ -492,6 +533,11 @@ pub fn build_symbol_table_impl(files_json: &str) -> String {
     };
     let mut table: SymbolTable = HashMap::new();
     for entry in &files {
+        if declares_by_keyword(&entry.language) {
+            let lines: Vec<&str> = entry.source.as_deref().unwrap_or("").lines().collect();
+            extract_keyword_blocks(&entry.tree, entry, &lines, &mut table);
+            continue;
+        }
         extract_symbols(
             &entry.tree,
             &entry.filename,
@@ -526,10 +572,30 @@ pub fn diff_symbol_tables_impl(old_json: &str, new_json: &str) -> String {
     // for a move; duplicate unmatched groups stay ambiguous.
     let mut qnames: Vec<&String> = old_table.keys().collect();
     qnames.sort();
+    // The names of the blocks that moved, with the files they moved between.
+    let mut moved_blocks: HashMap<(String, String), Vec<String>> = HashMap::new();
+    // Whether each change so far is the move of a name declared once on each side.
+    let mut declared_once: Vec<bool> = Vec::new();
     for qname in qnames {
-        let old_defs = &old_table[qname];
-        if let Some(new_defs) = new_table.get(qname) {
-            if let Some((old_def, new_def)) = unique_unmatched_cross_file_move(old_defs, new_defs) {
+        let old_all = &old_table[qname];
+        let Some(new_all) = new_table.get(qname) else { continue };
+        for (old_defs, new_defs) in same_kind_groups(old_all, new_all) {
+            if let Some((old_def, new_def)) = unique_unmatched_cross_file_move(&old_defs, &new_defs) {
+                if declares_by_keyword(&old_def.language) {
+                    // `users.id` moved because `users` did. Names are sorted, so the block that
+                    // holds this one has been seen.
+                    let moved = moved_blocks
+                        .entry((old_def.file.clone(), new_def.file.clone()))
+                        .or_default();
+                    let inside = moved.iter().any(|block| {
+                        qname.strip_prefix(block.as_str()).is_some_and(|rest| rest.starts_with('.'))
+                    });
+                    if inside {
+                        continue;
+                    }
+                    moved.push(qname.clone());
+                }
+                declared_once.push(old_defs.len() == 1 && new_defs.len() == 1);
                 changes.push(CrossFileChange {
                     change_type: "MOVE_TO_MODULE",
                     symbol_name: qname.to_string(),
@@ -558,13 +624,8 @@ pub fn diff_symbol_tables_impl(old_json: &str, new_json: &str) -> String {
     // new files. Only unambiguous one-definition symbols contribute.
     // BTreeMap, not HashMap: SPLIT_MODULE changes are emitted in iteration order (#251).
     let mut split_candidates: BTreeMap<String, Vec<CrossFileChange>> = BTreeMap::new();
-    for change in &changes {
-        if change.change_type != "MOVE_TO_MODULE" {
-            continue;
-        }
-        let old_defs = old_table.get(&change.symbol_name);
-        let new_defs = new_table.get(&change.symbol_name);
-        if old_defs.map(Vec::len) != Some(1) || new_defs.map(Vec::len) != Some(1) {
+    for (change, once) in changes.iter().zip(&declared_once) {
+        if !once {
             continue;
         }
         split_candidates
@@ -636,8 +697,13 @@ pub fn diff_symbol_tables_impl(old_json: &str, new_json: &str) -> String {
     let old_names: BTreeSet<&str> = old_table.keys().map(|s| s.as_str()).collect();
     let new_names: BTreeSet<&str> = new_table.keys().map(|s| s.as_str()).collect();
 
-    let removed: Vec<&str> = old_names.difference(&new_names).cloned().collect();
-    let added: Vec<&str> = new_names.difference(&old_names).cloned().collect();
+    // A block that goes while another comes is not evidence of a rename: a model often drops one
+    // column and gains an unrelated one. The review of the file compares what is in them.
+    let by_name = |table: &SymbolTable, name: &str| !declares_by_keyword(&table[name][0].language);
+    let removed: Vec<&str> =
+        old_names.difference(&new_names).filter(|name| by_name(&old_table, name)).cloned().collect();
+    let added: Vec<&str> =
+        new_names.difference(&old_names).filter(|name| by_name(&new_table, name)).cloned().collect();
 
     // Group by (file, node_type, parent_scope)
     fn group_key(qname: &str, defs: &[SymbolDefinition]) -> String {
@@ -723,6 +789,23 @@ fn sort_cross_file_changes(changes: &mut [CrossFileChange]) {
                     .cmp(&(position(&b.old_position), position(&b.new_position)))
             })
     });
+}
+
+/// The definitions of one name that can be compared. A MetaForge `table "orders"` and
+/// `entity "orders"` are two things that share a name; elsewhere a name is compared as a whole.
+fn same_kind_groups(
+    old: &[SymbolDefinition],
+    new: &[SymbolDefinition],
+) -> Vec<(Vec<SymbolDefinition>, Vec<SymbolDefinition>)> {
+    if !old.iter().chain(new).any(|def| declares_by_keyword(&def.language)) {
+        return vec![(old.to_vec(), new.to_vec())];
+    }
+    let kinds: BTreeSet<(&str, &str)> =
+        old.iter().map(|def| (def.language.as_str(), def.node_type.as_str())).collect();
+    let of = |defs: &[SymbolDefinition], kind: (&str, &str)| -> Vec<SymbolDefinition> {
+        defs.iter().filter(|def| (def.language.as_str(), def.node_type.as_str()) == kind).cloned().collect()
+    };
+    kinds.into_iter().map(|kind| (of(old, kind), of(new, kind))).collect()
 }
 
 fn unique_unmatched_cross_file_move<'a>(
@@ -1134,6 +1217,63 @@ mod tests {
                 && change["old_file"] == "file_a.py"
                 && change["new_file"] == "file_b.py, file_c.py"
         }));
+    }
+
+    /// The parser's tree for one MetaForge block on a line of its own.
+    fn block(name: &str, line: u32, children: Vec<Value>) -> Value {
+        json!({"id": format!("{name}@{line}"), "node_type": "block", "label": name, "children": children,
+            "position": {"start_line": line, "start_col": 0, "end_line": line, "end_col": 9}})
+    }
+
+    fn mfl_moves(old: &[(&str, &str, Vec<Value>)], new: &[(&str, &str, Vec<Value>)]) -> Vec<String> {
+        let table = |files: &[(&str, &str, Vec<Value>)]| {
+            let files: Vec<Value> = files.iter().map(|(name, source, blocks)| json!({
+                "filename": name, "language": "mfl", "source": source,
+                "tree": node("root", "source_file", "model", blocks.clone()),
+            })).collect();
+            build_symbol_table_impl(&Value::Array(files).to_string())
+        };
+        let changes: Vec<Value> = serde_json::from_str(&diff_symbol_tables_impl(&table(old), &table(new))).unwrap();
+        changes.iter().map(|c| format!("{} {} {} {} {}", c["change_type"].as_str().unwrap(),
+            c["node_type"].as_str().unwrap(), c["symbol_name"].as_str().unwrap(),
+            c["old_file"].as_str().unwrap(), c["new_file"].as_str().unwrap())).collect()
+    }
+
+    #[test]
+    fn a_moved_metaforge_block_is_reported_once_under_its_own_kind() {
+        let users = "table \"users\" {\ncolumn \"id\" {}\n}\n";
+        let tree = || vec![block("users", 0, vec![block("users.id", 1, vec![])])];
+        assert_eq!(mfl_moves(&[("a.mfl", users, tree()), ("b.mfl", "", vec![])],
+                             &[("a.mfl", "", vec![]), ("b.mfl", users, tree())]),
+            ["MOVE_TO_MODULE table users a.mfl b.mfl"], "the column moved with its table");
+        // Only the column moves: the table is still declared in both files.
+        let table = || vec![block("users", 0, vec![])];
+        assert_eq!(mfl_moves(&[("a.mfl", users, tree()), ("b.mfl", "table \"users\" {}\n", table())],
+                             &[("a.mfl", "table \"users\" {}\n", table()), ("b.mfl", users, tree())]),
+            ["MOVE_TO_MODULE column users.id a.mfl b.mfl"]);
+    }
+
+    #[test]
+    fn metaforge_blocks_of_different_kinds_are_not_one_block_that_moved() {
+        let one = |line| vec![block("orders", line, vec![])];
+        assert!(mfl_moves(&[("a.mfl", "table \"orders\" {}\n", one(0)), ("b.mfl", "", vec![])],
+                          &[("a.mfl", "", vec![]), ("b.mfl", "entity \"orders\" {}\n", one(0))]).is_empty());
+        // Both move, each to its own file.
+        assert_eq!(mfl_moves(
+            &[("a.mfl", "table \"orders\" {}\nentity \"orders\" {}\n", [one(0), one(1)].concat())],
+            &[("b.mfl", "table \"orders\" {}\n", one(0)), ("c.mfl", "entity \"orders\" {}\n", one(0))]),
+            ["MOVE_TO_MODULE table orders a.mfl b.mfl", "MOVE_TO_MODULE entity orders a.mfl c.mfl",
+             "SPLIT_MODULE  a.mfl a.mfl b.mfl, c.mfl"]);
+    }
+
+    #[test]
+    fn a_metaforge_block_without_its_text_or_with_another_name_is_not_matched() {
+        let blocks = |name: &str| vec![block(name, 0, vec![])];
+        assert!(mfl_moves(&[("a.mfl", "", blocks("users"))], &[("b.mfl", "", blocks("users"))]).is_empty(),
+            "the kind is unknown");
+        assert!(mfl_moves(&[("a.mfl", "table \"users\" {}\n", blocks("users"))],
+                          &[("a.mfl", "table \"teams\" {}\n", blocks("teams"))]).is_empty(),
+            "one block gone and another come is not a rename");
     }
 
     #[test]

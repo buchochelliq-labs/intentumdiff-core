@@ -9,7 +9,8 @@ against the ledger's independent required/forbidden/alternative results
 (``external_ledger.judge``). Nothing here rewrites an expectation from engine output.
 
 Exit status: 2 invalid input/initialisation; 1 a required gate failed; 0 otherwise.
-The gate always fails on a blocked case. With ``--baseline`` it fails when an
+The gate always fails on a blocked case, and on a case labelled as a real change that the review
+calls ``equivalent`` (#380), unless the ledger links a known issue for it. With ``--baseline`` it fails when an
 ``upstream_gold`` case that passed in the reviewed baseline no longer passes; without
 one, on any ``upstream_gold`` case that fails and has no linked known issue. ``--strict``
 fails on any non-passing admitted case. Known failures are reported, never hidden.
@@ -128,10 +129,18 @@ def summarise_review(review):
                          'new_node': node(c.get('new_node'))} for c in changes if isinstance(c, dict)]}
 
 
+def calls_a_change_equivalent(result):
+    return (result.get('lane') == 'change_understanding' and result.get('behavior_claim') == 'changed'
+            and (result.get('review_summary') or {}).get('is_style_only') is True)
+
+
 def gate_failures(results, baseline=None, *, strict=False, narrowed=False):
     """Return (case_id, status, errors) tuples that fail the run."""
     # Mandatory environment failures always fail: a blocked case cannot silently pass.
     gate = [(r['case_id'], r['status'], r['errors']) for r in results if r['status'] == 'blocked']
+    # The worst error: a reader is told that there is nothing to look at. Any class, any baseline.
+    gate += [(r['case_id'], 'real change called equivalent', r['errors']) for r in results
+             if r['status'] != 'blocked' and calls_a_change_equivalent(r) and not r.get('known_issue')]
     if strict:
         return gate + [(r['case_id'], r['status'], r['errors']) for r in results
                        if r['status'] not in ('passed', 'blocked')]

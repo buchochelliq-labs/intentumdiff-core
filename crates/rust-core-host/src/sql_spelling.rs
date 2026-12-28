@@ -224,12 +224,12 @@ pub(crate) struct AliasRename<'a> {
     pub(crate) new: &'a SemanticNode,
 }
 
-/// `(table, alias)` of every declaration, and every name used as an alias, in one statement.
-fn alias_scope(statement: &SemanticNode) -> (Vec<(String, &SemanticNode)>, HashSet<&str>) {
+/// `(table, alias, node)` of every declaration, and every name used as an alias, in one statement.
+fn alias_scope(statement: &SemanticNode) -> (Vec<(String, &str, &SemanticNode)>, HashSet<&str>) {
     fn walk<'a>(
         node: &'a SemanticNode,
         role: Role,
-        declared: &mut Vec<(String, &'a SemanticNode)>,
+        declared: &mut Vec<(String, &'a str, &'a SemanticNode)>,
         names: &mut HashSet<&'a str>,
     ) {
         for (index, child) in node.children.iter().enumerate() {
@@ -240,7 +240,7 @@ fn alias_scope(statement: &SemanticNode) -> (Vec<(String, &SemanticNode)>, HashS
                     let table = node.children.first().filter(|t| t.node_type == "object_reference");
                     let table = table.map(|t| t.children.iter().map(|part| part.label.as_str())
                         .collect::<Vec<_>>().join("."));
-                    declared.push((table.unwrap_or_default(), child));
+                    declared.push((table.unwrap_or_default(), child.label.as_str(), child));
                 }
             }
             walk(child, role, declared, names);
@@ -251,8 +251,29 @@ fn alias_scope(statement: &SemanticNode) -> (Vec<(String, &SemanticNode)>, HashS
     (declared, names)
 }
 
-/// Table aliases renamed throughout a statement: the old name is gone, the new name was not used
+/// Pairs the aliases of one statement that were renamed throughout it: the old name is gone, the new name was not used
 /// before, and both stand for the same table. Anything less certain stays an ordinary change.
+/// *declared* holds `(table, alias, anything the caller needs back)`.
+pub(crate) fn renamed_aliases<'d, 'a, T>(
+    old_declared: &'d [(String, &'a str, T)],
+    old_names: &HashSet<&str>,
+    new_declared: &'d [(String, &'a str, T)],
+    new_names: &HashSet<&str>,
+) -> Vec<(&'d (String, &'a str, T), &'d (String, &'a str, T))> {
+    let gone: Vec<_> = old_declared.iter().filter(|(_, a, _)| !new_names.contains(a)).collect();
+    let added: Vec<_> = new_declared.iter().filter(|(_, a, _)| !old_names.contains(a)).collect();
+    let same = |list: &[&(String, &str, T)], table: &str| list.iter().filter(|(t, ..)| t == table).count();
+    let named = |list: &[(String, &str, T)], name: &str| list.iter().filter(|(_, a, _)| *a == name).count();
+    gone.iter().filter_map(|&from| {
+        // One declaration on each side for the table, and one for the name.
+        let to = added.iter().copied().find(|to| to.0 == from.0)?;
+        (!from.0.is_empty() && same(&gone, &from.0) == 1 && same(&added, &from.0) == 1
+            && named(old_declared, from.1) == 1 && named(new_declared, to.1) == 1)
+            .then_some((from, to))
+    }).collect()
+}
+
+/// Table aliases renamed throughout a statement.
 pub(crate) fn alias_renames<'a>(old: &'a SemanticNode, new: &'a SemanticNode) -> Vec<AliasRename<'a>> {
     if old.children.len() != new.children.len() {
         return Vec::new(); // Statements were added or removed, so position does not pair them.
@@ -260,20 +281,8 @@ pub(crate) fn alias_renames<'a>(old: &'a SemanticNode, new: &'a SemanticNode) ->
     let mut result = Vec::new();
     for (statement, (old, new)) in old.children.iter().zip(&new.children).enumerate() {
         let ((old_declared, old_names), (new_declared, new_names)) = (alias_scope(old), alias_scope(new));
-        let gone: Vec<_> = old_declared.iter().filter(|(_, a)| !new_names.contains(a.label.as_str())).collect();
-        let added: Vec<_> = new_declared.iter().filter(|(_, a)| !old_names.contains(a.label.as_str())).collect();
-        for (table, alias) in &gone {
-            let same = |list: &[&(String, &'a SemanticNode)]| list.iter().filter(|(t, _)| t == table).count();
-            // One declaration on each side for the table, and one for the name.
-            if table.is_empty() || same(&gone) != 1 || same(&added) != 1
-                || old_declared.iter().filter(|(_, a)| a.label == alias.label).count() != 1
-            {
-                continue;
-            }
-            let Some((_, to)) = added.iter().find(|(t, _)| t == table) else { continue };
-            if new_declared.iter().filter(|(_, a)| a.label == to.label).count() == 1 {
-                result.push(AliasRename { statement, old: alias, new: to });
-            }
+        for ((.., from), (.., to)) in renamed_aliases(&old_declared, &old_names, &new_declared, &new_names) {
+            result.push(AliasRename { statement, old: from, new: to });
         }
     }
     result

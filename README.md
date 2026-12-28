@@ -25,6 +25,19 @@ It also follows a change to the code it affects, including files the change did 
 Both are recordings of the released Python package, which is a thin layer over this engine.
 [tools/record-demo](tools/record-demo/README.md) regenerates them.
 
+## How accurate it is
+
+On 5,054 cases taken from other projects' test suites, it finds all 666 real changes, and reports 157 of 749
+harmless edits as changes it should have left alone. The
+[newest scorecard](docs/evidence/2026-12-28-external-scorecard/README.md) lists everything that still fails.
+
+<!-- language-support:start -->
+Of 75 languages, 14 are `measured`, 20 have `limited` measurements and 41 are `unmeasured`.
+<!-- language-support:end -->
+
+Every review names the level of its language. [LANGUAGE_SUPPORT.md](docs/LANGUAGE_SUPPORT.md) explains the levels
+and lists every language.
+
 ## What lives here
 
 ```
@@ -70,6 +83,9 @@ cargo build --release --target wasm32-wasip2     # from the repo root workspace
 ```
 
 Toolchain: Rust **1.95.0** (pinned in CI); `wasm32-wasip2` for components.
+
+A project without git can be reviewed from two folders (`intentumdiff tree old new`) or from a list of
+file pairs that its own version control supplies (`intentumdiff pairs`).
 
 Tools that consume `intentumdiff git --json` should code against the versioned output contract
 in [docs/CLI_JSON_SCHEMA.md](docs/CLI_JSON_SCHEMA.md).

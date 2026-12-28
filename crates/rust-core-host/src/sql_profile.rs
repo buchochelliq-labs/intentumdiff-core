@@ -489,12 +489,7 @@ pub(crate) fn augment_sql_query_changes_drafts<'a>(
     new_tree: &'a SemanticNode,
     language: &str,
 ) {
-    if language == "tsql" {
-        // T-SQL has no query profile, but its clauses repeat their reported parts the same way.
-        suppress_sql_clause_modifications_explained_by_children(changes);
-        return;
-    }
-    if language != "sql" {
+    if !matches!(language, "sql" | "tsql") {
         return;
     }
     // Equal hashes with different labels are one thing spelled twice, or an alias rename, which is
@@ -505,6 +500,14 @@ pub(crate) fn augment_sql_query_changes_drafts<'a>(
         }
         _ => true,
     });
+    if language == "tsql" {
+        // T-SQL has no query profile, but its clauses repeat their reported parts the same way.
+        suppress_sql_clause_modifications_explained_by_children(changes);
+        for rename in tsql_spelling::alias_renames(old_tree, new_tree) {
+            changes.push(alias_rename_draft(rename.old, rename.new, &rename.from, &rename.to));
+        }
+        return;
+    }
     let old_by_id = semantic_node_refs_by_id_with_root(old_tree);
     let new_by_id = semantic_node_refs_by_id_with_root(new_tree);
     let old_ordinals = sql_statement_ordinals(old_tree);
@@ -689,17 +692,21 @@ pub(crate) fn augment_sql_query_changes_drafts<'a>(
     drop_repeated_modifications(changes);
     suppress_sql_clause_modifications_explained_by_children(changes);
     for rename in sql_spelling::alias_renames(old_tree, new_tree) {
-        changes.push(ChangeDraft {
-            change_type: "REFACTORING",
-            old_node: Some(rename.old),
-            new_node: Some(rename.new),
-            old_index: None,
-            new_index: None,
-            confidence: 0.95,
-            description: format!("Rename alias '{}' -> '{}'", rename.old.label, rename.new.label),
-            refactoring_kind: Some("RENAME_VARIABLE"),
-            text_diff: None,
-        });
+        changes.push(alias_rename_draft(rename.old, rename.new, &rename.old.label, &rename.new.label));
+    }
+}
+
+fn alias_rename_draft<'a>(old: &'a SemanticNode, new: &'a SemanticNode, from: &str, to: &str) -> ChangeDraft<'a> {
+    ChangeDraft {
+        change_type: "REFACTORING",
+        old_node: Some(old),
+        new_node: Some(new),
+        old_index: None,
+        new_index: None,
+        confidence: 0.95,
+        description: format!("Rename alias '{from}' -> '{to}'"),
+        refactoring_kind: Some("RENAME_VARIABLE"),
+        text_diff: None,
     }
 }
 

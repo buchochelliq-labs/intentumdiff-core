@@ -363,3 +363,21 @@ fn layout_and_comments_that_the_hash_covers_are_not() {
         assert_eq!(diff["has_semantic_changes"], false, "{path}: {diff:#}");
     }
 }
+
+/// The parser places a field at its name and its type after it, so the `:` is in neither node.
+#[test]
+fn an_added_field_is_not_also_text_of_the_document() {
+    let old = "type User {\n  id: ID\n}\n";
+    for (new, expected) in [
+        ("type User {\n  id: ID\n  name: String\n}\n", "Insert -> field('name')"),
+        ("type User {\n  id: [ID]\n}\n", ""),
+    ] {
+        let diff = review("a.graphql", old, new);
+        let found: Vec<_> = diff["changes"].as_array().unwrap().iter()
+            .map(|change| change["description"].as_str().unwrap()).collect();
+        assert!(!found.is_empty(), "{new}");
+        if !expected.is_empty() {
+            assert_eq!(found, [expected], "{new}");
+        }
+    }
+}
