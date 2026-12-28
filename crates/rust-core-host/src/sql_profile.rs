@@ -496,7 +496,8 @@ pub(crate) fn augment_sql_query_changes_drafts<'a>(
     // reported once below (#382).
     changes.retain(|change| match (change.old_node, change.new_node) {
         (Some(old), Some(new)) if change.change_type == "MODIFICATION" => {
-            old.structural_hash != new.structural_hash
+            // An unchanged statement in another place is a change of the order.
+            old.structural_hash != new.structural_hash || change.description.starts_with("Reorder ")
         }
         _ => true,
     });

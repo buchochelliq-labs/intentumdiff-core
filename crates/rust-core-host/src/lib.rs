@@ -1561,6 +1561,7 @@ use keyed_data::*;
 
 
 mod sql_profile;
+mod sql_statements;
 use sql_profile::*;
 mod sql_spelling;
 mod tsql_spelling;
@@ -1797,6 +1798,8 @@ fn finalize_review_impl(
     // displacement from an inserted JOIN) and recover keyed clause/field add/deletes.
     augment_sql_query_changes_drafts(&mut drafts, &old_tree, &new_tree, language);
     finalize_debug_probe("review:augment_sql_query_changes", &drafts);
+    sql_statements::report_whole_statement_changes(&mut drafts, &old_tree, &new_tree, old_source, new_source, language);
+    finalize_debug_probe("review:whole_sql_statements", &drafts);
     // Keyed-data change augmentation (issue #57 json/yaml): recover keyed pair/item ADD/DELETEs
     // hidden by coarse container matches; identical-content positional-label churn suppresses
     // with evidence.

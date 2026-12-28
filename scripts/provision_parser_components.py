@@ -95,6 +95,8 @@ TIER_C_COMPONENTS = [
     "odin", "ruby", "dax", "graphql", "plsql",
     # A table moved between model files is one move (core #345).
     "metaforge",
+    # Two commands that changed places are a change of the order.
+    "cmake",
 ]
 
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "registry_commit": "bdb92c762cb17a8f126b4f6642ae0bf8991d14be",
+  "registry_commit": "bfa587148ae3bdc318a13e5c263e8ad8328e1089",
   "published_distribution": "intentumdiff-python==0.0.2b2",
   "components": {
     "cpp_parser.wasm": {
@@ -117,11 +117,11 @@
     },
     "dax_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-dax-parser",
-      "commit": "a7f7d7f9fd7069847f52df321df76c7b68b23ea5",
-      "artifact_id": 16255969847,
+      "commit": "f0963f811f2f53b4346911b6ad5806871d7ec641",
+      "artifact_id": 18033383780,
       "archive_member": "intentumdiff_dax_parser.wasm",
-      "archive_sha256": "4e346303078819eec7a0d1e94cb17baf5963207c3224d423d2f1191ec50debea",
-      "component_sha256": "0749a517b1d76f36413d801b83d9b703505f16f290dacfcc9ed4501be9cd7068"
+      "archive_sha256": "69c99aa10e564dfa5eed99c726d043e17715728fa7108d38e081d01a18970d97",
+      "component_sha256": "95343df68c9f64274e766c6c2b9159d468aff5a5238f4095a9f19af38f374ed1"
     },
     "dockerfile_parser.wasm": {
       "repository": "buchochelliq-labs/intentumdiff-dockerfile-parser",

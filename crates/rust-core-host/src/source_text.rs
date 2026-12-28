@@ -82,6 +82,9 @@ pub(crate) fn annotate_source_text_drafts(changes: &mut [ChangeDraft<'_>], old_s
             }
             _ => {}
         }
+        if change.change_type == "MODIFICATION" && change.description.starts_with("Reorder ") {
+            name_reordered_statement(change, old_source, &old_starts);
+        }
         if change.change_type == "MODIFICATION" {
             name_fallback_labels(change, old_source, &old_starts, new_source, &new_starts);
         }
@@ -136,6 +139,23 @@ fn fallback_label_text(source: &str, starts: &[usize], node: &SemanticNode) -> O
     }
     let text = node_text_full(source, starts, node)?;
     (text != node.label && text.chars().count() <= MAX_INLINE_EXPR_CHARS).then_some(text)
+}
+
+/// "Reorder statement select_statement('SELECT')" does not say which one. A statement whose label is only
+/// its type or its first word is named by its text.
+fn name_reordered_statement(change: &mut ChangeDraft<'_>, old_source: &str, old_starts: &[usize]) {
+    let Some(node) = change.old_node else { return };
+    let Some(text) = node_text(old_source, old_starts, node) else { return };
+    let first_word = text.split(' ').next().unwrap_or_default();
+    if node.label.is_empty() || node.label == node.node_type || (node.label.eq_ignore_ascii_case(first_word) && text != node.label) {
+        let named = format!("{}('{}')", node.node_type, text.replace('\'', "\\'"));
+        change.description = change.description.replacen(&format!("{}('{}')", node.node_type, node.label), &named, 1);
+    }
+    // "Reorder statement statement(", "Reorder batch batch(".
+    let doubled = format!("Reorder {0} {0}(", node.node_type);
+    if change.description.starts_with(&doubled) {
+        change.description = change.description.replacen(&doubled, &format!("Reorder {}(", node.node_type), 1);
+    }
 }
 
 /// Make a modification's description quote what each side's expression actually says when its

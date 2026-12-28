@@ -21,6 +21,11 @@
 - **A signature change says what kind of parameter was added (#332).** `fact_delta` now has `default_count`,
   `keyword_only_count`, `has_variadic` and `has_kwargs` beside `param_count`, so a new required parameter differs
   from a new optional one. Python's bare `*` and `/` are not counted as parameters.
+- **Statements that changed places are reported** in T-SQL and CMake: "Reorder statement select_statement('SELECT b FROM u')
+  from sibling 1 to 0". The review was "incomplete" and listed nothing.
+- **A SQL statement that was added, deleted or moved is one change.** A new statement at the top of a script read as deletions
+  inside every statement below it.
+- **New DAX parser (registry #42).** A formula written as Power BI shows it, `Total Sales = SUM(Sales[Amount])`, is read as a measure.
 - **An added or deleted function, class or other named item carries its source text (#330)** in `text_diff`, on one line and
   at most 120 characters long, as edits already do. Items of more than 4 KB have none.
 - "Reorder decorator decorator('@b') from sibling 1 to 1" now says "Reorder decorator('@b') relative to its siblings" (#48).
