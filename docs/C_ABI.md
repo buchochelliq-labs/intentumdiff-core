@@ -120,10 +120,16 @@ component or a table/diff fault is not per-file and still fails the call.
 
 - `live_handle_review` puts the four fields in the response `metadata` (next to
   `review_fuel_capped`), beside the unchanged `commit_diff`.
+- `review_trees(old_dir, new_dir, config_json, wasm_dir)` and `review_file_pairs(pairs_json,
+  policy_root, config_json, wasm_dir)` give the answer of `live_handle_review` for files that do not
+  come from git. `metadata.binary_files` lists the files left out because they are not text. The
+  list of pairs is described in [CLI_JSON_SCHEMA.md](CLI_JSON_SCHEMA.md).
 - `commit_cross_file_index(files_json)` serves hosts that parse each file themselves (Python
   `CommitDiffer.finalize_commit_diff`). `files_json` is an array of `{old_filename,
   new_filename, language, old_tree, new_tree, old_error, new_error}`: a tree is a SemanticNode
-  object or `null` (empty side), an error is the host's parse-failure text or `null`. A file with
+  object or `null` (empty side), an error is the host's parse-failure text or `null`. MetaForge
+  (MFL) blocks are indexed only when the file also has its text in `old_source` and `new_source`,
+  because the tree does not say whether a block is a table or an entity. A file with
   a side error is excluded and reported. An optional `diff` holds the file's served `metadata`
   and `parse_errors`: a file core marked `not_reviewed` is excluded too. Result: the four fields
   plus `cross_file_changes` and `parse_errors`, one `<path>: <message>` for each file not reviewed.

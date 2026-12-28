@@ -1059,14 +1059,26 @@ pub fn live_handle_review_impl(
     config_json: &str,
     wasm_dir: &str,
 ) -> Result<String, String> {
-    let fallback = |reason: &str| Ok(live_fallback_response(reason));
-
     // The FULL changed-sources dispatcher: new_ref "" = HEAD-vs-WORKING-TREE (the extension's
     // default review), ":staged" / ":unpushed" sentinels, else commit-to-commit.
-    let rows = match crate::git_source::changed_sources(repo_path, old_ref, new_ref) {
-        Ok(f) => f,
-        Err(reason) => return fallback(&reason),
-    };
+    match crate::git_source::changed_sources(repo_path, old_ref, new_ref) {
+        Ok(rows) => review_changed_sources(&rows, repo_path, old_ref, new_ref, config_json, wasm_dir),
+        Err(reason) => Ok(live_fallback_response(&reason)),
+    }
+}
+
+/// Review files as one change, wherever they came from. *rows* are
+/// `[old_content, new_content, old_path, new_path, staging|null]`; *policy_root* is the folder
+/// whose guardrail policy and schemas apply; the refs only name the two sides in the result.
+pub(crate) fn review_changed_sources(
+    rows: &[Value],
+    policy_root: &str,
+    old_ref: &str,
+    new_ref: &str,
+    config_json: &str,
+    wasm_dir: &str,
+) -> Result<String, String> {
+    let fallback = |reason: &str| Ok(live_fallback_response(reason));
     let mut config_value: Value = if config_json.trim().is_empty() {
         json!({})
     } else {
@@ -1081,7 +1093,7 @@ pub fn live_handle_review_impl(
     // Native guardrails (#100): load once for the whole commit; off-spec policies defer (python
     // raises for those on every file); rules are evaluated per non-Python file below.
     let guardrail_rules: Option<Vec<Value>> =
-        match load_guardrail_policy_state(repo_path, &config_value) {
+        match load_guardrail_policy_state(policy_root, &config_value) {
             GuardrailPolicyState::Defer(reason) => return fallback(&reason),
             GuardrailPolicyState::Rules(rules) => Some(rules),
             GuardrailPolicyState::NoRules => None,
@@ -1105,7 +1117,7 @@ pub fn live_handle_review_impl(
         resolved: Option<crate::parser_registry::ResolvedParser>,
     }
     let mut review_files: Vec<ReviewFile> = Vec::with_capacity(rows.len());
-    for row in &rows {
+    for row in rows {
         let get = |i: usize| row.get(i).and_then(Value::as_str).unwrap_or("").to_owned();
         let (old_content, new_content, old_path, new_path, staging) =
             (get(0), get(1), get(2), get(3), get(4));
@@ -1323,7 +1335,7 @@ pub fn live_handle_review_impl(
                 &f.new_content,
                 &f.old_path,
                 &f.new_path,
-                &crate::schema_context::config_for_repo(config_json, repo_path)?,
+                &crate::schema_context::config_for_repo(config_json, policy_root)?,
                 guardrail_rules.as_deref(),
             ) {
                 Ok(d) => d,

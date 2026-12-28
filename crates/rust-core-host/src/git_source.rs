@@ -244,18 +244,18 @@ fn read_index_blob(repo_path: &str, file_path: &str) -> Result<Option<Vec<u8>>, 
 /// Convert a magic-byte-classified source to exact text, never replacing invalid
 /// bytes. Opaque unknown content with no NUL is not sufficient evidence of
 /// intentional binary input: a corrupt source must not silently disappear.
-fn decode_changed_source(bytes: &[u8], path: &str) -> Result<Option<String>, String> {
+pub(crate) fn decode_changed_source(bytes: &[u8], path: &str) -> Result<Option<String>, String> {
     let kind = detect_content_type(bytes);
     if !kind.is_text {
         if kind.mime == "application/octet-stream" && !bytes.contains(&0) {
             std::str::from_utf8(bytes)
-                .map_err(|e| format!("invalid UTF-8 in Git source {path:?}: {e}"))?;
+                .map_err(|e| format!("invalid UTF-8 in source {path:?}: {e}"))?;
         }
         return Ok(None);
     }
     std::str::from_utf8(bytes)
         .map(|text| Some(text.to_owned()))
-        .map_err(|e| format!("invalid UTF-8 in Git source {path:?}: {e}"))
+        .map_err(|e| format!("invalid UTF-8 in source {path:?}: {e}"))
 }
 
 /// Shared `git diff --name-status -z <old> <new>` walk: read each side's blob (empty for

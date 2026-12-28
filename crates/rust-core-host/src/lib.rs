@@ -48,6 +48,7 @@ pub mod analytics_registry;
 pub mod asset_diff;
 mod duckdb_ffi;
 mod git_source;
+pub mod tree_review;
 mod registry;
 // pub: the live-server protocol + handler impls are the engine's binding-independent public
 // API — the native live-server binary (crates/live-server, #100) links them feature-off.
@@ -6007,6 +6008,15 @@ fn commit_index_tree(raw: &str) -> Result<Value, String> {
     Ok(tree)
 }
 
+/// One file for the symbol index, with its text only where the index reads it.
+fn commit_index_file(filename: &str, language: &str, tree: Value, source: &str) -> Value {
+    let mut file = json!({"filename": filename, "language": language, "tree": tree});
+    if index_engine_lib::declares_by_keyword(language) {
+        file["source"] = json!(source);
+    }
+    file
+}
+
 /// Build both side tables from the indexed files and diff them. Table/diff failures are not
 /// per-file input problems and still abort (fail closed).
 fn diff_commit_symbol_tables(old_files: Vec<Value>, new_files: Vec<Value>) -> Result<Value, String> {
@@ -6027,7 +6037,8 @@ fn diff_commit_symbol_tables(old_files: Vec<Value>, new_files: Vec<Value>) -> Re
 /// C ABI `commit_cross_file_index` (#298): the commit-wide cross-file analysis for hosts that
 /// parse each changed file themselves (Python `CommitDiffer.finalize_commit_diff`). *files_json*
 /// is an array of `{old_filename, new_filename, language, old_tree, new_tree, old_error,
-/// new_error}`; a side's tree is a SemanticNode object or null (empty side: add/delete), and a
+/// new_error}`, optionally with `old_source` and `new_source` (a MetaForge block is indexed only
+/// with its text); a side's tree is a SemanticNode object or null (empty side: add/delete), and a
 /// side's error is the host's parse failure text or null. The partial-index policy lives here,
 /// not in the binding: a file with any side error (or a malformed tree) is excluded from both
 /// tables and reported in `index_errors`, and the result carries `cross_file_index_status`.
@@ -6095,10 +6106,10 @@ pub(crate) fn commit_cross_file_index_impl(files_json: &str) -> Result<String, S
         }
         indexed_file_count += 1;
         if let Some(tree) = old_tree {
-            old_files.push(json!({"filename": old_p, "language": language, "tree": tree}));
+            old_files.push(commit_index_file(old_p, language, tree, text("old_source", "oldSource")?));
         }
         if let Some(tree) = new_tree {
-            new_files.push(json!({"filename": new_p, "language": language, "tree": tree}));
+            new_files.push(commit_index_file(new_p, language, tree, text("new_source", "newSource")?));
         }
     }
     let index = CommitCrossFileIndex {
@@ -6263,10 +6274,10 @@ pub(crate) fn compute_commit_cross_file_changes(
         };
         indexed_file_count += 1;
         if let Some(tree) = old_tree {
-            old_files.push(json!({"filename": old_p, "language": language, "tree": tree}));
+            old_files.push(commit_index_file(old_p, language, tree, old_c));
         }
         if let Some(tree) = new_tree {
-            new_files.push(json!({"filename": new_p, "language": language, "tree": tree}));
+            new_files.push(commit_index_file(new_p, language, tree, new_c));
         }
     }
     Ok(CommitCrossFileIndex {

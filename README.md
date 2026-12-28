@@ -71,6 +71,9 @@ cargo build --release --target wasm32-wasip2     # from the repo root workspace
 
 Toolchain: Rust **1.95.0** (pinned in CI); `wasm32-wasip2` for components.
 
+A project without git can be reviewed from two folders (`intentumdiff tree old new`) or from a list of
+file pairs that its own version control supplies (`intentumdiff pairs`).
+
 Tools that consume `intentumdiff git --json` should code against the versioned output contract
 in [docs/CLI_JSON_SCHEMA.md](docs/CLI_JSON_SCHEMA.md).
 

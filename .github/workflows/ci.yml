@@ -86,6 +86,10 @@ jobs:
           echo "::notice::Fork PR - SPLIT_REPO_TOKEN unavailable, so the 25 Tier-C tests are skipped. A maintainer run will exercise the full gate."
           cargo test --locked --no-default-features --features host-utils-guest
         working-directory: crates/rust-core-host
+      - name: Run the symbol index tests (moves between files)
+        # A path dependency, so the runs above build it without running its own tests.
+        run: cargo test --locked -p index-engine-lib
+        working-directory: crates/rust-core-host
 
   cli:
     name: Native CLI builds and tests

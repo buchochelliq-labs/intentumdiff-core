@@ -346,6 +346,18 @@ pub fn dispatch(name: &str, args: &[Value]) -> String {
             arg_str(args, 3, "config_json")?,
             arg_str(args, 4, "wasm_dir")?,
         ),
+        "review_file_pairs" => crate::tree_review::review_file_pairs_impl(
+            arg_str(args, 0, "pairs_json")?,
+            arg_str(args, 1, "policy_root")?,
+            arg_str(args, 2, "config_json")?,
+            arg_str(args, 3, "wasm_dir")?,
+        ),
+        "review_trees" => crate::tree_review::review_trees_impl(
+            arg_str(args, 0, "old_dir")?,
+            arg_str(args, 1, "new_dir")?,
+            arg_str(args, 2, "config_json")?,
+            arg_str(args, 3, "wasm_dir")?,
+        ),
         "diff_batch" => {
             crate::diff_batch_impl(arg_str(args, 0, "request_json")?).map(|v| v.to_string())
         }
