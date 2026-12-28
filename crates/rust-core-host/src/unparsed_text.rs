@@ -1,0 +1,401 @@
+//! Compares source text without a grammar: layout and comments aside, is it the same?
+//!
+//! This is for text that a parser hashes but does not export as a node, in languages for which
+//! `opaque_payload` has no token rules. A wrong "same" hides an edit, so whatever is not surely
+//! layout or a comment counts as text.
+
+use std::borrow::Cow;
+use std::collections::HashSet;
+
+use crate::opaque_payload::{gaps_at, span_at};
+use crate::{synthetic_structural_hash, SemanticNode};
+
+/// Comment markers: up to the end of the line, and from an opening to a closing one.
+type Comments = (&'static [&'static str], &'static [(&'static str, &'static str)]);
+
+fn comments(language: &str) -> Comments {
+    const C_BLOCK: (&str, &str) = ("/*", "*/");
+    const XML: (&str, &str) = ("<!--", "-->");
+    match language {
+        "bash" | "perl" | "r" | "elixir" | "gitignore" | "graphql"
+        | "dockerfile" | "po" | "python" | "databricks" | "toml" | "make" => (&["#"], &[]),
+        "ruby" => (&["#"], &[("=begin", "=end")]),
+        "cmake" => (&["#"], &[("#[[", "]]")]),
+        "powershell" => (&["#"], &[("<#", "#>")]),
+        "puppet" => (&["#"], &[C_BLOCK]),
+        "plsql" | "tsql" | "sql" => (&["--"], &[C_BLOCK]),
+        "squirrel" => (&["//", "#"], &[C_BLOCK]),
+        "terraform" | "hcl" | "mfl" | "php" => (&["#", "//"], &[C_BLOCK]),
+        "lua" => (&["--"], &[("--[[", "]]")]),
+        "haskell" => (&["--"], &[("{-", "-}")]),
+        "ocaml" => (&[], &[("(*", "*)")]),
+        "delphi" => (&["//"], &[("(*", "*)"), ("{", "}")]),
+        "latex" | "postscript" => (&["%"], &[]),
+        "clojure" => (&[";"], &[]),
+        "asm" | "ini" => (&[";", "#"], &[]),
+        "wat" | "wast" => (&[";;"], &[("(;", ";)")]),
+        "vbnet" => (&["'"], &[]),
+        "freebasic" => (&["'"], &[("/'", "'/")]),
+        "abap" => (&["\"", "*"], &[]),
+        "dax" | "m" => (&["//", "--"], &[C_BLOCK]),
+        "html" | "xml" => (&[], &[XML]),
+        // A closing tag repeats the name of its element, which is a node.
+        "vue" | "svelte" | "astro" => (&["//"], &[C_BLOCK, XML, ("</", ">")]),
+        "css" => (&[], &[C_BLOCK]),
+        "generic" => (&[], &[]),
+        _ => (&["//"], &[C_BLOCK]),
+    }
+}
+
+fn has_tags(language: &str) -> bool {
+    matches!(language, "vue" | "svelte" | "astro")
+}
+
+/// A closing tag is not text of the node around it when an element has its name. One that closes
+/// nothing (`<p>a</q>`) is, and a space after its `<` keeps it from being passed over.
+pub(crate) fn with_unpaired_tags(gaps: Vec<String>, node: &SemanticNode, language: &str) -> Vec<String> {
+    fn names<'a>(node: &'a SemanticNode, out: &mut HashSet<&'a str>) {
+        out.insert(node.label.as_str());
+        node.children.iter().for_each(|child| names(child, out));
+    }
+    if !has_tags(language) || !gaps.iter().any(|gap| gap.contains("</")) {
+        return gaps;
+    }
+    let mut known = HashSet::new();
+    names(node, &mut known);
+    let mark = |gap: String| {
+        let mut parts = gap.split("</");
+        let mut out = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let name = part.split(|c: char| c == '>' || c.is_whitespace()).next();
+            let paired = name.is_some_and(|name| known.contains(name));
+            out.push_str(if paired { "</" } else { "< /" });
+            out.push_str(part);
+        }
+        out
+    };
+    gaps.into_iter().map(mark).collect()
+}
+
+/// Documents and data, whose parsers put every value in a node. What is left in their hashes is
+/// spelling: the marker of a list item, the quotes of a scalar, the digits of a number.
+fn nodes_hold_every_value(language: &str) -> bool {
+    matches!(
+        language,
+        "markdown" | "mdx" | "yaml" | "json" | "adf" | "databricks-workflow"
+    )
+}
+
+/// Languages whose parsers hash the labels of their nodes and nothing else, so an equal hash does
+/// not say that the text is the same.
+fn hash_holds_labels_only(language: &str) -> bool {
+    matches!(
+        language,
+        "asm" | "assemblyscript" | "clojure" | "dart" | "delphi" | "dockerfile" | "elixir"
+            | "freebasic" | "graphql" | "groovy" | "kotlin" | "lua" | "odin" | "plsql"
+            | "powershell" | "r" | "scss" | "squirrel" | "swift" | "vbnet" | "wast" | "wat"
+    )
+}
+
+/// Adds to each hash the text that its node owns itself, in those languages.
+pub(crate) fn add_to_hashes(tree: &mut SemanticNode, source: &str, language: &str) {
+    type Span = (usize, usize);
+    /// `own` is false when the text of the node belongs to another one. `taken` is the part of
+    /// it that does.
+    fn add(node: &mut SemanticNode, file: (&str, &[usize], &str), own: bool, taken: &[Span], told: Span) {
+        let (source, lines, language) = file;
+        let span = span_at(node, source, lines);
+        let lies_in = |(start, end): Span, outer: Span| outer.0 <= start && end <= outer.1 && start < end;
+        let is_told = span.is_some_and(|span| lies_in(span, told));
+        // The part of the source that the label quotes. An edit there changes the label, so a
+        // child that lies in it has nothing to add: `python:3.12` and its tag.
+        let quoted = span.filter(|_| !is_told).and_then(|(start, end)| {
+            let at = start + source.get(start..end)?.find(node.label.as_str())?;
+            Some((at, at + node.label.len()))
+        });
+        let quoted = quoted.unwrap_or(told);
+        // Text belongs to the innermost node over it. Some parsers list a nested rule and what is
+        // in it side by side, or give several children the span of the whole line.
+        let spans: Vec<_> = node.children.iter().map(|child| span_at(child, source, lines)).collect();
+        let (mut outer, mut covered) = ((0, 0), 0);
+        for (at, child) in node.children.iter_mut().enumerate() {
+            let Some(span) = spans[at] else {
+                add(child, file, false, &[], quoted);
+                continue;
+            };
+            let later = spans[at + 1..].iter().map_while(|next| next.filter(|next| next.0 < span.1));
+            let inside: Vec<Span> = later.filter(|next| *next != span && lies_in(*next, span)).collect();
+            let own = span.0 >= covered || (span != outer && lies_in(span, outer));
+            add(child, file, own, &inside, quoted);
+            if span.1 > covered {
+                (outer, covered) = (span, span.1);
+            }
+        }
+        // Without a span of its own, the hash of the parser is the only evidence.
+        let own = (own && !is_told).then(|| gaps_at(node, source, lines, taken));
+        let own = own.flatten().unwrap_or_default();
+        let own: Vec<String> = own.iter().map(|gap| text(gap, language)).collect();
+        let own = format!("{}{own:?}", node.structural_hash);
+        node.structural_hash = synthetic_structural_hash(&node.node_type, &own, &node.children);
+    }
+    // A parser that gives a file no node at all has not read it, whatever its hash says.
+    let unread = tree.children.is_empty() && !nodes_hold_every_value(language);
+    if hash_holds_labels_only(language) || unread {
+        let lines = crate::rust_line_offsets(source);
+        add(tree, (source, &lines, language), true, &[], (0, 0));
+    }
+}
+
+/// The words of the text, without its layout and comments. A string that closes on its line is
+/// one word, and so is a character that is not part of a name.
+fn words<'a>(source: &'a str, language: &str) -> Vec<&'a str> {
+    let (line, block) = comments(language);
+    let mut out = Vec::new();
+    let mut rest = source;
+    // A marker inside a word is text: `a#b` in a shell, the `//` of a URL.
+    let mut after_text = false;
+    while let Some(first) = rest.chars().next() {
+        let comment = (!after_text)
+            .then(|| {
+                block
+                    .iter()
+                    .filter_map(|(open, close)| {
+                        let body = rest.strip_prefix(open)?;
+                        Some(rest.len() - body.len() + body.find(close)? + close.len())
+                    })
+                    .chain(line.iter().filter(|open| rest.starts_with(**open)).map(|_| {
+                        rest.find('\n').unwrap_or(rest.len())
+                    }))
+                    .next()
+            })
+            .flatten();
+        let len = if let Some(len) = comment {
+            rest = &rest[len..];
+            continue;
+        } else if matches!(first, '"' | '\'' | '`') {
+            string_length(rest, first).unwrap_or(1)
+        } else {
+            let name = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_');
+            name.map(char::len_utf8).sum::<usize>().max(first.len_utf8())
+        };
+        if first.is_whitespace() || is_optional(&rest[..len], language) {
+            after_text = false;
+        } else {
+            out.push(&rest[..len]);
+            after_text = !matches!(first, '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | '>' | '"' | '\'' | '`');
+        }
+        rest = &rest[len..];
+    }
+    if language == "ruby" {
+        // `:a => 1` is `a: 1`.
+        let mut at = 0;
+        while at + 4 <= out.len() {
+            if let [colon @ ":", name, "=", ">"] = out[at..at + 4] {
+                out.splice(at..at + 4, [name, colon]);
+            }
+            at += 1;
+        }
+    }
+    out
+}
+
+/// Words that a program means the same without, when no node changes with them: the comma after
+/// a last item, the semicolon after a statement.
+fn is_optional(word: &str, language: &str) -> bool {
+    match word {
+        ";" => true,
+        // `a[1, ]` is a row in R, and `a[1]` is an element.
+        "," => language != "r",
+        "=" => language == "dockerfile", // `ENV A b` and `ENV A=b`
+        "(" | ")" => language == "elixir", // `f a` and `f(a)`
+        "query" => language == "graphql", // `{ a }` and `query { a }`
+        _ => false,
+    }
+}
+
+fn string_length(rest: &str, quote: char) -> Option<usize> {
+    let mut escaped = false;
+    for (at, c) in rest.char_indices().skip(1) {
+        match c {
+            '\n' => return None,
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            _ if c == quote => return Some(at + c.len_utf8()),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The words, joined: a space between two that touch elsewhere is layout too.
+fn text(source: &str, language: &str) -> String {
+    let words = words(source, language).into_iter();
+    words.map(|word| one_spelling(word, language)).collect()
+}
+
+pub(crate) fn same(old: &str, new: &str, language: &str) -> bool {
+    old == new || nodes_hold_every_value(language) || text(old, language) == text(new, language)
+}
+
+/// As `same`, for a whole file, in which no closing tag is passed over.
+pub(crate) fn same_file(old: &str, new: &str, language: &str) -> bool {
+    if has_tags(language) {
+        return same(&old.replace("</", "< /"), &new.replace("</", "< /"), language);
+    }
+    same(old, new, language)
+}
+
+pub(crate) fn same_gaps(old: &[String], new: &[String], language: &str) -> bool {
+    old.len() == new.len() && old.iter().zip(new).all(|(old, new)| same(old, new, language))
+}
+
+/// Gives a word one spelling where the language does not tell two apart: `'a'` and `"a"` in the
+/// scripts of a web component, `End Sub` and `END SUB` in Visual Basic, `from` and `FROM`.
+fn one_spelling<'a>(word: &'a str, language: &str) -> Cow<'a, str> {
+    let quoted = word.starts_with(['"', '\'']) && word.len() > 1;
+    match language {
+        "vue" | "svelte" | "astro" => {
+            let inner = word.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\''));
+            match inner {
+                Some(inner) if !inner.contains(['"', '\\']) => format!("\"{inner}\"").into(),
+                _ => word.into(),
+            }
+        }
+        "vbnet" | "freebasic" | "delphi" | "plsql" | "powershell" if !quoted => {
+            word.to_lowercase().into()
+        }
+        "dockerfile" if DOCKER_WORDS.iter().any(|known| known.eq_ignore_ascii_case(word)) => {
+            word.to_uppercase().into()
+        }
+        _ => word.into(),
+    }
+}
+
+const DOCKER_WORDS: &[&str] = &[
+    "ADD", "ARG", "AS", "CMD", "COPY", "ENTRYPOINT", "ENV", "EXPOSE", "FROM", "HEALTHCHECK",
+    "LABEL", "MAINTAINER", "NONE", "ONBUILD", "RUN", "SHELL", "STOPSIGNAL", "USER", "VOLUME",
+    "WORKDIR",
+];
+
+/// What an edit of the text that *node* owns says: "Change 'a' to 'b' in type('c')".
+pub(crate) fn describe_gaps(
+    old: &[String],
+    new: &[String],
+    node: &SemanticNode,
+    language: &str,
+) -> String {
+    let words = |gaps: &[String]| {
+        let words = gaps.iter().flat_map(|gap| words(gap, language));
+        words.map(str::to_owned).collect::<Vec<_>>()
+    };
+    describe_edit(&words(old), &words(new), node)
+}
+
+/// As `describe_gaps`, for text that is already split into words.
+pub(crate) fn describe_edit(old: &[String], new: &[String], node: &SemanticNode) -> String {
+    let (head, tail) = common_ends(old, new);
+    let (gone, added) = (
+        old[head..old.len() - tail].join(" "),
+        new[head..new.len() - tail].join(" "),
+    );
+    let (gone, added) = around_difference(&gone, &added);
+    let place = if node.label.is_empty() || node.label == node.node_type {
+        node.node_type.clone()
+    } else {
+        format!("{}('{}')", node.node_type, cut(&node.label, 0, LONGEST))
+    };
+    match (gone.is_empty(), added.is_empty()) {
+        (false, true) => format!("Remove '{gone}' from {place}"),
+        (true, false) => format!("Add '{added}' to {place}"),
+        _ => format!("Change '{gone}' to '{added}' in {place}"),
+    }
+}
+
+/// The most characters of the source that a description quotes in one place.
+const LONGEST: usize = 60;
+
+/// How many items at the start and at the end are the same.
+fn common_ends<T: PartialEq>(old: &[T], new: &[T]) -> (usize, usize) {
+    let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let rest = old[head..].iter().rev().zip(new[head..].iter().rev());
+    (head, rest.take_while(|(a, b)| a == b).count())
+}
+
+/// Both texts, cut to the part where they differ when one is too long to quote.
+fn around_difference(old: &str, new: &str) -> (String, String) {
+    let chars = |text: &str| text.chars().collect::<Vec<_>>();
+    let (a, b) = (chars(old), chars(new));
+    if a.len().max(b.len()) <= LONGEST {
+        return (old.to_owned(), new.to_owned());
+    }
+    let from = common_ends(&a, &b).0.saturating_sub(LONGEST / 3);
+    (cut(old, from, LONGEST), cut(new, from, LONGEST))
+}
+
+fn cut(text: &str, from: usize, longest: usize) -> String {
+    let count = text.chars().count();
+    let part: String = text.chars().skip(from).take(longest).collect();
+    let start = if from > 0 && count > 0 { "…" } else { "" };
+    let end = if from + longest < count { "…" } else { "" };
+    format!("{start}{part}{end}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{around_difference, same};
+
+    #[test]
+    fn a_long_text_is_cut_to_its_difference() {
+        assert_eq!(around_difference("a b", "a c"), ("a b".into(), "a c".into()));
+        let long = "x".repeat(200);
+        let (old, new) = around_difference(&format!("{long}1{long}"), &format!("{long}2{long}"));
+        let x = |n| "x".repeat(n);
+        assert_eq!(old, format!("…{}1{}…", x(20), x(39)));
+        assert_eq!(new, format!("…{}2{}…", x(20), x(39)));
+    }
+
+    #[test]
+    fn layout_and_comments_are_not_text() {
+        for (language, old, new) in [
+            ("ruby", "a = 1 # x\n", "a=1\n"),
+            ("cmake", "a(b) #[[ x\n]] c", "a(b)  c"),
+            ("lua", "--[[ a\nb ]] f()", "f() -- c"),
+            ("plsql", "a; -- x", "a;"),
+            ("mfl", "a { /* b */ c }", "a {\n  c // d\n}"),
+            ("html", "<p><!-- a --></p>", "<p></p>"),
+            ("vbnet", "x = 1 ' y", "x = 1"),
+            ("vbnet", "End Sub", "END SUB"),
+            ("dockerfile", "from a as b", "FROM a AS b"),
+            ("kotlin", "a = 1", "a = 1;"),
+            ("lua", "{1, 2}", "{1, 2,}"),
+            ("ruby", "{ :a => 1, :b => 2 }", "{ a: 1, b: 2 }"),
+            ("graphql", "{ a }", "query { a }"),
+            ("astro", "a = 'b'", "a = \"b\""),
+            ("markdown", "* ", "- "),
+        ] {
+            assert!(same(old, new, language), "{language}: {old}");
+        }
+    }
+
+    #[test]
+    fn everything_else_is() {
+        for (language, old, new) in [
+            ("perl", "$a + $b", "$x + $b"),
+            ("ruby", "a = \"x # y\"", "a = \"x # z\""),
+            ("mfl", "entity \"A\" {", "dimension \"A\" {"),
+            ("vbnet", "x = \"A\"", "x = \"a\""),
+            ("dockerfile", "COPY --chown=A", "COPY --chown=a"),
+            ("r", "a[1, ]", "a[1]"),
+            ("ruby", "{ :a => 1 }", "{ b: 1 }"),
+            ("ruby", "{ a => 1 }", "{ a: 1 }"),
+            ("graphql", "query A", "mutation A"),
+            ("bash", "echo a#b", "echo a#c"),
+            ("groovy", "u = http://a.b/c", "u = http://a.b/d"),
+            ("groovy", "\"a b\"", "\"ab\""),
+            ("html", "don't <b>x</b>", "don't <b>y</b>"),
+            ("ini", "a // b", "a // c"),
+        ] {
+            assert!(!same(old, new, language), "{language}: {old}");
+        }
+    }
+}

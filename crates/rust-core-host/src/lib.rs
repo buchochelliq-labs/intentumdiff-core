@@ -9,6 +9,7 @@ mod operator_tokens;
 mod atx_heading;
 mod markdown_code_block;
 mod opaque_payload;
+mod unparsed_text;
 mod python_literals;
 #[cfg(all(test, feature = "tier-c-wasm"))]
 mod semantic_payload_tests;
@@ -1589,6 +1590,8 @@ fn finalize_review_impl(
     operator_tokens::recover_operator_tokens(&mut new_tree, new_source, language);
     // #382: SQL hashes leave out keyword case and comments, and include every keyword.
     sql_spelling::normalize_hashes(&mut old_tree, &mut new_tree, old_source, new_source, language);
+    unparsed_text::add_to_hashes(&mut old_tree, old_source, language);
+    unparsed_text::add_to_hashes(&mut new_tree, new_source, language);
     // #275: ATX heading level and optional closing sequence are re-derived from the heading
     // line (the components drop the level and keep `#` closers in the label).
     atx_heading::normalize_atx_headings(&mut old_tree, old_source, language);

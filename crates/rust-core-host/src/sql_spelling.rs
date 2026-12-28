@@ -297,19 +297,7 @@ pub(crate) fn own_token_edit(
     if edits.next().is_some() {
         return None;
     }
-    let head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
-    let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| x == y).count();
-    let (gone, added) = (a[head..a.len() - tail].join(" "), b[head..b.len() - tail].join(" "));
-    let place = if new.label.is_empty() || new.label == new.node_type {
-        new.node_type.clone()
-    } else {
-        format!("{}('{}')", new.node_type, new.label)
-    };
-    Some(match (gone.is_empty(), added.is_empty()) {
-        (false, true) => format!("Remove '{gone}' from {place}"),
-        (true, false) => format!("Add '{added}' to {place}"),
-        _ => format!("Change '{gone}' to '{added}' in {place}"),
-    })
+    Some(crate::unparsed_text::describe_edit(a, b, new))
 }
 
 #[cfg(test)]
