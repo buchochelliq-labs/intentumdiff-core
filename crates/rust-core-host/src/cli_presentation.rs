@@ -184,6 +184,64 @@ fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// What a command prints for a review of many files.
+#[derive(serde::Serialize)]
+pub struct CliOutput {
+    pub stdout: String,
+    pub stderr: String,
+}
+
+#[derive(Deserialize)]
+struct CommitReviewRequest {
+    review: Value,
+    #[serde(default)] file: Option<String>,
+    #[serde(default)] json: bool,
+}
+
+/// The output of `tree`, `pairs` and `git` for a review `{commit_diff, metadata}`: all of it as
+/// JSON, or a line per file. *file* keeps the lines of one file only.
+pub fn commit_review_output(review: &Value, file: Option<&str>, json: bool) -> Result<CliOutput, String> {
+    if let Some(reason) = review["fallback"].as_str() {
+        return Err(format!("the native engine did not produce a review: {reason}"));
+    }
+    let commit_diff = review.get("commit_diff").unwrap_or(review);
+    let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
+    let stderr = list(&review["metadata"]["binary_files"]).iter()
+        .map(|path| format!("not reviewed, not a text file: {}\n", path.as_str().unwrap_or_default()))
+        .collect();
+    if json {
+        let text = serde_json::to_string_pretty(commit_diff).map_err(|e| e.to_string())?;
+        return Ok(CliOutput { stdout: text + "\n", stderr });
+    }
+
+    let mut stdout = String::new();
+    let (mut shown, mut total) = (0, 0);
+    for diff in list(&commit_diff["file_diffs"]) {
+        let (old, new) = (diff["old_filename"].as_str(), diff["new_filename"].as_str());
+        let name = new.or(old).unwrap_or("<unknown>");
+        if file.is_some_and(|wanted| name != wanted && old != Some(wanted)) { continue; }
+        let changes = list(&diff["changes"]).len();
+        shown += 1;
+        total += changes;
+        stdout.push_str(&format!("{name}: {changes} change(s)\n"));
+    }
+    stdout.push_str(&format!("{shown} file(s), {total} change(s)"));
+    for (key, label) in [("cross_file_changes", "cross-file change(s)"), ("guardrail_violations", "guardrail violation(s)")] {
+        let count = list(&commit_diff[key]).len();
+        if count > 0 { stdout.push_str(&format!(", {count} {label}")); }
+    }
+    stdout.push('\n');
+    Ok(CliOutput { stdout, stderr })
+}
+
+/// [`commit_review_output`] for a request `{review, file, json}`, as `{stdout, stderr}`.
+pub fn render_cli_commit_review_impl(request_json: &str) -> Result<String, String> {
+    let request: CommitReviewRequest =
+        serde_json::from_str(request_json).map_err(|e| format!("invalid CLI commit review request: {e}"))?;
+    let output = commit_review_output(&request.review, request.file.as_deref(), request.json)?;
+    serde_json::to_string(&output).map_err(|e| e.to_string())
+}
+
 /// The first few of a list, and how many more there are.
 fn listed(items: &[String]) -> String {
     const SHOWN: usize = 5;
@@ -456,5 +514,19 @@ mod tests {
         let empty = json!({"nodes":[],"edges":[],"not_followed":[],"unread_files":[]});
         assert!(impact(empty).starts_with("No Python function, method or class was deleted"));
         assert!(render_cli_impact_impl("{}").is_err());
+    }
+
+    #[test]
+    fn a_commit_review_is_a_line_per_file_or_json() {
+        let review = json!({"commit_diff":{"file_diffs":[
+                {"old_filename":"a.py","new_filename":"b.py","changes":[{},{}]},{"old_filename":"c.py","new_filename":"c.py","changes":[]}],
+            "cross_file_changes":[{}],"guardrail_violations":[]},"metadata":{"binary_files":["logo.png"]}});
+        let show = |file: Option<&str>, json| commit_review_output(&review, file, json).unwrap();
+        assert_eq!(show(None, false).stdout, "b.py: 2 change(s)\nc.py: 0 change(s)\n2 file(s), 2 change(s), 1 cross-file change(s)\n");
+        assert_eq!(show(Some("a.py"), false).stdout, "b.py: 2 change(s)\n1 file(s), 2 change(s), 1 cross-file change(s)\n");
+        assert_eq!(show(None, true).stderr, "not reviewed, not a text file: logo.png\n");
+        assert_eq!(serde_json::from_str::<Value>(&show(None, true).stdout).unwrap(), review["commit_diff"]);
+        assert_eq!(commit_review_output(&json!({"fallback":"no parser"}), None, false).err().unwrap(),
+            "the native engine did not produce a review: no parser");
     }
 }

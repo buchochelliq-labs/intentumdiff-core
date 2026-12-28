@@ -5,6 +5,7 @@
 - **A whole project can be reviewed without git (#345).** `intentumdiff tree old new` compares two folders,
   and `intentumdiff pairs` reviews a list of file pairs from any version control system. Both give the output of
   `intentumdiff git --json`, moves between files included. See [CLI_JSON_SCHEMA.md](docs/CLI_JSON_SCHEMA.md).
+  `render_cli_commit_review` gives a binding the same output, so that its commands print what these do.
 - **A MetaForge block moved to another file is reported as a move (#345)**, in git reviews too: "'users' moved
   from 'a.mfl' to 'b.mfl'", with the kind of block (`table`, `entity`). It is matched by kind and name, so a
   deleted table is not matched with a new entity of the same name.
