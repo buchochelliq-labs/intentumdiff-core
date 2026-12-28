@@ -20,6 +20,10 @@
 //! | Python | `coding:` on line 1 or 2 | `# type: ignore` |
 //! | PowerShell | `#Requires` | |
 //!
+//! A Databricks notebook saved as source is a Python, SQL, Scala or R file whose first line says
+//! so. Its cells in other languages, `%run`, `%pip` and Markdown cells are `MAGIC` comments. Each such
+//! line is a `notebook_line`, or a `notebook_text` in a Markdown cell and for a cell title.
+//!
 //! A form is recognised only where its tool would read it, so a comment that mentions one in a
 //! sentence is still a comment. Text inside a string is never a directive. SQL Server reads neither
 //! SQL form, so T-SQL has none.
@@ -28,6 +32,8 @@ use crate::SemanticNode;
 
 const DIRECTIVE: &str = "directive";
 const CHECK_DIRECTIVE: &str = "check_directive";
+const NOTEBOOK_LINE: &str = "notebook_line";
+const NOTEBOOK_TEXT: &str = "notebook_text";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Directive {
@@ -281,6 +287,46 @@ fn sql(source: &str, out: &mut Vec<Directive>) {
     }
 }
 
+/// The lines that Databricks reads from comments. It splits the file by line, so a comment mark in
+/// a string counts too. Moving code into another cell of the same language runs the same code, so
+/// cell separators are left out.
+fn databricks_notebook(source: &str, language: &str, out: &mut Vec<Directive>) {
+    let mark = match language {
+        "python" | "r" => "#",
+        "scala" => "//",
+        "sql" => "--",
+        _ => return,
+    };
+    let command = |line: &'_ str| line.strip_prefix(mark).map(|rest| rest.trim_start().to_owned());
+    let first = source.trim_start_matches('\u{feff}').lines().next().unwrap_or_default();
+    if command(first).is_none_or(|text| text.trim_end() != "Databricks notebook source") {
+        return;
+    }
+    let mut in_text = false;
+    for (start, line) in lines(source) {
+        let Some(text) = command(line) else { continue };
+        if text.starts_with("COMMAND -----") {
+            in_text = false;
+        }
+        let title = starts_with_word(&text, "DBTITLE");
+        if !title && !starts_with_word(&text, "MAGIC") {
+            continue;
+        }
+        let content = text["MAGIC".len()..].trim();
+        if !title && content.starts_with('%') {
+            in_text = starts_with_word(content, "%md") || starts_with_word(content, "%md-sandbox");
+        }
+        if !title && content.is_empty() {
+            continue;
+        }
+        let mut found = directive(start, line.trim_end());
+        found.node_type = if title || in_text { NOTEBOOK_TEXT } else { NOTEBOOK_LINE };
+        // Indentation after the mark is part of the code, so only the end is trimmed.
+        found.label = format!("{mark} {}", text.trim_end());
+        out.push(found);
+    }
+}
+
 fn find(source: &str, language: &str) -> Vec<Directive> {
     let mut out = Vec::new();
     match language {
@@ -297,6 +343,7 @@ fn find(source: &str, language: &str) -> Vec<Directive> {
             }
         }
     }
+    databricks_notebook(source, language, &mut out);
     out.sort_by_key(|found| found.start);
     out
 }
@@ -453,8 +500,24 @@ mod tests {
     }
 
     #[test]
+    fn a_databricks_notebook_is_known_by_its_first_line() {
+        let notebook = "# Databricks notebook source\n# MAGIC %md\n# MAGIC Title\n\n# COMMAND ----------\n\n# MAGIC %python\n# MAGIC if a:\n# MAGIC   b()\n# MAGIC\n# plain\n";
+        let found: Vec<_> = find(notebook, "python").into_iter().map(|item| (item.node_type, item.label)).collect();
+        assert_eq!(found, [
+            ("notebook_text", "# MAGIC %md".to_owned()), ("notebook_text", "# MAGIC Title".to_owned()),
+            ("notebook_line", "# MAGIC %python".to_owned()), ("notebook_line", "# MAGIC if a:".to_owned()),
+            ("notebook_line", "# MAGIC   b()".to_owned()),
+        ]);
+        assert!(!unchanged(notebook, &notebook.replace("  b()", "    b()"), "python"));
+        assert!(unchanged(notebook, &notebook.replace("# plain", "# other"), "python"));
+        assert!(labels(&notebook.replace("Databricks notebook source", "Notes"), "python").is_empty());
+        assert_eq!(labels("-- Databricks notebook source\r\n-- MAGIC %run ./a\r\nSELECT 1;\r\n", "sql"), ["-- MAGIC %run ./a"]);
+        assert_eq!(labels("// Databricks notebook source\n// DBTITLE 1,Load\n", "scala"), ["// DBTITLE 1,Load"]);
+    }
+
+    #[test]
     fn unfinished_or_non_ascii_text_is_read_without_a_panic() {
-        for source in ["", "#", "#!", "/*", "/*+", "/*+ é", "'é", "--+", "é /*! ü */", "#Requires", "#Requirés x", "# type:", "//", "/**", "<#", "'\\", "\\", "`é", "/*\n@jsx"] {
+        for source in ["", "#", "#!", "/*", "/*+", "/*+ é", "'é", "--+", "é /*! ü */", "#Requires", "#Requirés x", "# Databricks notebook source\n# MAGIC", "# Databricks notebook source\n# MAGICé", "# type:", "//", "/**", "<#", "'\\", "\\", "`é", "/*\n@jsx"] {
             for language in ["sql", "dockerfile", "go", "python", "powershell", "typescript", "bash"] {
                 assert!(unchanged(source, source, language), "{language}: {source}");
             }

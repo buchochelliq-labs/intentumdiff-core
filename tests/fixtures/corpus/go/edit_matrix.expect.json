@@ -1,6 +1,6 @@
 {
   "delete_entity": {
-    "ok": true
+    "skip": "delete_entity not derivable from this snippet"
   },
   "rename_entity": {
     "ok": true

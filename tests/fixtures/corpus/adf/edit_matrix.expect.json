@@ -1,6 +1,6 @@
 {
  "delete_entity": {
-  "skip": "delete_entity not derivable from this snippet"
+  "ok": true
  },
  "rename_entity": {
   "ok": true
@@ -9,9 +9,9 @@
   "skip": "duplicate_entity not derivable from this snippet"
  },
  "modify_literal": {
-  "skip": "no literals discoverable in the semantic tree"
+  "ok": true
  },
  "swap_siblings": {
-  "skip": "swap_siblings not derivable from this snippet"
+  "ok": true
  }
 }

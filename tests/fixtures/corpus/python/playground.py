@@ -10,5 +10,3 @@ class Counter:
 
     def increment(self) -> None:
         self.count += 1
-
-DEFAULT_GREETING = "salutations"

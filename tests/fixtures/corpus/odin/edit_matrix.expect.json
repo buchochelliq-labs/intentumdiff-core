@@ -9,7 +9,7 @@
     "ok": true
   },
   "modify_literal": {
-    "xfail": "the only discoverable literal is the import path 'core:fmt' (a string_content leaf); editing it produces no paired change carrying the old value"
+    "ok": true
   },
   "swap_siblings": {
     "ok": true

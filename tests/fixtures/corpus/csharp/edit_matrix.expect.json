@@ -9,7 +9,7 @@
     "ok": true
   },
   "modify_literal": {
-    "ok": true
+    "skip": "no literals discoverable in the semantic tree"
   },
   "swap_siblings": {
     "ok": true

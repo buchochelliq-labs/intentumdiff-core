@@ -1,0 +1,22 @@
+bundle:
+  name: orders_bundle
+resources:
+  jobs:
+    nightly_orders:
+      name: nightly_orders
+      schedule:
+        quartz_cron_expression: "0 0 2 * * ?"
+        timezone_id: UTC
+      tasks:
+        - task_key: load_orders
+          notebook_task:
+            notebook_path: ../src/load_orders.py
+        - task_key: publish_report
+          depends_on:
+            - task_key: load_orders
+          notebook_task:
+            notebook_path: ../src/publish_report.py
+          max_retries: 2
+targets:
+  dev:
+    mode: development

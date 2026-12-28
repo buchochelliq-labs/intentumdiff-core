@@ -74,7 +74,7 @@ fn validate(raw: &str) -> Result<Vec<Value>, String> {
 #[test]
 fn pinned_catalogue_has_unique_valid_rule_contracts() {
     let rules = validate(CATALOGUE).expect("versioned Rust invariance catalogue");
-    assert_eq!(rules.len(), 11, "investigate rule changes before activating them");
+    assert_eq!(rules.len(), 12, "investigate rule changes before activating them");
     assert!(rules.iter().any(|v| v["id"] == "generic.style_only_shortcut.source_equivalence"));
     assert!(rules.iter().any(|v| v["id"] == "catalog.parser_only_languages"
         && v["enabled"] == false));
@@ -196,4 +196,14 @@ fn unimplemented_f64_evaluator_is_not_advertised_as_executable() {
     assert_eq!(numeric["status"], "catalog");
     assert_eq!(numeric["enabled"], false);
     assert!(numeric.get("evaluator").is_none_or(Value::is_null));
+}
+
+#[test]
+fn exact_decimal_numbers_are_a_rule_of_their_own() {
+    let rules = validate(CATALOGUE).unwrap();
+    let exact = rules.iter().find(|rule| rule["id"] == "core.number_literal.exact_decimal.safe").unwrap();
+    assert_eq!(exact["status"], "implemented");
+    assert_eq!(exact["enabled"], true);
+    assert_eq!(exact["evaluator"], "number_literal_equivalence");
+    assert_eq!(exact["languages"], serde_json::json!(["python", "javascript", "typescript", "tsx"]));
 }

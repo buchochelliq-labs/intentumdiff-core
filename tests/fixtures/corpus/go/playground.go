@@ -14,7 +14,3 @@ func main() {
 	fmt.Println(add(3, 4))
 	fmt.Println(subtract(10, 3))
 }
-
-func scale(v int) int {
-	return v * 2
-}

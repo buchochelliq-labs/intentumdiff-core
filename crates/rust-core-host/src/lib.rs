@@ -1561,6 +1561,10 @@ use keyed_data::*;
 
 
 mod sql_profile;
+mod sql_statements;
+mod literal_values;
+#[cfg(all(test, feature = "tier-c-wasm"))]
+mod source_position_tests;
 use sql_profile::*;
 mod sql_spelling;
 mod tsql_spelling;
@@ -1597,6 +1601,7 @@ fn finalize_review_impl(
     if language == "tsql" {
         tsql_spelling::normalize_hashes(&mut old_tree, &mut new_tree);
     }
+    unparsed_text::ignore_expression_layout(&mut old_tree, &mut new_tree, language);
     unparsed_text::add_to_hashes(&mut old_tree, old_source, language);
     unparsed_text::add_to_hashes(&mut new_tree, new_source, language);
     // #275: ATX heading level and optional closing sequence are re-derived from the heading
@@ -1797,6 +1802,8 @@ fn finalize_review_impl(
     // displacement from an inserted JOIN) and recover keyed clause/field add/deletes.
     augment_sql_query_changes_drafts(&mut drafts, &old_tree, &new_tree, language);
     finalize_debug_probe("review:augment_sql_query_changes", &drafts);
+    sql_statements::report_whole_statement_changes(&mut drafts, &old_tree, &new_tree, old_source, new_source, language);
+    finalize_debug_probe("review:whole_sql_statements", &drafts);
     // Keyed-data change augmentation (issue #57 json/yaml): recover keyed pair/item ADD/DELETEs
     // hidden by coarse container matches; identical-content positional-label churn suppresses
     // with evidence.
@@ -1822,6 +1829,12 @@ fn finalize_review_impl(
         && list_order::drop_null_respellings(&mut drafts, &old_tree, &new_tree, old_source, new_source);
     list_order::report_moves(&mut drafts, &old_tree, &new_tree, old_source, new_source, language);
     finalize_debug_probe("review:list_order", &drafts);
+    // #50: another spelling of the same number or string.
+    for (group, ignored) in literal_values::drop_respellings(&mut drafts, &old_tree, old_source, new_source, language) {
+        finalization.change_groups.push(group);
+        finalization.ignored_style_changes.push(ignored);
+    }
+    finalize_debug_probe("review:literal_respellings", &drafts);
     // js/ts style rule (issue #57 javascript): relabel suppression residue as IGNORED_STYLE.
     if let Some((group, ignored)) =
         js_style_group_from_suppression(&draft_snapshot, &drafts, language)
@@ -1857,16 +1870,19 @@ fn finalize_review_impl(
                 "metadata": {"index_space": "equivalence_proof", "reason":
                     "Only the spelling of null changed; `null`, `~` and an empty value are the same YAML value."},
             }));
-        } else if string_quote_respelling_equivalent(&old_tree, &new_tree, old_source, new_source, language) {
-            // Only plain string literals changed quote spelling; every other byte is
-            // identical, so the review is `equivalent` by explicit proof.
+        } else if let Some(rule) = literal_respelling_proof(&old_tree, &new_tree, old_source, new_source, language) {
+            // Only the spelling of literals changed; every other byte is identical, so the
+            // review is `equivalent` by explicit proof.
             finalization.is_style_only = false;
-            finalization.equivalence_proof = Some(STRING_QUOTE_RESPELLING_RULE);
+            finalization.equivalence_proof = Some(rule);
             finalization.change_groups.push(json!({
                 "kind": "NOISE_SUPPRESSED", "raw_change_indices": [], "confidence": 1.0,
-                "rule_id": STRING_QUOTE_RESPELLING_RULE,
-                "metadata": {"index_space": "equivalence_proof", "reason":
-                    "Only the quote spelling of plain string literals changed; their values and all other source bytes are identical."},
+                "rule_id": rule,
+                "metadata": {"index_space": "equivalence_proof", "reason": if rule == STRING_QUOTE_RESPELLING_RULE {
+                    "Only the quote spelling of plain string literals changed; their values and all other source bytes are identical."
+                } else {
+                    "Only the spelling of literals changed; their values and all other source bytes are identical."
+                }},
             }));
         } else {
             finalization.is_style_only = false;

@@ -1551,6 +1551,12 @@ pub(crate) fn apply_python_literal_invariances(
     language: &str,
 ) {
     let first_literal_group = finalization.change_groups.len();
+    if language == "python" {
+        for (group, ignored) in literal_values::drop_respellings(changes, old_tree, old_source, new_source, language) {
+            finalization.change_groups.push(group);
+            finalization.ignored_style_changes.push(ignored);
+        }
+    }
     let mut remove_indices = HashSet::new();
     let mut covered_literal_labels = HashSet::new();
     for (idx, change) in changes.iter().enumerate() {
@@ -2394,23 +2400,37 @@ fn plain_quoted_body(raw: &str) -> Option<(char, &str)> {
 /// least one). Both trees must have identical shape and types, every respelled `string`
 /// node must hold the same plain body under the other quote, and every byte outside the
 /// literal spans must be identical, so nothing the tree omits is hidden by this proof.
+#[cfg(test)]
 pub(crate) fn string_quote_respelling_equivalent(old_tree: &SemanticNode, new_tree: &SemanticNode,
     old_source: &str, new_source: &str, language: &str) -> bool {
-    if !string_quote_proof_language(language) || old_source == new_source {
-        return false;
+    literal_respelling_proof(old_tree, new_tree, old_source, new_source, language) == Some(STRING_QUOTE_RESPELLING_RULE)
+}
+
+/// The rule that proves two sources equal but for the spelling of literals: their quotes, or
+/// also the way a number or an escape is written.
+pub(crate) fn literal_respelling_proof(old_tree: &SemanticNode, new_tree: &SemanticNode,
+    old_source: &str, new_source: &str, language: &str) -> Option<&'static str> {
+    if old_source == new_source {
+        return None;
     }
     struct Walk<'s> { old: &'s str, new: &'s str, old_spans: Vec<(usize, usize)>,
-        new_spans: Vec<(usize, usize)>, respelled: usize }
-    fn walk(o: &SemanticNode, n: &SemanticNode, w: &mut Walk<'_>) -> bool {
-        if o.node_type != n.node_type || o.children.len() != n.children.len() {
+        new_spans: Vec<(usize, usize)>, respelled: usize, values: usize, language: &'s str }
+    fn walk(o: &SemanticNode, n: &SemanticNode, w: &mut Walk<'_>, in_markup: bool) -> bool {
+        let literals = literal_values::is_literal(o) && literal_values::is_literal(n);
+        if !literals && (o.node_type != n.node_type || o.children.len() != n.children.len()) {
             return false;
         }
-        if o.node_type == "string" {
+        if literals {
             if let (Some(a), Some(b)) = (source_slice(w.old, &o.position), source_slice(w.new, &n.position)) {
                 if a != b {
-                    match (plain_quoted_body(a), plain_quoted_body(b)) {
-                        (Some((qa, ba)), Some((qb, bb))) if qa != qb && ba == bb => {}
-                        _ => return false,
+                    let quotes_only = o.node_type == "string" && string_quote_proof_language(w.language)
+                        && matches!((plain_quoted_body(a), plain_quoted_body(b)),
+                            (Some((qa, ba)), Some((qb, bb))) if qa != qb && ba == bb);
+                    if !quotes_only {
+                        if !literal_values::respelled(o, n, a, b, w.language, in_markup) {
+                            return false;
+                        }
+                        w.values += 1;
                     }
                     let (Some(sa), Some(sb)) = (rust_source_span_offsets(w.old, &o.position),
                         rust_source_span_offsets(w.new, &n.position)) else { return false };
@@ -2421,15 +2441,19 @@ pub(crate) fn string_quote_respelling_equivalent(old_tree: &SemanticNode, new_tr
                 }
             }
         }
+        if o.node_type != n.node_type || o.children.len() != n.children.len() {
+            return false;
+        }
         if o.children.is_empty() {
             return o.label == n.label;
         }
-        o.children.iter().zip(&n.children).all(|(a, b)| walk(a, b, w))
+        let markup = o.node_type.starts_with("jsx_");
+        o.children.iter().zip(&n.children).all(|(a, b)| walk(a, b, w, markup))
     }
     let mut w = Walk { old: old_source, new: new_source, old_spans: Vec::new(),
-        new_spans: Vec::new(), respelled: 0 };
-    if !walk(old_tree, new_tree, &mut w) || w.respelled == 0 {
-        return false;
+        new_spans: Vec::new(), respelled: 0, values: 0, language };
+    if !walk(old_tree, new_tree, &mut w, false) || w.respelled == 0 {
+        return None;
     }
     fn outside<'s>(source: &'s str, spans: &mut [(usize, usize)]) -> Option<Vec<&'s str>> {
         spans.sort_unstable();
@@ -2444,4 +2468,5 @@ pub(crate) fn string_quote_respelling_equivalent(old_tree: &SemanticNode, new_tr
     }
     matches!((outside(old_source, &mut w.old_spans), outside(new_source, &mut w.new_spans)),
         (Some(a), Some(b)) if a == b)
+        .then_some(if w.values == 0 { STRING_QUOTE_RESPELLING_RULE } else { literal_values::VALUE_RESPELLING_RULE })
 }

@@ -3033,8 +3033,11 @@ pub(crate) fn suppress_low_signal_reorders_drafts(
         let node_type = node.node_type.as_str();
         if reorder_entity(node) {
             None
-        } else if node_type.ends_with("_statement") {
+        } else if node_type.ends_with("_statement") || matches!(node_type, "statement" | "normal_command") {
+            // SQL and T-SQL statements; `normal_command` is a CMake command.
             Some("statement")
+        } else if node_type == "batch" {
+            Some("batch")
         } else if matches!(node_type,
             "argument" | "named_argument" | "positional_argument" | "spread_element")
             || matches!(parent_type.or(node.parent_type.as_deref()), Some("arguments" | "argument_list"))

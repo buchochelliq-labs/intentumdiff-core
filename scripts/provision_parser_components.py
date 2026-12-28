@@ -47,7 +47,7 @@ API = "https://api.github.com"
 # short-circuits before any component, so without these two the harness would exercise
 # no Wasm dispatch at all.
 #
-# Keep this list in step with the harness's INCREMENT_LANGUAGES. It is not cosmetic: the
+# Keep this list in step with the languages of tests/fixtures/corpus. It is not cosmetic: the
 # harness FAILS when a mapped component is absent, deliberately, because the alternative
 # is a language silently dropping out of the matrix while the suite still reports green.
 # JSON is also required by the native parser fuel telemetry regressions.
@@ -95,6 +95,11 @@ TIER_C_COMPONENTS = [
     "odin", "ruby", "dax", "graphql", "plsql",
     # A table moved between model files is one move (core #345).
     "metaforge",
+    # Two commands that changed places are a change of the order.
+    "cmake",
+    # The edit matrix covers every language of the corpus (#23).
+    "abap", "asciidoc", "databricks", "delphi", "gitignore", "gomod", "po", "postscript",
+    "qsharp", "sas", "vbnet", "vue", "wat", "zig",
 ]
 
 

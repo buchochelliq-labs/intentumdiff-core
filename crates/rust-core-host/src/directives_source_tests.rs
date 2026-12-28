@@ -118,3 +118,27 @@ fn an_inverted_c_preprocessor_condition_is_reported() {
         assert_eq!(diff["is_style_only"], true, "{path}: {diff:#}");
     }
 }
+
+const SCALA: (&str, &str, &str) = ("a.scala", "scala", "scala_parser.wasm");
+const R: (&str, &str, &str) = ("a.r", "r", "r_parser.wasm");
+
+#[test]
+fn a_cell_of_a_databricks_notebook_is_not_a_comment() {
+    for ((path, plugin, wasm), mark, code) in
+        [(PY, "#", "x = 1"), (SQL, "--", "SELECT 1;"), (SCALA, "//", "val x = 1"), (R, "#", "x <- 1")]
+    {
+        let notebook = format!(
+            "{mark} Databricks notebook source\n{code}\n\n{mark} COMMAND ----------\n\n{mark} MAGIC %sql\n{mark} MAGIC SELECT id FROM orders\n\n\
+             {mark} COMMAND ----------\n\n{mark} MAGIC %md\n{mark} MAGIC Monthly totals\n\n{mark} COMMAND ----------\n\n{mark} MAGIC %run ./setup\n");
+        for (old, new, kind) in [("SELECT id FROM orders", "SELECT name FROM orders", "notebook_line"),
+            ("%run ./setup", "%run ./other", "notebook_line"), ("Monthly totals", "Weekly totals", "notebook_text")]
+        {
+            let diff = review(path, plugin, wasm, &notebook, &notebook.replace(old, new));
+            assert_eq!(descriptions(&diff),
+                [format!("Update {kind}('{mark} MAGIC {old}') -> {kind}('{mark} MAGIC {new}')")], "{path}");
+        }
+        // The same lines in an ordinary file are comments, and so is a comment in a notebook.
+        let plain = notebook.replace("Databricks notebook source", "Notes");
+        assert!(descriptions(&review(path, plugin, wasm, &plain, &plain.replace("./setup", "./other"))).is_empty(), "{path}");
+    }
+}

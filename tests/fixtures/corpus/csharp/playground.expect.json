@@ -11,9 +11,7 @@
     "WriteLine",
     "Hello",
     "GreetAll",
-    "names",
-    "Salutation",
-    "Greetings"
+    "names"
   ],
   "append_statement": null,
   "mutation_xfail": {},

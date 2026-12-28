@@ -12,6 +12,6 @@
     "ok": true
   },
   "swap_siblings": {
-    "xfail": "swap decomposed into ADDITION of {'first': 'greet', 'second': 'add'}"
+    "ok": true
   }
 }

@@ -10,9 +10,7 @@
     "__init__",
     "self",
     "count",
-    "increment",
-    "DEFAULT_GREETING",
-    "salutations"
+    "increment"
   ],
   "append_statement": null,
   "mutation_xfail": {},
