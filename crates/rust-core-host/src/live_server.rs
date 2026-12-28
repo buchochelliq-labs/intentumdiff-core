@@ -521,7 +521,7 @@ fn plugin_error_parts(reason: &str) -> Option<(&str, &str)> {
     reason.strip_prefix(PLUGIN_ERROR_PREFIX)?.split_once("): ")
 }
 
-fn stamp_rust_owner(diff: &mut Value) -> Result<(), String> {
+pub(crate) fn stamp_rust_owner(diff: &mut Value) -> Result<(), String> {
     // Both direct and commit-wide native paths must publish the same ownership
     // contract, from Rust itself. Never overwrite a contradictory provenance.
     let metadata = &mut diff["metadata"];

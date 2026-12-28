@@ -63,6 +63,32 @@ fn source_review_with_options_keeps_literal_edit() -> Result<(), ReviewError> {
     Ok(())
 }
 
+/// core #182: a `workflow.yml` with no language given was read as Python.
+#[test]
+#[cfg_attr(not(feature = "tier-c-wasm"), ignore = "needs staged parser wasm (set INTENTUMDIFF_TEST_WASM_DIR or enable tier-c-wasm)")]
+fn a_workflow_file_is_read_as_yaml_without_a_hint() {
+    use intentumdiff_rust_core::api::{review_sources, ReviewOptions};
+    let staged = std::path::PathBuf::from(std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("provision parser components"));
+    let root = tempfile::tempdir().unwrap();
+    let parsers = tempfile::tempdir().unwrap();
+    for wasm in ["python_parser.wasm", "yaml_parser.wasm"] {
+        std::fs::copy(staged.join(wasm), parsers.path().join(wasm)).unwrap();
+    }
+    std::fs::write(parsers.path().join("parser_manifest.json"), serde_json::json!({
+        "parsers": {
+            "python": {"plugin_id": "python", "wasm": "python_parser.wasm", "extensions": [".py"]},
+            "yaml": {"plugin_id": "yaml", "wasm": "yaml_parser.wasm", "extensions": [".yml", ".yaml"]},
+        },
+        "extension_index": {".py": "python", ".yml": "yaml", ".yaml": "yaml"}
+    }).to_string()).unwrap();
+    let source = |retries: u8| format!("name: nightly\nparameters:\n  - name: day\n    default: \"1\"\ntasks:\n  - task_key: load\n    max_retries: {retries}\n");
+    let review = review_sources(root.path(), parsers.path(), "workflow.yml", &source(1), &source(2), &ReviewOptions::default()).unwrap();
+    assert_eq!(review.language, "yaml");
+    assert_eq!(review.changes.len(), 1);
+    assert_eq!(review.changes[0].change_type, "MODIFICATION");
+    assert_eq!(review.changes[0].new_node.as_ref().unwrap().label, "2");
+}
+
 #[test]
 fn source_review_rejects_unsupported_refactoring_override() {
     use intentumdiff_rust_core::api::{review_sources, ReviewOptions};

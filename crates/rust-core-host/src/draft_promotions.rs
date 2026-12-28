@@ -3190,20 +3190,20 @@ pub(crate) fn suppress_low_signal_reorders_drafts(
                 && (inside_rename(old_node, change.new_node.unwrap())
                     || order_sensitive_kind(old_node, parent_type).is_some()));
             let action = if decorator_reorder {
-                "Reorder decorator".to_owned()
+                "Reorder".to_owned()
             } else if behavior_reorder {
                 format!("Reorder {reorder_label}")
             } else {
                 "Move".to_owned()
             };
-            let description = format!(
-                "{} {}('{}') from sibling {} to {}",
-                action,
-                old_node.node_type,
-                old_node.label,
-                change.old_index.map(|i| i.to_string()).unwrap_or_default(),
-                change.new_index.map(|i| i.to_string()).unwrap_or_default(),
-            );
+            // Another sibling came or went, so that the place has the same number (#48): only the
+            // order relative to the others changed.
+            let description = match (change.old_index, change.new_index) {
+                (Some(old_index), Some(new_index)) if old_index != new_index => format!(
+                    "{action} {}('{}') from sibling {old_index} to {new_index}", old_node.node_type, old_node.label,
+                ),
+                _ => format!("{action} {}('{}') relative to its siblings", old_node.node_type, old_node.label),
+            };
             if !behavior_reorder {
                 promoted_indices.push(result.len());
             }

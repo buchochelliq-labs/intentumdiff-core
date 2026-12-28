@@ -538,6 +538,8 @@ pub(crate) fn commit_json_from_items(
                     item_sources(Some(file)),
                 );
             }
+            // The same ownership as every other review (#228): a binding rejects a file without it.
+            crate::live_server::stamp_rust_owner(&mut diff)?;
             file_diffs.push(diff);
         }
         Ok(())
@@ -636,6 +638,8 @@ pub(crate) fn commit_json_from_owned_items(
                     item_sources(Some(file)),
                 );
             }
+            // The same ownership as every other review (#228): a binding rejects a file without it.
+            crate::live_server::stamp_rust_owner(&mut diff)?;
             file_diffs.push(diff);
         }
         Ok(())

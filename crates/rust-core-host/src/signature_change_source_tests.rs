@@ -3,7 +3,7 @@
 //! consumer can tell a required parameter (breaking) from an optional one (compatible)
 //! without knowing each grammar's parameter node names.
 use crate::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 fn diff(language: &str, filename: &str, old: &str, new: &str) -> Value {
     let wasm = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("staged parser components");
@@ -113,4 +113,46 @@ fn added_definition_reports_zero_defaults_not_unknown() {
         .unwrap_or_else(|| panic!("{d:#}"));
     assert_eq!(added["new_node"]["facts"]["param_count"], 1, "{added:#}");
     assert_eq!(added["new_node"]["facts"]["default_count"], 0, "{added:#}");
+}
+
+/// core #332: the bare `*` and `/` are not parameters, and the delta tells what kind was added.
+#[test]
+fn the_fact_delta_tells_a_required_parameter_from_an_optional_one() {
+    let base = "def fetch(limit, page=1):\n    return limit\n";
+    let count = json!({"kind": "param_count", "from": 2, "to": 3});
+    for (what, new, native, wasm) in [
+        ("optional", "def fetch(limit, page=1, offset=0):\n    return limit\n",
+            vec![count.clone(), json!({"kind": "default_count", "from": 1, "to": 2})],
+            vec![count.clone(), json!({"kind": "default_count", "from": 1, "to": 2})]),
+        // The tree of the Wasm parser has no bare `*`, so that route cannot tell that it is keyword-only.
+        ("required", "def fetch(limit, page=1, *, offset):\n    return limit\n",
+            vec![count.clone(), json!({"kind": "keyword_only_count", "from": 0, "to": 1})], vec![count.clone()]),
+        ("positional only", "def fetch(limit, /, page=1, **rest):\n    return limit\n",
+            vec![count.clone(), json!({"kind": "has_kwargs", "from": false, "to": true})],
+            vec![count.clone(), json!({"kind": "has_kwargs", "from": false, "to": true})]),
+    ] {
+        let request = json!({"schema_version": 1, "python_parser_backend": "native",
+            "files": [{"old_source": base, "new_source": new, "old_filename": "f.py", "new_filename": "f.py",
+                "language": "python", "parser_wasm_path": "unused.wasm"}]});
+        let batch: Value = serde_json::from_str(&diff_batch(&request.to_string()).unwrap()).unwrap();
+        for (route, d, expected) in [("native", batch["diffs"][0]["diff"].clone(), native), ("wasm", diff("python", "f.py", base, new), wasm)] {
+            let found = signature_changes(&d);
+            assert_eq!(found.len(), 1, "{route} {what}: {d:#}");
+            assert_eq!(found[0]["new_node"]["facts"]["param_count"], 3, "{route} {what}: {d:#}");
+            assert_eq!(found[0]["fact_delta"], json!(expected), "{route} {what}");
+        }
+    }
+}
+
+/// core #197: a Lua function made local keeps its identity, so the renames of its parameters are found.
+#[test]
+fn a_lua_function_made_local_keeps_its_parameter_renames() {
+    let d = diff("lua", "a.lua", "function add(a, b)\n  return a + b\nend\n", "local function add(x, y)\n  return x + y\nend\n");
+    let changes = d["changes"].as_array().unwrap();
+    let renames: Vec<_> = changes.iter().filter(|c| c["refactoring_kind"] == "RENAME_VARIABLE")
+        .map(|c| (c["old_node"]["label"].as_str().unwrap(), c["new_node"]["label"].as_str().unwrap())).collect();
+    assert_eq!(renames, [("a", "x"), ("b", "y")], "{d:#}");
+    assert!(changes.iter().all(|c| !matches!(c["change_type"].as_str(), Some("ADDITION" | "DELETION"))), "{d:#}");
+    // Making it local is a change of its own.
+    assert!(changes.len() > renames.len(), "{d:#}");
 }

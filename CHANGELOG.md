@@ -14,6 +14,16 @@
 - **Each review says how well its language has been measured (#385)**, in `metadata.language_support`: `measured`, `limited`,
   `unmeasured`, or `text_comparison` when the parser was not used. The levels are generated from the scorecard.
   See [LANGUAGE_SUPPORT.md](docs/LANGUAGE_SUPPORT.md).
+- **A Markdown section that was given another title and edited too shows both changes (#55).** It was one section deleted
+  and one added, which hid the edit. At least half of its words must be the same.
+- **Commit JSON for Python files names its engine (#228)**: `metadata.engine_owner` was missing, so the Python binding
+  refused the whole commit.
+- **A signature change says what kind of parameter was added (#332).** `fact_delta` now has `default_count`,
+  `keyword_only_count`, `has_variadic` and `has_kwargs` beside `param_count`, so a new required parameter differs
+  from a new optional one. Python's bare `*` and `/` are not counted as parameters.
+- **An added or deleted function, class or other named item carries its source text (#330)** in `text_diff`, on one line and
+  at most 120 characters long, as edits already do. Items of more than 4 KB have none.
+- "Reorder decorator decorator('@b') from sibling 1 to 1" now says "Reorder decorator('@b') relative to its siblings" (#48).
 - **Edits of text that a parser gave no node were called "equivalent".** They are reported now: `entity "A"` to `dimension "A"` in MetaForge, `$a + $b` to `$x + $b` in Perl,
   a parameter's type in Odin, PowerShell and AssemblyScript, a Kotlin property's value (`val a = 1` to `val a = 2`),
   any edit of a DAX measure written as `Name = expression`, `EXPOSE 3000` to `EXPOSE 7000` and `COPY --from=` in a Dockerfile, and anything past character 120 of a string in Ruby, Groovy and CMake.

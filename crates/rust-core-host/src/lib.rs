@@ -1553,6 +1553,7 @@ fn augment_html_path_matching<'a>(
 // adf/databricks/dbt keys are NOT ported: those languages are already routed-green without them.
 
 mod callable_renames;
+mod retitled_sections;
 mod declarative_blocks;
 
 mod keyed_data;
@@ -6635,6 +6636,11 @@ fn cst_classify_body(block: &CstNode) -> &'static str {
     }
 }
 
+/// How many parameters a list has. The bare `*` and `/` of Python stand between parameters (#332).
+fn parameter_count<'a>(node_types: impl Iterator<Item = &'a str>) -> usize {
+    node_types.filter(|t| !matches!(*t, "keyword_separator" | "positional_separator")).count()
+}
+
 /// Privacy-safe structural facts for a Python definition node, computed from the
 /// full CST (only counts/enums/flags — never source text, names, or literals).
 /// Mirrors the Wasm python-parser so the native batch path emits the same facts.
@@ -6650,7 +6656,7 @@ fn python_node_facts_value(node: &CstNode) -> Option<Value> {
     let mut facts = serde_json::Map::new();
     if is_fn {
         if let Some(params) = node.children.iter().find(|c| c.node_type == "parameters") {
-            facts.insert("param_count".to_owned(), json!(params.children.len()));
+            facts.insert("param_count".to_owned(), json!(parameter_count(params.children.iter().map(|c| c.node_type.as_str()))));
             // Param kinds (#69 catalog C): counts/flags only — never a parameter name. A param
             // after `*args`/`*` is keyword-only; `*args`/`**kwargs` make the signature variadic.
             let mut default_count = 0usize;
@@ -7194,7 +7200,7 @@ fn derive_node_facts(node: &SemanticNode) -> Option<Value> {
         .iter()
         .find(|c| is_parameter_list_type(c.node_type.as_str()))
     {
-        facts.insert("param_count".to_owned(), json!(params.children.len()));
+        facts.insert("param_count".to_owned(), json!(parameter_count(params.children.iter().map(|c| c.node_type.as_str()))));
         // Signature shape, counts only — never a parameter name. The CST pass derives these
         // from tree-sitter-Python spellings, so every other parser lost them; reading the
         // normalised tree makes them available whoever parsed it.
@@ -7586,6 +7592,14 @@ fn merge_facts(target: &mut Option<Value>, extra: Value) -> usize {
                         existing.insert(k, v);
                         added += 1;
                     }
+                    // The Python parser counts all that stands in the brackets, also a bare `*` or `/`
+                    // (#332). The normalised tree holds only the parameters.
+                    Some(current)
+                        if k == "param_count"
+                            && matches!((current.as_u64(), v.as_u64()), (Some(all), Some(parameters)) if parameters < all) =>
+                    {
+                        existing.insert(k, v);
+                    }
                     Some(current) if !current.is_null() => {}
                     _ => {
                         existing.insert(k, v);
@@ -7863,6 +7877,7 @@ fn compute_matching_with_diagnostics_indexed<'a>(
         detailed_diagnostics,
     );
     callable_renames::seed_renamed_callables(old_index, new_index, &mut matches, min_similarity, sources);
+    retitled_sections::seed(old_index, new_index, &mut matches, sources);
     let before_top_down = matches.len();
     matches = top_down_match_with_existing(&old_index, &new_index, min_height, matches);
     diagnostics.structural_matches += matches.len().saturating_sub(before_top_down);
@@ -9749,6 +9764,7 @@ fn refine_candidate_drafts<'a>(
         opaque_payload::annotate(changes, old, new, language);
     }
     callable_renames::promote_rename_updates(changes, sources);
+    retitled_sections::describe(changes);
     // #339: the declarative analogue: a relabelled block with an unchanged body.
     declarative_blocks::promote_block_renames(changes);
     finalize_debug_probe("refine:input", changes);
@@ -9969,6 +9985,7 @@ fn finalize_python_review_drafts<'a>(
     probed!(changes, "suppress_child_moves_under_refactoring_pairs", suppress_child_moves_under_refactoring_pair_drafts(changes));
     probed!(changes, "suppress_subexpression_moves_in_modified_statement", suppress_subexpression_moves_inside_modified_statement_drafts(
         changes, old_tree, new_tree, language));
+    retitled_sections::describe(changes);
     probed!(changes, "suppress_parent_modifications", suppress_parent_modifications_drafts(
         changes, language, Some((old_source,new_source))));
     probed!(changes, "suppress_child_mods_under_parent", suppress_child_modifications_under_preferred_parent_drafts(changes));
