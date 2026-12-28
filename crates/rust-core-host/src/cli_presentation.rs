@@ -352,7 +352,7 @@ pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
     let unread: Vec<String> = graph.unread_files.iter().map(|f| format!("{} ({})", f.path, f.code)).collect();
     if !unread.is_empty() { line(&[(&format!("Not fully read, so uses may be missing: {}", listed(&unread)), "yellow")]); }
     if !graph.other_languages.is_empty() {
-        line(&[(&format!("Changed files that are not Python, not followed: {}", listed(&graph.other_languages)), "dim")]);
+        line(&[(&format!("Changed files in other languages, not followed: {}", listed(&graph.other_languages)), "dim")]);
     }
     Ok(output)
 }
@@ -469,12 +469,12 @@ mod tests {
             "edges":[{"step":1,"used":"p::total","affected":"a::bill","reason":"import","confidence":"resolved","lines":[4,6]},
                 {"step":1,"used":"p::total","affected":"a::","reason":"import_statement","confidence":"resolved","lines":[0]}],
             "not_followed":[{"file":"price.py","name":"Cart.__len__","reason":"special_method"}],
-            "unread_files":[{"path":"bad.py","code":"syntax_error"}],"other_languages":["a.ts"]}));
+            "unread_files":[{"path":"bad.py","code":"syntax_error"}],"other_languages":["a.go"]}));
         let lines: Vec<&str> = out.lines().map(str::trim_end).collect();
         assert_eq!(lines, ["total renamed to sum_up  price.py", "  app.py:1  import will fail", "  app.py:5,7  used in bill", "",
             "3 places to check in 1 file.", "No uses found: tax (deleted)", "Python calls these itself, so uses may be missing: Cart.__len__",
             "Not fully read, so uses may be missing: bad.py (syntax_error)",
-            "Changed files that are not Python, not followed: a.ts"], "{out}");
+            "Changed files in other languages, not followed: a.go"], "{out}");
     }
 
     #[test]

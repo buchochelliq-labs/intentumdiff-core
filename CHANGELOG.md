@@ -2,6 +2,10 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- **The impact graph follows JavaScript and TypeScript (#378)**, JSX included, in `intentumdiff impact`, `impact_review`,
+  `impact_graph` and the live operation. Imports, re-exports, default exports, CommonJS, `tsconfig` paths and the repository's own
+  packages are followed. On five projects it linked every use of a function that TypeScript finds, and most uses of methods. See [the evidence](docs/evidence/2026-12-28-impact-typescript/README.md). The engine now has the TypeScript grammar
+  built in, `tree-sitter-typescript` 0.23.2.
 - **A whole project can be reviewed without git (#345).** `intentumdiff tree old new` compares two folders,
   and `intentumdiff pairs` reviews a list of file pairs from any version control system. Both give the output of
   `intentumdiff git --json`, moves between files included. See [CLI_JSON_SCHEMA.md](docs/CLI_JSON_SCHEMA.md).

@@ -148,7 +148,7 @@ reads no files. A deleted file is sent with an empty `source`, one that could no
 ```
 
 `name` is the old name for a rename, and `Cart.add` for a method. Paths are project-relative with
-`/`. This version follows Python: top-level functions and classes, and methods. At most 1,000 changes and 50,000 files.
+`/`. This version follows Python, JavaScript and TypeScript: top-level functions and classes, and methods. At most 1,000 changes and 50,000 files.
 
 `depth` (1 to 20, default 1) is how many steps to follow: 1 gives the direct users, 2 adds the users
 of those functions, and so on. A step past the first says a function is *reached*, not that it needs
@@ -164,10 +164,24 @@ A loop over, or an item of, something annotated `list[C]`, `dict[K, C]` or a sim
 uses, and an override ends the search. A second name (`run = cart.add`) is followed like the first. A changed constructor is used wherever its class, or a subclass that inherits it, is
 called.
 
+**JavaScript and TypeScript** (`.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, `.cts`) follow the same idea by their
+own rules:
+
+- Imports, `export ... from`, `export *`, default exports, `require` and `import()` are followed. A default export is found
+  under whatever name it is imported as.
+- `files` may include `package.json`, `tsconfig*.json` and `jsconfig*.json`. They say where `paths`, `baseUrl` and the names
+  of the repository's own packages lead; `extends` is not read. `impact_review` sends them itself.
+- A `<Total/>` element is a use of `Total`. So are `new Cart()` and `super()` of a constructor.
+- Types the source states count as in Python: `cart: Cart`, `Cart | null`, `Cart[]`, `Map<K, Cart>`, `Promise<Cart>`, a
+  typed field, `constructor(private cart: Cart)`, `{ cart }: { cart: Cart }`, a `type` that names any of these, and the parameter of `carts.map(cart => ...)`. JSDoc types are not read.
+- Interfaces, and objects and namespaces that hold functions (`api.total`), are followed like classes.
+- `exported` on a deleted or renamed function lists the names it was exported as, when they differ from `name`
+  (`default`, or `=` for `module.exports = ...`).
+
 | Field | Meaning |
 |---|---|
 | `status` | `"partial"` when `not_followed` or `unread_files` has entries; otherwise `"complete"` |
-| `nodes` | `{id, file, name, kind, start_line, change}`. `kind` is `function`, `method`, `class` or `module` (empty `name`). `change` is null on an affected node. A changed node's `start_line` is null when it is gone; its `name_only_matches` counts places that share the name but could not be tied to it |
+| `nodes` | `{id, file, name, kind, start_line, change}`. `kind` is `function`, `method`, `class` or `module` (empty `name`); in JavaScript and TypeScript also `interface`, and `object` for an object or namespace that holds functions. `change` is null on an affected node. A changed node's `start_line` is null when it is gone; its `name_only_matches` counts places that share the name but could not be tied to it |
 | `edges` | `{used, affected, reason, step, confidence, lines}`, with node ids and 0-based lines. `used` is the changed node in step 1, and an affected node of the step before after that |
 | `not_followed` | `{file, name, reason}`: `unsupported_language`, `file_not_sent`, `unknown_class` (the class of a method is not in the file), `special_method` (such as `__len__`: Python calls it itself, so only uses by name are linked), or past the first step `affected_class_or_nested_function` and `too_many_changes` |
 | `unread_files` | `{path, code}`: `unreadable`, `parser_error`, `nesting_limit`, or `syntax_error` (followed, but uses may be missing) |
@@ -185,14 +199,17 @@ graph. `new_ref` takes the values a review takes: a commit, `""` (working tree),
 - A changed node has `now`: `{file, name}` when it is known where the function went, else null.
 - A moved file counts as its functions and classes deleted from the old path, since imports of it
   fail. A function that can still be imported from its old place, through a re-export, affects nobody.
-- A signature is the parameter names, order, defaults and `async`. Annotations do not count.
+- A signature is the parameter names, order, defaults and `async`. Annotations do not count. In JavaScript and TypeScript
+  the names do not count either, since a caller never writes them: it is the number of parameters, which can be left out, their
+  defaults, the names taken from an object, and `async`. With overloads, it is the overloads.
+- A renamed JavaScript or TypeScript function is recognised when its code stayed the same. Otherwise it is a deleted one.
 - A class that is gone is one change; its methods are not listed as well.
 - `not_followed` also lists changes past the 1,000 limit (`too_many_changes`).
-- `other_languages` lists changed files that are not Python. `status` does not speak for them.
+- `other_languages` lists changed files in a language that is not followed. `status` does not speak for them.
 - Files over 4 MiB are reported as `unreadable`.
 
 Not seen: names built at run time (`getattr`), a quoted annotation as a use of its own, a class
-gaining or losing a base, and an override that no longer matches the method it overrides. A
+gaining or losing a base, a function that is only no longer exported, and an override that no longer matches the method it overrides. A
 method called on something whose class the source does not state counts in `name_only_matches`.
 
 ### Incomplete-source review (core #21)
