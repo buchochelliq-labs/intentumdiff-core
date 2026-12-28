@@ -2418,7 +2418,7 @@ fn layout_differs_only(old_source: &str, old_spans: &[(usize, usize)], new_piece
         respelled.push_str(&old_source[start..end]);
         respelled.push_str(piece);
     }
-    if !directives::unchanged(old_source, &respelled, language) {
+    if !directives::all_unchanged(old_source, &respelled, language) {
         return false;
     }
     if language == "python" {

@@ -120,6 +120,7 @@ fn a_formatter_that_changes_quotes_and_layout_gives_an_equivalent_file() {
     // Not only layout: none of these may be called equivalent.
     for (old, new) in [
         ("x = 'a'  # type: ignore\n", "x = \"a\"\n"), ("x = ('a')\n", "x = (\"a\",)\n"), ("x = y['a']\n", "x = y[\"a\",]\n"),
+        ("x: int = ['a']  # type: ignore\n", "x: int = [\n    \"a\"\n]\n"), ("x = [\n    'a'\n]  # type: ignore\n", "x = [\"a\"]\n"),
         ("async def f():\n    async for x in y('a'): pass\n", "async def f():\n    for x in y(\"a\"): pass\n"),
         ("if x:\n    f('a')\n    g()\n", "if x:\n    f(\"a\")\ng()\n"),
     ] {
@@ -127,4 +128,18 @@ fn a_formatter_that_changes_quotes_and_layout_gives_an_equivalent_file() {
             assert_ne!(diff["completeness"], "equivalent", "{old} {new}: {diff}");
         }
     }
+}
+
+#[test]
+fn a_check_directive_that_a_formatter_lost_is_reported() {
+    for new in ["x: int = f(\n    \"a\"\n)\n", "x: int = f(\n    'a',\n)\n", "x:int = f(\"a\")\n"] {
+        for diff in [review("a.py", "x: int = f('a')  # type: ignore\n", new), certified_python("x: int = f('a')  # type: ignore\n", new)] {
+            let changes = diff["changes"].as_array().unwrap();
+            assert_eq!(changes.len(), 1, "{new}: {diff}");
+            assert_eq!(changes[0]["description"], "Delete check_directive('# type: ignore')", "{new}");
+        }
+    }
+    // The edit of the line is reported, so the directive that left with it is not.
+    let edited = certified_python("x = f(1)  # type: ignore\n", "x = f(12)\n");
+    assert_eq!(edited["changes"].as_array().unwrap().len(), 1, "{edited}");
 }
