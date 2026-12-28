@@ -99,10 +99,19 @@ rules:
   - typescript
   - tsx
   - csharp
+  - c
+  - cpp
+  - go
+  - java
+  - rust
   evaluator: integer_literal_equivalence
   node_types:
   - integer
   - integer_literal
+  - int_literal
+  - number_literal
+  - decimal_integer_literal
+  - hex_integer_literal
   - numeric_literal
   - number
   group_kind: IGNORED_STYLE
@@ -113,8 +122,9 @@ rules:
   guarantee: spec-defined
   explanation: Both integer literal spellings parse to the same exact integer value.
   guards:
-  - Only exact integer leaves are enabled; floats, decimals, BigInt suffixes, type suffixes, and overflow-sensitive
-    contexts are not hidden.
+  - Only exact integer leaves are enabled, of any size. A type or BigInt suffix must be the same on both sides.
+  - In C, C++, C#, Go, Java and Rust, another base is equal only up to 2147483647, because the spelling of a larger
+    value can choose its type or sign.
   - The evaluator records both original spellings and the shared canonical integer value.
   source_refs:
   - https://docs.python.org/3/reference/lexical_analysis.html
@@ -166,6 +176,39 @@ rules:
   - old: '1.0'
     new: '1'
     canonical: f64(1.0)
+- id: core.number_literal.exact_decimal.safe
+  status: implemented
+  languages:
+  - python
+  - javascript
+  - typescript
+  - tsx
+  evaluator: number_literal_equivalence
+  node_types:
+  - number
+  - float
+  group_kind: IGNORED_STYLE
+  enabled: true
+  risk: green
+  equivalence_kind: canonical_value_equivalence
+  stage: post_diff_refinement
+  guarantee: spec-defined
+  explanation: Both number spellings denote the same exact decimal value and type; only the spelling changed.
+  guards:
+  - Values compare by exact decimal, never via f64, so two spellings that only round to one value stay visible.
+  - Integer, float and BigInt literals are never equated with each other in Python or JavaScript; a sign is outside
+    the literal, so `-0` and `0` stay visible.
+  - Legacy octal (`010`), imaginary and suffixed literals are declined.
+  source_refs:
+  - https://docs.python.org/3/reference/lexical_analysis.html
+  - https://tc39.es/ecma262/#sec-literals-numeric-literals
+  examples:
+  - old: '1.0'
+    new: 1e0
+    canonical: number(1e0)
+  - old: '0.10'
+    new: 1e-1
+    canonical: float(1e-1)
 - id: keyed_data.number_exact_decimal_respelling
   status: implemented
   languages:
@@ -212,6 +255,7 @@ rules:
   - typescript
   - tsx
   - csharp
+  - json
   evaluator: string_literal_equivalence
   node_types:
   - string

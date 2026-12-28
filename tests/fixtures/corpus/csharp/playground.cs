@@ -8,6 +8,4 @@ class Greeter {
     public void GreetAll(string[] names) {
         foreach (var name in names) Greet(name);
     }
-
-    const string Salutation = "Greetings";
 }

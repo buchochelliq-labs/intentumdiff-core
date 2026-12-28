@@ -7,8 +7,7 @@
     "fmt",
     "add",
     "subtract",
-    "Println",
-    "scale"
+    "Println"
   ],
   "append_statement": null,
   "mutation_xfail": {},

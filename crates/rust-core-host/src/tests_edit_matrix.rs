@@ -16,8 +16,7 @@ use super::edit_matrix_corpus::staged_wasm_dir;
 // ==============================================================================================
 // Rust LANGUAGE-PARITY harness, part 3 of 3: the tests.
 //
-// INCREMENT ONE covers four languages (see `INCREMENT_LANGUAGES`), one per structural axis of the
-// design. The remaining 69 corpus languages are a table extension, not new machinery.
+// It covers every language of tests/fixtures/corpus (#23).
 //
 // TIER-C GATE. This branch has no cargo features at all, so the wasm gate is the STAGED ARTIFACT
 // (`src/intentdiff/wasm/*.wasm` is gitignored; a fresh clone has none). When nothing is staged the
@@ -475,10 +474,17 @@ fn edit_matrix_every_corpus_language_has_a_dispatch() {
     );
     assert_eq!(
         cases.len(),
-        73,
-        "the corpus is 73 languages (74 entries minus GENERATION_REPORT.json); a change here is a \
+        75,
+        "the corpus is 75 languages (76 entries minus GENERATION_REPORT.json); a change here is a \
          deliberate act - update this number in the same commit that adds the language"
     );
+    // Two languages with one file means that one of them is not tested (#28).
+    let mut sources: HashMap<&str, &str> = HashMap::new();
+    for case in &cases {
+        if let Some(other) = sources.insert(&case.source, &case.language) {
+            panic!("{} and {other} have the same playground file", case.language);
+        }
+    }
     // Every dir name is also its language id (the loader keys off the manifest, so this is a real
     // check, not a tautology).
     for case in &cases {
@@ -496,7 +502,7 @@ fn edit_matrix_every_corpus_language_has_a_dispatch() {
     // No dead rows in the hard-coded overrides.
     for (language, _) in [
         ("c", ()), ("cpp", ()), ("javascript", ()), ("typescript", ()), ("tsx", ()),
-        ("hcl", ()), ("m", ()), ("wast", ()), ("wat", ()), ("databricks", ()),
+        ("hcl", ()), ("m", ()), ("mfl", ()), ("wast", ()), ("wat", ()), ("databricks", ()),
         ("databricks-workflow", ()), ("python", ()), ("generic", ()),
     ] {
         assert!(
@@ -552,8 +558,8 @@ fn edit_matrix_every_component_is_staged() {
         return;
     }
     let mut missing: Vec<String> = Vec::new();
-    for language in INCREMENT_LANGUAGES {
-        if let Some(name) = component_for(language).component() {
+    for language in selected_languages() {
+        if let Some(name) = component_for(&language).component() {
             let path = component_path(&name);
             if !path.is_file() {
                 missing.push(format!("{language} -> {}", path.display()));

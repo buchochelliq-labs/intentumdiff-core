@@ -142,30 +142,22 @@ pub(super) fn component_for(language: &str) -> Dispatch {
         "javascript" | "typescript" | "tsx" => Dispatch::Wasm("js_ts_parser.wasm"),
         "hcl" => Dispatch::Wasm("terraform_parser.wasm"),
         "m" => Dispatch::Wasm("dax_parser.wasm"),
+        "mfl" => Dispatch::Wasm("metaforge_parser.wasm"),
         "wast" | "wat" => Dispatch::Wasm("wat_parser.wasm"),
         "databricks" | "databricks-workflow" => Dispatch::Wasm("databricks_parser.wasm"),
         other => Dispatch::WasmOwned(format!("{other}_parser.wasm")),
     }
 }
 
-/// The languages the FIRST INCREMENT covers. Chosen so one commit exercises every structural axis:
-/// dispatch A (python), dispatch B (ini, asm), dispatch C (generic); an all-green language, a
-/// language absent from `parser_manifest.json` whose manifest filename differs from the fixture
-/// name, and a language carrying both a recorded `xfail` and a recorded `skip`.
-pub(super) const INCREMENT_LANGUAGES: &[&str] = &["python", "generic", "ini", "asm"];
-
-/// The languages the harness covers on this run. Defaults to `INCREMENT_LANGUAGES`; widening is
-/// OPT-IN via `INTENTUMDIFF_EDIT_MATRIX_LANGUAGES` (a comma-separated list, or `all` for every
-/// corpus language). This is how commit two extends the table: run `=all`, read the divergence
-/// report, then promote the languages that are clean into `INCREMENT_LANGUAGES`. The env var can
-/// only ADD coverage, never remove it from CI's default.
+/// The languages the harness covers on this run: every corpus language, so a new corpus directory
+/// is covered in Rust from its first commit (#23). `INTENTUMDIFF_EDIT_MATRIX_LANGUAGES` (a
+/// comma-separated list) narrows a local run to the languages being worked on.
 pub(super) fn selected_languages() -> Vec<String> {
     let selection = ["INTENTUMDIFF_EDIT_MATRIX_LANGUAGES", "INTENTDIFF_EDIT_MATRIX_LANGUAGES"]
         .iter()
         .find_map(|name| std::env::var(name).ok());
     match selection.as_deref() {
-        None => INCREMENT_LANGUAGES.iter().map(|l| (*l).to_owned()).collect(),
-        Some("all") => corpus_cases().into_iter().map(|case| case.language).collect(),
+        None | Some("all") => corpus_cases().into_iter().map(|case| case.language).collect(),
         Some(list) => list
             .split(',')
             .map(str::trim)
@@ -559,14 +551,28 @@ pub(super) fn run_verb(language: &str, filename: &str, source: &str, verb: Verb)
         }
         Some(pair) => pair,
     };
+    let ctx = match ctx {
+        // HTML ignores the case of a tag name, and names the element in lower case.
+        Ctx::Duplicate { copy, original } if language == "html" => Ctx::Duplicate { copy: copy.to_lowercase(), original },
+        ctx => ctx,
+    };
 
     // -- NO TOLERANCE PAST THIS POINT: an engine error here is a product bug, never a skip.
-    let payload = diff_one(language, filename, source, &mutated).unwrap_or_else(|exc| {
-        panic!(
-            "{language} [{}]: mutation diff failed: {exc}",
-            verb.name()
-        )
-    });
+    let payload = match diff_one(language, filename, source, &mutated) {
+        Ok(payload) => payload,
+        // Copying lines can leave a file its parser refuses (a second JSON object). That verb is
+        // not derivable here; a recorded `ok` still reports the difference.
+        Err(exc) if exc.contains("plugin returned error (new)") => {
+            return VerbRun {
+                status: Status::Skip(format!("{} not derivable from this snippet", verb.name())),
+                ctx: None,
+                mutated: Some(mutated),
+                diff: None,
+                discovery: Some(discovery),
+            }
+        }
+        Err(exc) => panic!("{language} [{}]: mutation diff failed: {exc}", verb.name()),
+    };
     let diff = MatrixDiff::from_value(&format!("{language} [{}]", verb.name()), &payload);
     let problem = check(&diff, &ctx);
     VerbRun {

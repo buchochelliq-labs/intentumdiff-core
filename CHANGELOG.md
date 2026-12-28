@@ -25,6 +25,14 @@
   from sibling 1 to 0". The review was "incomplete" and listed nothing.
 - **A SQL statement that was added, deleted or moved is one change.** A new statement at the top of a script read as deletions
   inside every statement below it.
+- **Cells of a Databricks notebook are reviewed.** In a Python, SQL, Scala or R notebook saved as source, the lines of a
+  `%sql`, `%run`, `%pip` or Markdown cell are `MAGIC` comments, and an edit to them was called style only.
+- **Another spelling of the same value is `equivalent` (#50)**: `1.0` and `1e0` in Python, JavaScript and TypeScript, `0xff` and
+  `255` in C, C++, C#, Go, Java and Rust too, and `"\u0061"` and `"a"` in JavaScript, TypeScript and JSON. Values are compared
+  exactly: `9007199254740992` and `9007199254740993`, `1` and `1.0` in Python, and `-0` and `0` are still changes.
+- DAX: spaces and comments inside an expression are layout, so `SUM(T[a])` to `SUM( T[a] )` is no change.
+- The Rust tests run the edit matrix for all 75 languages instead of 4 (#23), and TSX, WAST and Databricks have a test file of
+  their own (#28).
 - **New DAX parser (registry #42).** A formula written as Power BI shows it, `Total Sales = SUM(Sales[Amount])`, is read as a measure.
 - **An added or deleted function, class or other named item carries its source text (#330)** in `text_diff`, on one line and
   at most 120 characters long, as edits already do. Items of more than 4 KB have none.

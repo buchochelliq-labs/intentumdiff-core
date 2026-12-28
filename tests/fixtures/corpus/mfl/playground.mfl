@@ -1,0 +1,18 @@
+version = "1.0"
+
+entity "Customer" {
+  tier = logical
+  tags = ["pii", "core"]
+  attribute "id" { type = uuid  primary_key = true }
+  attribute "email" { type = string(255)  nullable = false }
+  attribute "credit_limit" { type = decimal(12, 2)  default = 0 }
+  attribute "settings" { type = map(string, string) }
+}
+
+entity "Order" {
+  tier = logical
+  attribute "id" { type = uuid  primary_key = true }
+  attribute "customer_id" { type = uuid  ref = entity.Customer.attribute.id }
+  attribute "placed_at" { type = timestamptz }
+  attribute "total" { type = decimal(12, 2) ; }
+}

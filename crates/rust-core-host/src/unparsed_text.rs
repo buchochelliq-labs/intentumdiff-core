@@ -5,7 +5,7 @@
 //! layout or a comment counts as text.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::opaque_payload::{gaps_at, span_at};
 use crate::{synthetic_structural_hash, SemanticNode};
@@ -95,6 +95,57 @@ fn hash_holds_labels_only(language: &str) -> bool {
             | "freebasic" | "graphql" | "groovy" | "kotlin" | "lua" | "odin" | "plsql"
             | "powershell" | "r" | "scss" | "squirrel" | "swift" | "vbnet" | "wast" | "wat"
     )
+}
+
+/// A DAX expression is one leaf whose label is its text, layout and comments
+/// included. A leaf of the new tree that differs from one of the old tree only in those takes its
+/// label, so that layout is not a change and a real edit is still quoted as it was typed.
+pub(crate) fn ignore_expression_layout(old: &mut SemanticNode, new: &mut SemanticNode, language: &str) {
+    type Known = HashMap<(String, String), (String, String)>;
+    /// The words, and every `[name]` as it is typed: spaces in a name are part of it.
+    fn key(node: &SemanticNode, language: &str) -> (String, String) {
+        // A name may hold what is a comment or a string elsewhere: `[Sales // Target]`.
+        let unclear = |name: &str| name.contains(['\'', '"']) || ["//", "--", "/*"].iter().any(|mark| name.contains(mark));
+        if node.label.contains("]]") || node.label.split('[').skip(1).any(|rest| unclear(rest.split(']').next().unwrap_or(rest))) {
+            return (node.node_type.clone(), node.label.clone());
+        }
+        let names = node.label.split('[').skip(1).map(|rest| rest.split(']').next().unwrap_or(rest));
+        let parts: Vec<&str> = words(&node.label, language).into_iter().chain(names).collect();
+        (node.node_type.clone(), parts.join("\u{1f}"))
+    }
+    fn leaves(node: &SemanticNode, language: &str, out: &mut Known) {
+        if node.children.is_empty() {
+            out.entry(key(node, language))
+                .or_insert_with(|| (node.label.clone(), node.structural_hash.clone()));
+        }
+        node.children.iter().for_each(|child| leaves(child, language, out));
+    }
+    fn adopt(node: &mut SemanticNode, language: &str, known: &Known) -> bool {
+        if node.children.is_empty() {
+            let Some((label, hash)) = known.get(&key(node, language)) else { return false };
+            let changed = node.label != *label;
+            node.label.clone_from(label);
+            node.structural_hash.clone_from(hash);
+            return changed;
+        }
+        node.children.iter_mut().fold(false, |any, child| adopt(child, language, known) || any)
+    }
+    /// The parser hashes only labels, so this loses nothing.
+    fn rehash(node: &mut SemanticNode) {
+        if !node.children.is_empty() {
+            node.children.iter_mut().for_each(rehash);
+            node.structural_hash = crate::synthetic_structural_hash(&node.node_type, &node.label, &node.children);
+        }
+    }
+    if language != "dax" {
+        return;
+    }
+    let mut known = Known::new();
+    leaves(old, language, &mut known);
+    if adopt(new, language, &known) {
+        rehash(old);
+        rehash(new);
+    }
 }
 
 /// Adds to each hash the text that its node owns itself, in those languages.
