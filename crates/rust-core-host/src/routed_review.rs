@@ -108,10 +108,13 @@ pub fn complete(request: &Value) -> Result<Value, String> {
                     .map(|rule| json!(rule));
             }
         }
-        // A Python literal written another way is style only, on every route.
-        if language == "python" && changes.is_empty() && proof.as_ref().and_then(Value::as_str).is_some_and(|rule|
-            rule == crate::literal_values::VALUE_RESPELLING_RULE || rule == crate::invariance_groups::STRING_QUOTE_RESPELLING_RULE) {
-            style = true;
+        // A Python literal written another way is style only, with the same evidence on every route.
+        if language == "python" && changes.is_empty() {
+            if let Some(rule) = proof.as_ref().and_then(Value::as_str).filter(|rule|
+                [crate::literal_values::VALUE_RESPELLING_RULE, crate::invariance_groups::STRING_QUOTE_RESPELLING_RULE].contains(rule)) {
+                style = true;
+                groups.retain(|group| group["rule_id"] != rule);
+            }
         }
         // Suppression alone is not proof of equivalence. Never fabricate style evidence
         // for different source trees merely because no changes survived refinement.

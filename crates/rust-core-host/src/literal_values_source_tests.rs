@@ -84,6 +84,9 @@ fn an_equal_python_literal_is_style_only_on_every_route() {
         let (old, new) = (format!("def f():\n    return {old}\n"), format!("def f():\n    return {new}\n"));
         let component = review("a.py", &old, &new);
         let certified = certified_python(&old, &new);
+        if !old.contains('\'') && !new.contains('\'') {
+            assert_eq!(component["change_groups"], certified["change_groups"], "{old} {new}");
+        }
         for (route, diff) in [("component", component), ("certified", certified)] {
             assert_eq!(diff["changes"], serde_json::json!([]), "{route} {old} {new}");
             assert_eq!(diff["completeness"], "equivalent", "{route} {old} {new}: {diff}");
