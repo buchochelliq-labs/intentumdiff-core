@@ -108,8 +108,8 @@ enum Command {
     },
     /// Show what else uses the functions a git change deleted, renamed, moved or re-signed.
     ///
-    /// Includes files the change did not touch. Covers Python functions, methods and classes;
-    /// anything else that changed is listed as not followed.
+    /// Includes files the change did not touch. Covers functions, methods and classes in Python,
+    /// JavaScript and TypeScript; anything else that changed is listed as not followed.
     Impact {
         /// Repository root.
         #[arg(default_value = ".")]
@@ -132,6 +132,17 @@ enum Command {
         /// Print the graph as JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// Answer a coding agent's questions about changes, over the Model Context Protocol.
+    ///
+    /// An agent starts this itself and talks to it on standard input and output. It only reads.
+    Mcp {
+        /// The project the agent may ask about.
+        #[arg(default_value = ".")]
+        repo: PathBuf,
+        /// Directory with the bundled parser `.wasm` + `parser_manifest.json`.
+        #[arg(long)]
+        wasm_dir: Option<PathBuf>,
     },
     /// Inspect and manage the on-disk parse/diff cache.
     Cache {
@@ -573,6 +584,27 @@ fn terminal_settings() -> (usize, bool) {
     )
 }
 
+/// One message a line, until the agent closes the stream.
+fn run_mcp(repo: &Path, wasm_dir: Option<&Path>) -> Result<(), String> {
+    use std::io::{BufRead, Write};
+    let root = std::fs::canonicalize(repo).map_err(|e| format!("{}: {e}", repo.display()))?;
+    let server = intentumdiff_rust_core::mcp::Server {
+        root: root.to_string_lossy().into_owned(),
+        wasm_dir: resolve_wasm_dir(wasm_dir),
+    };
+    let mut output = std::io::stdout();
+    for line in std::io::stdin().lock().split(b'\n') {
+        let line = line.map_err(|e| e.to_string())?;
+        let message = String::from_utf8_lossy(&line);
+        if message.trim().is_empty() { continue; }
+        if let Some(reply) = server.answer(&message) {
+            // The agent has gone.
+            if writeln!(output, "{reply}").and_then(|()| output.flush()).is_err() { break; }
+        }
+    }
+    Ok(())
+}
+
 fn run_impact(repo: &str, old_ref: &str, new_ref: &str, depth: usize, as_json: bool) -> Result<(), String> {
     let graph = intentumdiff_rust_core::impact_graph::impact_review_impl(repo, old_ref, new_ref, depth)?;
     if as_json {
@@ -976,6 +1008,7 @@ fn run(cli: Cli) -> Result<(), String> {
             let (old_ref, new_ref) = scope_refs(old.as_deref(), &new, staged, unpushed);
             run_impact(&repo, &old_ref, new_ref, depth, json)
         }
+        Command::Mcp { repo, wasm_dir } => run_mcp(&repo, wasm_dir.as_deref()),
         Command::Cache { action } => run_cache(action),
         Command::Diagnostics { action } => run_diagnostics(action),
         Command::Assets { action } => run_assets(action),

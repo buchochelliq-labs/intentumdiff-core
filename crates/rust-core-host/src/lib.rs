@@ -60,6 +60,7 @@ pub mod schema_profiles;
 mod schema_context;
 pub mod host_utils;
 pub mod guardrail_policy;
+pub mod mcp;
 mod declaration_facts;
 mod source_text;
 mod value_context;

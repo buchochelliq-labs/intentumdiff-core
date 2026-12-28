@@ -76,6 +76,14 @@ enum ChangeKind {
     Deleted,
     Renamed,
     Signature,
+    /// Nothing changed: the question is who uses it.
+    #[serde(skip_deserializing)]
+    None,
+}
+
+impl ChangeKind {
+    /// Whether the name is no longer where it was.
+    fn removes(&self) -> bool { matches!(self, ChangeKind::Deleted | ChangeKind::Renamed) }
 }
 
 #[derive(Deserialize)]
@@ -1506,6 +1514,33 @@ pub fn impact_graph_impl(request_json: &str) -> Result<Value, String> {
     with_own_stack(|| graph(&request))
 }
 
+/// The uses of one function, method or class in the working tree: the graph a change of it would have, imports included.
+pub fn symbol_uses_impl(repo_path: &str, file: &str, name: &str, depth: usize) -> Result<Value, String> {
+    with_own_stack(|| {
+        let file = file.trim_start_matches("./");
+        if !is_followed(file) { return Err(format!("{file} is not Python, JavaScript or TypeScript.")); }
+        let wanted = |path: &str| if is_python(file) { is_python(path) } else { is_script(path) || is_config(path) };
+        let files: Vec<SourceFile> = crate::git_source::sources_at(repo_path, "", MAX_SOURCE_BYTES, wanted)?
+            .into_iter().map(|(path, source)| SourceFile { path, source }).collect();
+        let source = files.iter().find(|f| f.path == file).ok_or_else(|| format!("There is no file {file} in the repository."))?;
+        let source = source.source.as_deref().ok_or_else(|| format!("{file} could not be read."))?;
+        let facts = read(file, source).map_err(|code| format!("{file} could not be read: {}", code.replace('_', " ")))?;
+        let known: BTreeSet<&String> = facts.signatures.keys().chain(facts.classes.keys()).filter(|n| !n.starts_with('\0')).collect();
+        let methods: Vec<&&String> = known.iter().filter(|n| n.contains('.') && last(n) == name).collect();
+        let name = match (known.iter().find(|n| **n == name), &methods[..]) {
+            (Some(name), _) => (*name).clone(),
+            (None, [method]) => (**method).clone(),
+            _ => {
+                let all: Vec<&str> = known.iter().take(40).map(|n| n.as_str()).collect();
+                return Err(format!("{file} has no function, method or class {name}. It has: {}.", all.join(", ")));
+            }
+        };
+        let change = Change { exported: exported_as(&facts, &name), file: file.to_owned(), change: ChangeKind::None, now: None,
+            kind: facts.owners.iter().find(|o| o.name == name).map(|o| o.kind), name };
+        graph(&Request { changes: vec![change], files, depth })
+    })
+}
+
 /// A function whose users are looked for.
 struct Point {
     id: String,
@@ -1659,7 +1694,7 @@ fn graph(request: &Request) -> Result<Value, String> {
         return Err("impact_graph was sent the same path twice".to_owned());
     }
     let mut not_followed = Vec::new();
-    for change in request.changes.iter().filter(|c| is_script(&c.file) && c.change != ChangeKind::Signature) {
+    for change in request.changes.iter().filter(|c| is_script(&c.file) && c.change.removes()) {
         let Some(&file) = by_path.get(change.file.as_str()) else { continue };
         let names = if change.exported.is_empty() { vec![change.name.clone()] } else { change.exported.clone() };
         project.exported.insert((file, change.name.clone()), names);
@@ -1681,7 +1716,7 @@ fn graph(request: &Request) -> Result<Value, String> {
                 not_followed.push(json!({"file": change.file, "name": change.name, "reason": "special_method"}));
             }
             // Gone from here but still importable from here, through a re-export: nobody notices.
-            let kept = change.change != ChangeKind::Signature && project.remains(file, &change.name);
+            let kept = change.change.removes() && project.remains(file, &change.name);
             if !kept {
                 targets.insert((file, change.name.clone()), index);
                 names.extend(project.searched(file, &change.name));
@@ -2119,6 +2154,40 @@ mod tests {
         let found = graph(("c.py", "total", "signature"), &[("a.py", "from b import *\nfrom b import total\ntotal()\n"),
             ("b.py", "from a import *\nfrom a import total\ntotal()\n"), ("c.py", "def total(): ...\n")]);
         assert_eq!(edges(&found), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_uses_of_code_that_did_not_change_are_found() {
+        let dir = std::env::temp_dir().join(format!("idf_uses_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (path, source) in [
+            ("cart.py", "class Cart:\n    def add(self, row):\n        pass\n\ndef total():\n    pass\n"),
+            ("pkg.py", "from cart import total, Cart as Basket\n"),
+            ("app.py", "from pkg import total, Basket\n\ndef run():\n    basket = Basket()\n    basket.add(1)\n    return total()\n"),
+            ("other.py", "def total():\n    pass\n\ntotal()\n"),
+            ("cart.ts", "export default class Cart { add(row: number) {} }\nexport { total as sum };\nfunction total() {}\n"),
+            ("app.ts", "import Basket, { sum } from './cart';\nexport function run() {\n  new Basket().add(1);\n  return sum();\n}\n"),
+        ] {
+            std::fs::write(dir.join(path), source).unwrap();
+        }
+        git(&dir, &["init", "-q"]);
+        let uses = |file: &str, name: &str| -> Vec<String> {
+            let graph = symbol_uses_impl(dir.to_str().unwrap(), file, name, 1).unwrap();
+            graph["edges"].as_array().unwrap().iter()
+                .map(|e| format!("{} {}", e["affected"].as_str().unwrap(), e["lines"])).collect()
+        };
+        assert_eq!(uses("cart.py", "total"), ["app.py:: [0]", "app.py::run [5]", "pkg.py:: [0]"]);
+        assert_eq!(uses("./cart.py", "Cart"), ["app.py:: [0]", "app.py::run [3]", "pkg.py:: [0]"]);
+        assert_eq!(uses("cart.py", "Cart.add"), ["app.py::run [4]"]);
+        assert_eq!(uses("cart.py", "add"), uses("cart.py", "Cart.add"));
+        assert_eq!(uses("cart.ts", "total"), ["app.ts:: [0]", "app.ts::run [3]", "cart.ts:: [1]"]);
+        assert_eq!(uses("cart.ts", "Cart"), ["app.ts:: [0]", "app.ts::run [2]"]);
+        assert_eq!(uses("cart.ts", "add"), ["app.ts::run [2]"]);
+        for (file, name, says) in [("cart.py", "nope", "It has: Cart, Cart.add, total."), ("gone.py", "f", "no file"), ("a.go", "f", "not Python")] {
+            let error = symbol_uses_impl(dir.to_str().unwrap(), file, name, 1).unwrap_err();
+            assert!(error.contains(says), "{error}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     fn git(dir: &std::path::Path, args: &[&str]) {
