@@ -128,6 +128,7 @@ use crate::*;
         assert!(control["semantic_signature_hash"].as_str().unwrap().len() >= 32);
         assert_eq!(commit["old_ref"], "HEAD");
         assert_eq!(commit["file_diffs"][0]["staging_status"], "unstaged");
+        assert_eq!(commit["file_diffs"][0]["metadata"]["engine_owner"], "rust", "core #228");
         assert_eq!(
             commit["file_diffs"][0]["metadata"]["rust_core"]["details"]["certification"],
             PYTHON_NATIVE_V4KB_CERTIFICATION

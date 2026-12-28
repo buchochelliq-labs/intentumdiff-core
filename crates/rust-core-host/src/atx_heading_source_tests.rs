@@ -175,3 +175,46 @@ fn setext_heading_level_change_is_semantic_but_underline_length_is_not() {
         assert_no_semantic(&md(a, b), &format!("{a:?} -> {b:?}"));
     }
 }
+
+/// core #55: a section that was retitled and edited reads as both, not as one deleted and one added.
+#[test]
+fn a_retitled_section_keeps_the_edits_below_it() {
+    let body = "alpha beta gamma delta\n\nThe second paragraph stays the same.\n";
+    let edited = body.replace("delta", "omega");
+    let edit = "Update paragraph('alpha beta gamma delta') -> paragraph('alpha beta gamma omega')";
+    let title = "Change section title 'Old' -> 'New'";
+    let descriptions = |d: &Value| -> Vec<String> {
+        let mut out: Vec<String> = d["changes"].as_array().unwrap().iter()
+            .map(|c| c["description"].as_str().unwrap().to_owned()).collect();
+        out.sort();
+        out
+    };
+    for (old, new) in [
+        (format!("# Old\n\n{body}"), format!("# New\n\n{edited}")),
+        (format!("Old\n===\n\n{body}"), format!("New\n===\n\n{edited}")),
+        (format!("# T\n\n## Old\n\n{body}\n## Z\n\nzz\n"), format!("# T\n\n## New\n\n{edited}\n## Z\n\nzz\n")),
+        (format!("# Old\n\nSome words of an intro.\n\n## Child\n\n{body}"),
+         format!("# New\n\nSome words of an intro.\n\n## Child\n\n{edited}")),
+    ] {
+        let d = md(&old, &new);
+        assert_eq!(descriptions(&d), [title, edit], "{old:?}: {d}");
+    }
+    // A section moved as well is still the same section.
+    let d = md(&format!("# T\n\n## Old\n\n{body}\n## Z\n\nzz yy xx\n"), &format!("# T\n\n## Z\n\nzz yy xx\n\n## New\n\n{edited}"));
+    assert!(descriptions(&d).iter().any(|x| x == title) && descriptions(&d).iter().any(|x| x == edit), "{d}");
+}
+
+#[test]
+fn a_section_with_other_text_is_not_called_retitled() {
+    for (old, new) in [
+        // Nothing in common.
+        ("# T\n\n## Old\n\nabout cats and dogs\n", "# T\n\n## New\n\nquantum physics lecture\n"),
+        // Either of two could be it.
+        ("# T\n\n## A\n\nsame body here\n\n## B\n\nsame body here\n",
+         "# T\n\n## C\n\nsame body here now\n\n## D\n\nsame body here now\n"),
+    ] {
+        let d = md(old, new);
+        let kinds: Vec<_> = d["changes"].as_array().unwrap().iter().map(|c| c["change_type"].as_str().unwrap()).collect();
+        assert!(kinds.contains(&"DELETION") && kinds.contains(&"ADDITION") && !kinds.contains(&"MODIFICATION"), "{old:?}: {d}");
+    }
+}

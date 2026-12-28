@@ -1553,6 +1553,7 @@ fn augment_html_path_matching<'a>(
 // adf/databricks/dbt keys are NOT ported: those languages are already routed-green without them.
 
 mod callable_renames;
+mod retitled_sections;
 mod declarative_blocks;
 
 mod keyed_data;
@@ -7863,6 +7864,7 @@ fn compute_matching_with_diagnostics_indexed<'a>(
         detailed_diagnostics,
     );
     callable_renames::seed_renamed_callables(old_index, new_index, &mut matches, min_similarity, sources);
+    retitled_sections::seed(old_index, new_index, &mut matches, sources);
     let before_top_down = matches.len();
     matches = top_down_match_with_existing(&old_index, &new_index, min_height, matches);
     diagnostics.structural_matches += matches.len().saturating_sub(before_top_down);
@@ -9749,6 +9751,7 @@ fn refine_candidate_drafts<'a>(
         opaque_payload::annotate(changes, old, new, language);
     }
     callable_renames::promote_rename_updates(changes, sources);
+    retitled_sections::describe(changes);
     // #339: the declarative analogue: a relabelled block with an unchanged body.
     declarative_blocks::promote_block_renames(changes);
     finalize_debug_probe("refine:input", changes);
@@ -9969,6 +9972,7 @@ fn finalize_python_review_drafts<'a>(
     probed!(changes, "suppress_child_moves_under_refactoring_pairs", suppress_child_moves_under_refactoring_pair_drafts(changes));
     probed!(changes, "suppress_subexpression_moves_in_modified_statement", suppress_subexpression_moves_inside_modified_statement_drafts(
         changes, old_tree, new_tree, language));
+    retitled_sections::describe(changes);
     probed!(changes, "suppress_parent_modifications", suppress_parent_modifications_drafts(
         changes, language, Some((old_source,new_source))));
     probed!(changes, "suppress_child_mods_under_parent", suppress_child_modifications_under_preferred_parent_drafts(changes));

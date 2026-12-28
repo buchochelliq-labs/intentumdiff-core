@@ -1093,6 +1093,10 @@ pub(crate) fn suppress_parent_modifications_drafts(
         if !is_entity_container_type(parent_old.node_type.as_str()) && !statement_anchor {
             continue;
         }
+        // A new title does not tell which text below it changed (#55).
+        if crate::retitled_sections::is_retitled(parent_old, parent_new) {
+            continue;
+        }
         for child_index in 0..changes.len() {
             if child_index == parent_index {
                 continue;
