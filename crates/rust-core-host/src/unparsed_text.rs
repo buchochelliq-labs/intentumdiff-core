@@ -5,7 +5,9 @@
 //! layout or a comment counts as text.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
+use crate::opaque_payload::{gaps_at, span_at};
 use crate::{synthetic_structural_hash, SemanticNode};
 
 /// Comment markers: up to the end of the line, and from an opening to a closing one.
@@ -16,10 +18,13 @@ fn comments(language: &str) -> Comments {
     const XML: (&str, &str) = ("<!--", "-->");
     match language {
         "bash" | "perl" | "r" | "elixir" | "gitignore" | "graphql"
-        | "dockerfile" | "po" => (&["#"], &[]),
+        | "dockerfile" | "po" | "python" | "databricks" | "toml" | "make" => (&["#"], &[]),
         "ruby" => (&["#"], &[("=begin", "=end")]),
         "cmake" => (&["#"], &[("#[[", "]]")]),
         "powershell" => (&["#"], &[("<#", "#>")]),
+        "puppet" => (&["#"], &[C_BLOCK]),
+        "plsql" | "tsql" | "sql" => (&["--"], &[C_BLOCK]),
+        "squirrel" => (&["//", "#"], &[C_BLOCK]),
         "terraform" | "hcl" | "mfl" | "php" => (&["#", "//"], &[C_BLOCK]),
         "lua" => (&["--"], &[("--[[", "]]")]),
         "haskell" => (&["--"], &[("{-", "-}")]),
@@ -33,13 +38,43 @@ fn comments(language: &str) -> Comments {
         "freebasic" => (&["'"], &[("/'", "'/")]),
         "abap" => (&["\"", "*"], &[]),
         "dax" | "m" => (&["//", "--"], &[C_BLOCK]),
-        "html" | "xml" | "asciidoc" => (&[], &[XML]),
+        "html" | "xml" => (&[], &[XML]),
         // A closing tag repeats the name of its element, which is a node.
         "vue" | "svelte" | "astro" => (&["//"], &[C_BLOCK, XML, ("</", ">")]),
         "css" => (&[], &[C_BLOCK]),
         "generic" => (&[], &[]),
         _ => (&["//"], &[C_BLOCK]),
     }
+}
+
+fn has_tags(language: &str) -> bool {
+    matches!(language, "vue" | "svelte" | "astro")
+}
+
+/// A closing tag is not text of the node around it when an element has its name. One that closes
+/// nothing (`<p>a</q>`) is, and a space after its `<` keeps it from being passed over.
+pub(crate) fn with_unpaired_tags(gaps: Vec<String>, node: &SemanticNode, language: &str) -> Vec<String> {
+    fn names<'a>(node: &'a SemanticNode, out: &mut HashSet<&'a str>) {
+        out.insert(node.label.as_str());
+        node.children.iter().for_each(|child| names(child, out));
+    }
+    if !has_tags(language) || !gaps.iter().any(|gap| gap.contains("</")) {
+        return gaps;
+    }
+    let mut known = HashSet::new();
+    names(node, &mut known);
+    let mark = |gap: String| {
+        let mut parts = gap.split("</");
+        let mut out = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let name = part.split(|c: char| c == '>' || c.is_whitespace()).next();
+            let paired = name.is_some_and(|name| known.contains(name));
+            out.push_str(if paired { "</" } else { "< /" });
+            out.push_str(part);
+        }
+        out
+    };
+    gaps.into_iter().map(mark).collect()
 }
 
 /// Documents and data, whose parsers put every value in a node. What is left in their hashes is
@@ -64,19 +99,41 @@ fn hash_holds_labels_only(language: &str) -> bool {
 
 /// Adds to each hash the text that its node owns itself, in those languages.
 pub(crate) fn add_to_hashes(tree: &mut SemanticNode, source: &str, language: &str) {
-    fn add(node: &mut SemanticNode, source: &str, language: &str, shared: bool) {
-        let mut covered = (0, 0);
-        for child in &mut node.children {
-            let at = &child.position;
-            let (start, end) = ((at.start_line, at.start_col), (at.end_line, at.end_col));
-            // Some parsers give a child the span of the whole line, which a sibling has too. The
-            // text counts once, for the first of them.
-            add(child, source, language, start < covered);
-            covered = covered.max(end);
+    type Span = (usize, usize);
+    /// `own` is false when the text of the node belongs to another one. `taken` is the part of
+    /// it that does.
+    fn add(node: &mut SemanticNode, file: (&str, &[usize], &str), own: bool, taken: &[Span], told: Span) {
+        let (source, lines, language) = file;
+        let span = span_at(node, source, lines);
+        let lies_in = |(start, end): Span, outer: Span| outer.0 <= start && end <= outer.1 && start < end;
+        let is_told = span.is_some_and(|span| lies_in(span, told));
+        // The part of the source that the label quotes. An edit there changes the label, so a
+        // child that lies in it has nothing to add: `python:3.12` and its tag.
+        let quoted = span.filter(|_| !is_told).and_then(|(start, end)| {
+            let at = start + source.get(start..end)?.find(node.label.as_str())?;
+            Some((at, at + node.label.len()))
+        });
+        let quoted = quoted.unwrap_or(told);
+        // Text belongs to the innermost node over it. Some parsers list a nested rule and what is
+        // in it side by side, or give several children the span of the whole line.
+        let spans: Vec<_> = node.children.iter().map(|child| span_at(child, source, lines)).collect();
+        let (mut outer, mut covered) = ((0, 0), 0);
+        for (at, child) in node.children.iter_mut().enumerate() {
+            let Some(span) = spans[at] else {
+                add(child, file, false, &[], quoted);
+                continue;
+            };
+            let later = spans[at + 1..].iter().map_while(|next| next.filter(|next| next.0 < span.1));
+            let inside: Vec<Span> = later.filter(|next| *next != span && lies_in(*next, span)).collect();
+            let own = span.0 >= covered || (span != outer && lies_in(span, outer));
+            add(child, file, own, &inside, quoted);
+            if span.1 > covered {
+                (outer, covered) = (span, span.1);
+            }
         }
         // Without a span of its own, the hash of the parser is the only evidence.
-        let own = (!shared).then(|| crate::opaque_payload::gaps(node, source)).flatten();
-        let own = own.unwrap_or_default();
+        let own = (own && !is_told).then(|| gaps_at(node, source, lines, taken));
+        let own = own.flatten().unwrap_or_default();
         let own: Vec<String> = own.iter().map(|gap| text(gap, language)).collect();
         let own = format!("{}{own:?}", node.structural_hash);
         node.structural_hash = synthetic_structural_hash(&node.node_type, &own, &node.children);
@@ -84,7 +141,8 @@ pub(crate) fn add_to_hashes(tree: &mut SemanticNode, source: &str, language: &st
     // A parser that gives a file no node at all has not read it, whatever its hash says.
     let unread = tree.children.is_empty() && !nodes_hold_every_value(language);
     if hash_holds_labels_only(language) || unread {
-        add(tree, source, language, false);
+        let lines = crate::rust_line_offsets(source);
+        add(tree, (source, &lines, language), true, &[], (0, 0));
     }
 }
 
@@ -128,6 +186,16 @@ fn words<'a>(source: &'a str, language: &str) -> Vec<&'a str> {
         }
         rest = &rest[len..];
     }
+    if language == "ruby" {
+        // `:a => 1` is `a: 1`.
+        let mut at = 0;
+        while at + 4 <= out.len() {
+            if let [colon @ ":", name, "=", ">"] = out[at..at + 4] {
+                out.splice(at..at + 4, [name, colon]);
+            }
+            at += 1;
+        }
+    }
     out
 }
 
@@ -167,6 +235,14 @@ fn text(source: &str, language: &str) -> String {
 
 pub(crate) fn same(old: &str, new: &str, language: &str) -> bool {
     old == new || nodes_hold_every_value(language) || text(old, language) == text(new, language)
+}
+
+/// As `same`, for a whole file, in which no closing tag is passed over.
+pub(crate) fn same_file(old: &str, new: &str, language: &str) -> bool {
+    if has_tags(language) {
+        return same(&old.replace("</", "< /"), &new.replace("</", "< /"), language);
+    }
+    same(old, new, language)
 }
 
 pub(crate) fn same_gaps(old: &[String], new: &[String], language: &str) -> bool {
@@ -284,6 +360,7 @@ mod tests {
             ("ruby", "a = 1 # x\n", "a=1\n"),
             ("cmake", "a(b) #[[ x\n]] c", "a(b)  c"),
             ("lua", "--[[ a\nb ]] f()", "f() -- c"),
+            ("plsql", "a; -- x", "a;"),
             ("mfl", "a { /* b */ c }", "a {\n  c // d\n}"),
             ("html", "<p><!-- a --></p>", "<p></p>"),
             ("vbnet", "x = 1 ' y", "x = 1"),
@@ -291,6 +368,7 @@ mod tests {
             ("dockerfile", "from a as b", "FROM a AS b"),
             ("kotlin", "a = 1", "a = 1;"),
             ("lua", "{1, 2}", "{1, 2,}"),
+            ("ruby", "{ :a => 1, :b => 2 }", "{ a: 1, b: 2 }"),
             ("graphql", "{ a }", "query { a }"),
             ("astro", "a = 'b'", "a = \"b\""),
             ("markdown", "* ", "- "),
@@ -308,6 +386,8 @@ mod tests {
             ("vbnet", "x = \"A\"", "x = \"a\""),
             ("dockerfile", "COPY --chown=A", "COPY --chown=a"),
             ("r", "a[1, ]", "a[1]"),
+            ("ruby", "{ :a => 1 }", "{ b: 1 }"),
+            ("ruby", "{ a => 1 }", "{ a: 1 }"),
             ("graphql", "query A", "mutation A"),
             ("bash", "echo a#b", "echo a#c"),
             ("groovy", "u = http://a.b/c", "u = http://a.b/d"),

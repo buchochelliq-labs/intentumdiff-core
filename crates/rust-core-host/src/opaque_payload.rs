@@ -16,19 +16,82 @@ fn local_hash_delta(old: &SemanticNode, new: &SemanticNode) -> bool {
 /// Compare only source owned by this node; projected children cannot
 /// supply a false payload delta or mask a missing type/table-header/value token.
 pub(crate) fn gaps(node: &SemanticNode, source: &str) -> Option<Vec<String>> {
-    let (start, end) = rust_source_span_offsets(source, &node.position)?;
+    gaps_at(node, source, &rust_line_offsets(source), &[])
+}
+
+/// As `gaps`, for a caller that asks for many nodes of one source. `taken` are spans in the node
+/// that belong to nodes which are not below it.
+pub(crate) fn gaps_at(
+    node: &SemanticNode,
+    source: &str,
+    lines: &[usize],
+    taken: &[(usize, usize)],
+) -> Option<Vec<String>> {
+    let (start, end) = span_at(node, source, lines)?;
+    let mut stray = Vec::new();
     let mut cursor = start;
-    let mut result = Vec::new();
+    let mut free = Vec::new();
     for child in &node.children {
-        let (cs, ce) = rust_source_span_offsets(source, &child.position)?;
-        if cs < cursor || ce < cs || ce > end {
+        let (cs, ce) = span_at(child, source, lines)?;
+        if cs < start || ce > end {
             return None;
         }
-        result.push(source.get(cursor..cs)?.to_owned());
+        strays(child, &child.position, &mut stray);
+        // One that lies in the child before it, or that is listed out of order.
+        if cs < cursor {
+            stray.push(child);
+            free.push((cursor, cursor));
+            continue;
+        }
+        free.push((cursor, cs));
         cursor = ce;
     }
-    result.push(source.get(cursor..end)?.to_owned());
-    Some(result)
+    free.push((cursor, end));
+    let stray = stray.into_iter().filter_map(|node| span_at(node, source, lines));
+    let mut stray: Vec<_> = stray.chain(taken.iter().copied()).collect();
+    stray.sort_unstable();
+    let mut next = 0;
+    free.into_iter()
+        .map(|(mut from, to)| {
+            let mut own = String::new();
+            while stray.get(next).is_some_and(|(_, e)| *e <= from) {
+                next += 1;
+            }
+            for &(s, e) in stray[next..].iter().take_while(|(s, _)| *s < to) {
+                if e <= from {
+                    continue;
+                }
+                if s > from {
+                    own.push_str(source.get(from..s)?);
+                }
+                own.push(' ');
+                from = from.max(e);
+            }
+            own.push_str(source.get(from.min(to)..to)?);
+            Some(own)
+        })
+        .collect()
+}
+
+pub(crate) fn span_at(node: &SemanticNode, source: &str, lines: &[usize]) -> Option<(usize, usize)> {
+    let at = &node.position;
+    let start = rust_offset_from_line_col(source, lines, at.start_line, at.start_col)?;
+    let end = rust_offset_from_line_col(source, lines, at.end_line, at.end_col)?;
+    (start <= end).then_some((start, end))
+}
+
+/// The nodes below `node` that lie outside `within`: some parsers place a declaration at its
+/// name, and its members after it. Their text is not the text of a node further up either.
+fn strays<'a>(node: &'a SemanticNode, within: &NodePosition, out: &mut Vec<&'a SemanticNode>) {
+    for child in &node.children {
+        let at = &child.position;
+        if (at.start_line, at.start_col) < (within.start_line, within.start_col)
+            || (at.end_line, at.end_col) > (within.end_line, within.end_col)
+        {
+            out.push(child);
+        }
+        strays(child, within, out);
+    }
 }
 
 fn gap_tokens(node: &SemanticNode, source: &str, language: &str) -> Option<Vec<Vec<String>>> {
@@ -82,7 +145,8 @@ pub(crate) fn changed(
     if crate::sql_spelling::applies(language) {
         return crate::sql_spelling::own_token_edit(old, new, old_source, new_source).is_some();
     }
-    let (Some(old_gaps), Some(new_gaps)) = (gaps(old, old_source), gaps(new, new_source)) else {
+    let own = |node, source| gaps(node, source).map(|gaps| unparsed_text::with_unpaired_tags(gaps, node, language));
+    let (Some(old_gaps), Some(new_gaps)) = (own(old, old_source), own(new, new_source)) else {
         return false; // Invalid spans cannot supply source-owned evidence.
     };
     if !configured_language(language) {
@@ -121,7 +185,8 @@ pub(crate) fn annotate(changes: &mut [ChangeDraft<'_>], old: &str, new: &str, la
             change.description = edit;
             continue;
         }
-        if let Some((old, new)) = gaps(a, old).zip(gaps(b, new)) {
+        let own = |node, source| gaps(node, source).map(|gaps| unparsed_text::with_unpaired_tags(gaps, node, language));
+        if let Some((old, new)) = own(a, old).zip(own(b, new)) {
             change.description = crate::unparsed_text::describe_gaps(&old, &new, b, language);
         }
     }
@@ -153,7 +218,8 @@ pub(crate) fn trees_equivalent(
     if let Some((a, b, language)) = sources.filter(|(_, _, language)| !configured_language(language)) {
         // No token rules for this language: a hash that moved is explained only by a source
         // that is the same apart from its layout and comments.
-        return unparsed_text::same(a, b, language) || unread_text_is_same(old, new, (a, b, language));
+        return unparsed_text::same_file(a, b, language)
+            || unread_text_is_same(old, new, (a, b, language));
     }
     fn explained(
         old: &SemanticNode,
@@ -184,7 +250,8 @@ fn unread_text_is_same(old: &SemanticNode, new: &SemanticNode, sources: (&str, &
     let (a, b, language) = sources;
     old.structural_hash == new.structural_hash
         || (gaps(old, a)
-            .zip(gaps(new, b))
+            .map(|gaps| unparsed_text::with_unpaired_tags(gaps, old, language))
+            .zip(gaps(new, b).map(|gaps| unparsed_text::with_unpaired_tags(gaps, new, language)))
             .is_some_and(|(a, b)| unparsed_text::same_gaps(&a, &b, language))
             && old
                 .children

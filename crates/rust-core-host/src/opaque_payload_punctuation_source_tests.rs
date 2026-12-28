@@ -28,7 +28,11 @@ fn staged_parsers(path: &str) -> tempfile::TempDir {
         Some("kt") => ("kotlin", "kotlin_parser.wasm", ".kt"),
         Some("as") => ("assemblyscript", "assemblyscript_parser.wasm", ".as"),
         Some("dockerfile") => ("dockerfile", "dockerfile_parser.wasm", ".dockerfile"),
+        Some("graphql") => ("graphql", "graphql_parser.wasm", ".graphql"),
+        Some("scss") => ("scss", "scss_parser.wasm", ".scss"),
         Some("dax") => ("dax", "dax_parser.wasm", ".dax"),
+        Some("astro") => ("astro", "astro_parser.wasm", ".astro"),
+        Some("pks") => ("plsql", "plsql_parser.wasm", ".pks"),
         Some("svelte") => ("svelte", "svelte_parser.wasm", ".svelte"),
         other => panic!("no staged component for extension {other:?}"),
     };
@@ -297,6 +301,38 @@ fn text_that_only_the_hash_covers_is_a_change() {
             "Change '3000' to '7000' in expose_instruction('EXPOSE')",
         ),
         (
+            "a.dockerfile",
+            "FROM python:3.11\n",
+            "FROM python:3.12\n",
+            "Update from_instruction('python:3.11') -> from_instruction('python:3.12')",
+        ),
+        // These parsers place a declaration at its name, so its members lie outside it.
+        (
+            "a.graphql",
+            "type A { b: Int }\n",
+            "type A { b: ID }\n",
+            "Update field_type('Int') -> field_type('ID')",
+        ),
+        (
+            "a.scss",
+            ".b { &:focus { outline: 2px; } }\n",
+            ".b { &:focus { outline: 3px; } }\n",
+            "Update property_value('2px') -> property_value('3px') in declaration('outline')",
+        ),
+        // This parser lists the elements first, and then the text between them.
+        (
+            "C.svelte",
+            "<h1>Hello, {name}!</h1>\n<p>x</p>\n",
+            "<h1>Bye, {name}!</h1>\n<p>x</p>\n",
+            "Update text('Hello,') -> text('Bye,')",
+        ),
+        (
+            "C.svelte",
+            "<h1>a</h1>\n",
+            "<h1>a</h2>\n",
+            "Add '< / h2 >' to template_body('template')",
+        ),
+        (
             "C.svelte",
             "<h1>a</h1>\n",
             "<h2>a</h2>\n",
@@ -314,6 +350,9 @@ fn text_that_only_the_hash_covers_is_a_change() {
 fn layout_and_comments_that_the_hash_covers_are_not() {
     for (path, old, new) in [
         ("a.kt", "val a = 1\n", "val a  =  1; // c\n"),
+        ("a.rb", "c = { :a => 1 }\n", "c = { a: 1 }\n"),
+        ("a.astro", "<button>a</button>\n", "<button >a</button >\n"),
+        ("a.pks", "BEGIN\n  f(1);\nEND;\n/\n", "-- c\nBEGIN\n  f(1); -- d\nEND;\n/\n"),
         ("a.dax", "M = SUM(T[a])\n", "M =\n  SUM( T[a] ) // c\n"),
         ("a.as", "let a: i32[] = [1, 2];\n", "let a: i32[] = [1, 2,]\n"),
         ("a.dockerfile", "from a as b\nENV A=b\n", "FROM a AS b\n# c\nENV A b\n"),
