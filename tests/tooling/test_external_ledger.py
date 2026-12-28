@@ -279,6 +279,21 @@ def test_runner_gate_regressions_only_for_previous_upstream_gold_passes():
     assert {g[0] for g in R.gate_failures(ok, strict=True)} == {'g2', 'd1'}
 
 
+def test_a_real_change_called_equivalent_always_gates():
+    R = _runner()
+    def row(claim='changed', style_only=True, **more):
+        return {'case_id': 'c', 'class': 'reviewed_external_derived', 'status': 'failed', 'errors': ['no change'],
+                'lane': 'change_understanding', 'behavior_claim': claim, 'known_issue': None,
+                'review_summary': {'is_style_only': style_only}, **more}
+    # A failure of this class does not gate by itself, and an old failure would be in the baseline.
+    baseline = {'cases': [row()]}
+    assert [g[1] for g in R.gate_failures([row()], baseline)] == ['real change called equivalent']
+    assert R.gate_failures([row(style_only=False)], baseline) == []
+    assert R.gate_failures([row(claim='preserved')], baseline) == []
+    assert R.gate_failures([row(known_issue='https://x/1')], baseline) == []
+    assert R.gate_failures([row(review_summary=None)], baseline) == []
+
+
 # --- parser-fidelity statement inventory (#262) ---------------------------------------
 
 def _node(start, end, children=()):

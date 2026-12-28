@@ -25,6 +25,13 @@ It also follows a change to the code it affects, including files the change did 
 Both are recordings of the released Python package, which is a thin layer over this engine.
 [tools/record-demo](tools/record-demo/README.md) regenerates them.
 
+## How accurate it is
+
+On 5,054 cases taken from other projects' test suites, it finds all 666 real changes, and reports 157 of 749
+harmless edits as changes it should have left alone. 34 of the 75 languages have measured results so far.
+The [newest scorecard](docs/evidence/2026-12-28-external-scorecard/README.md) lists every language and
+everything that still fails.
+
 ## What lives here
 
 ```

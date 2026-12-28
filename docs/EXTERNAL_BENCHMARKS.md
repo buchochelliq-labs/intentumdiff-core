@@ -157,7 +157,7 @@ python scripts/build_external_admission.py --check     # the ledger is current
 PYTHONPATH=<intentumdiff-python>/src python scripts/run_external_ledger.py \
   --parsers build/benchmark-inputs --native-library <libintentumdiff_rust_core.so> \
   --report build/benchmarks/ledger-results.json \
-  --baseline docs/evidence/2026-11-17-external-scorecard/results.json
+  --baseline docs/evidence/2026-12-28-external-scorecard/results.json
 python scripts/external_ledger.py scorecard --results build/benchmarks/ledger-results.json \
   --out-json build/benchmarks/scorecard.json --out-md build/benchmarks/scorecard.md
 ```
@@ -323,5 +323,8 @@ IaC-Eval and Shipwright are blocked acquisitions.
 
 The first slice, #262, #265, #263 and #267 share one ledger and one runner report. The combined results,
 measured on the components locked to registry `eb02686` (#21), with minimised failures and blocked sources
-for every family, are in `docs/evidence/2026-11-17-external-scorecard/README.md`. Its `results.json` is the
-CI regression baseline.
+for every family, are in `docs/evidence/2026-11-17-external-scorecard/README.md`.
+
+The newest run of the same cases is the [2026-12-28 scorecard](evidence/2026-12-28-external-scorecard/README.md).
+Its `results.json` is the CI regression baseline. The gate also fails when a case labelled as a real change is
+called `equivalent`, unless the ledger links a known issue for it.
