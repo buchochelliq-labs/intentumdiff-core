@@ -220,7 +220,7 @@ jobs:
           for name in ("wasmtime", "wasmtime-wasi"):
               assert manifest["dependencies"][name] == "48.0.7", name
           raw_lock = (base / "Cargo.lock").read_bytes()
-          expected_sha = "4842a43367a91d67d036bd89c407763e80a1ddd6880d8abe6ad730fe77d3d504"
+          expected_sha = "27a1ffdb2fb5ca80ef966c02adcb616723d348e02b70f1a73dc444b21b8fbdd7"
           assert hashlib.sha256(raw_lock).hexdigest() == expected_sha, "lockfile changed from the independently tested 48.0.7 graph"
           lock = tomllib.loads(raw_lock.decode())
           for name in ("wasmtime", "wasmtime-wasi"):

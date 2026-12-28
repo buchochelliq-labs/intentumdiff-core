@@ -2,9 +2,9 @@
 //! renamed or re-signed function, including those in files the change did not touch.
 //!
 //! The host sends the changes and the sources as they are after them; nothing here reads a file.
-//! The answer is a directed graph as plain data. This version covers Python: top-level functions and
-//! classes, and methods. A use becomes an edge only when Python's own scoping, import and inheritance
-//! rules tie it to the change. For a method that takes a receiver whose class the source states:
+//! The answer is a directed graph as plain data. This version covers Python, and JavaScript and
+//! TypeScript (`script`): top-level functions and classes, and methods. A use becomes an edge only
+//! when the language's own scoping, import and inheritance rules tie it to the change. For a method that takes a receiver whose class the source states:
 //! `self`, `super()`, a class, an annotation, or a value made by calling a class. A place that merely shares the name is counted, never linked:
 //! measured on real packages, none of those belonged to the function
 //! (`docs/evidence/2026-12-23-impact-graph/`).
@@ -12,6 +12,9 @@
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 use tree_sitter::Node;
+
+mod script;
+use script::{is_config, is_script, Export, DEFAULT, WHOLE};
 
 const MAX_CHANGES: usize = 1_000;
 const MAX_FILES: usize = 50_000;
@@ -54,6 +57,9 @@ struct Change {
     /// Where the function went, when that is known.
     #[serde(default)]
     now: Option<Now>,
+    /// The names it could be imported by, where a language lets those differ from its own.
+    #[serde(default)]
+    exported: Vec<String>,
     #[serde(skip)]
     kind: Option<&'static str>,
 }
@@ -86,6 +92,8 @@ enum ScopeKind {
     Class,
     Function,
     Comprehension,
+    /// `{ ... }` in JavaScript, where `let` and `const` live.
+    Block,
 }
 
 /// `from <module> import <name>`, or `import <module>` when there is no name.
@@ -114,10 +122,13 @@ const AT: &str = "[at]";
 /// A collection of the value, or a mapping to it.
 const LIST: &str = "[list]";
 const MAP: &str = "[map]";
+/// `await value`, and the promise it waits for.
+const AWAIT: &str = "[await]";
+const LATER: &str = "[later]";
 const LISTS: [&str; 17] = ["list", "List", "set", "Set", "frozenset", "FrozenSet", "Sequence", "MutableSequence",
     "Iterable", "Iterator", "Collection", "Generator", "deque", "Deque", "AbstractSet", "MutableSet", "Reversible"];
 const MAPS: [&str; 7] = ["dict", "Dict", "Mapping", "MutableMapping", "defaultdict", "DefaultDict", "OrderedDict"];
-const CONSTRUCTORS: [&str; 2] = ["__init__", "__new__"];
+const CONSTRUCTORS: [&str; 3] = ["__init__", "__new__", "constructor"];
 
 #[derive(Default, Clone)]
 struct Binding {
@@ -200,6 +211,11 @@ struct Facts {
     /// What a function says it returns, by qualified name.
     returns: HashMap<String, Vec<Origin>>,
     properties: HashSet<String>,
+    /// What a JavaScript file exports, by the name others import.
+    exports: BTreeMap<String, Vec<Export>>,
+    /// Functions declared with overloads, and the code of each function, by qualified name.
+    overloaded: HashSet<String>,
+    bodies: BTreeMap<String, String>,
     /// The parser had to skip something, so uses may be missing.
     syntax_error: bool,
 }
@@ -791,6 +807,8 @@ enum Entity {
     /// A collection of such objects, and a mapping to them.
     List(usize, String),
     Map(usize, String),
+    /// Gives such an object when it is called or awaited: a promise, or `carts.get`.
+    Later(usize, String),
 }
 
 /// An entity a name may stand for, and whether a `*` import was needed to get there.
@@ -803,6 +821,9 @@ struct Project<'a> {
     directories: HashSet<String>,
     roots: BTreeSet<String>,
     targets: HashMap<(usize, String), usize>,
+    /// JavaScript files by path, and what the changed functions could be imported as.
+    scripts: script::Modules,
+    exported: HashMap<(usize, String), Vec<String>>,
     facts: Vec<Option<Result<Facts, &'static str>>>,
     /// Lookups left for the use being resolved, so code that assigns in circles ends.
     fuel: usize,
@@ -822,6 +843,14 @@ fn is_python(path: &str) -> bool {
     path.ends_with(".py") || path.ends_with(".pyw")
 }
 
+fn is_followed(path: &str) -> bool {
+    is_python(path) || is_script(path)
+}
+
+fn read(path: &str, source: &str) -> Result<Facts, &'static str> {
+    if is_script(path) { script::read(path, source) } else { Reader::read(source) }
+}
+
 impl<'a> Project<'a> {
     fn new(files: &'a [SourceFile]) -> Self {
         let (mut modules, mut directories) = (HashMap::new(), HashSet::new());
@@ -834,8 +863,12 @@ impl<'a> Project<'a> {
                 directory = parent(directory);
             }
         }
+        for (index, file) in files.iter().enumerate().filter(|(_, f)| is_script(&f.path)) {
+            modules.insert(file.path.clone(), index);
+        }
         let mut project = Project {
             files, modules, directories, roots: BTreeSet::from([String::new()]), targets: HashMap::new(),
+            scripts: script::Modules::new(files), exported: HashMap::new(),
             facts: files.iter().map(|_| None).collect(), fuel: FUEL,
         };
         project.roots = files.iter().filter(|f| is_python(&f.path)).map(|f| project.root(&f.path)).collect();
@@ -861,6 +894,7 @@ impl<'a> Project<'a> {
     /// Where an import points, or nothing when it leaves the project or could mean two places.
     fn module(&self, file: usize, import: &Import) -> Option<String> {
         let path = &self.files[file].path;
+        if is_script(path) { return self.scripts.find(path, import.module.first()?); }
         if import.level > 0 {
             let mut base = parent(path);
             for _ in 1..import.level {
@@ -881,7 +915,8 @@ impl<'a> Project<'a> {
 
     fn load(&mut self, file: usize) -> Option<&Facts> {
         if self.facts[file].is_none() {
-            let read = self.files[file].source.as_deref().map_or(Err("unreadable"), Reader::read);
+            let SourceFile { path, source } = &self.files[file];
+            let read = source.as_deref().map_or(Err("unreadable"), |source| read(path, source));
             self.facts[file] = Some(read);
         }
         self.facts[file].as_ref().and_then(|read| read.as_ref().ok())
@@ -892,7 +927,14 @@ impl<'a> Project<'a> {
         for import in imports {
             let Some(module) = self.module(file, import) else { continue };
             match &import.name {
-                None => found.push((Entity::Module(module), false)),
+                None => match self.modules.get(&module).copied().filter(|_| is_script(&module)) {
+                    // Without any exports left, it was the function that is gone.
+                    Some(file) if self.load(file).is_some_and(|f| f.exports.contains_key(WHOLE))
+                        || self.was_whole(file) && self.load(file).is_some_and(|f| f.exports.is_empty() && f.stars.is_empty()) => {
+                        found.extend(self.script_member(file, WHOLE, hops + 1));
+                    }
+                    _ => found.push((Entity::Module(module), false)),
+                },
                 Some(name) => found.extend(self.member(&module, name, hops + 1)),
             }
         }
@@ -904,11 +946,57 @@ impl<'a> Project<'a> {
         let mut found = Found::new();
         if hops > MAX_HOPS { return found; }
         if let Some(&file) = self.modules.get(module) {
+            if is_script(module) { return self.script_member(file, name, hops); }
             found = self.top_level(file, name, hops);
         }
         let submodule = join(module, name);
         if found.is_empty() && self.exists(&submodule) {
             found.push((Entity::Module(submodule), false));
+        }
+        found
+    }
+
+    fn was_whole(&self, file: usize) -> bool {
+        self.exported.iter().any(|((of, _), names)| *of == file && names.iter().any(|name| name == WHOLE))
+    }
+
+    /// What a JavaScript file exports as `name`.
+    fn script_member(&mut self, file: usize, name: &str, hops: usize) -> Found {
+        let mut found = Found::new();
+        if hops > MAX_HOPS || self.fuel == 0 { return found; }
+        self.fuel -= 1;
+        let Some(facts) = self.load(file) else { return found };
+        // A CommonJS module is its own default export.
+        let whole = facts.exports.get(WHOLE).is_some();
+        let key = if name == DEFAULT && whole && !facts.exports.contains_key(DEFAULT) { WHOLE } else { name };
+        let (exports, stars) = (facts.exports.get(key).cloned().unwrap_or_default(), facts.stars.clone());
+        for export in &exports {
+            found.extend(match export {
+                Export::Local(local) => self.top_level(file, local, hops),
+                Export::From(import) => self.follow(file, std::slice::from_ref(import), hops),
+            });
+        }
+        if !exports.is_empty() { return found; }
+        if whole && name != WHOLE {
+            let module = self.script_member(file, WHOLE, hops + 1);
+            found = self.step(&module, name, hops + 1);
+        }
+        for star in stars.iter().filter(|_| name != DEFAULT) {
+            if let Some(module) = self.module(file, star) { found.extend(self.member(&module, name, hops + 1)); }
+        }
+        // It may have moved from one of those to another.
+        let here = |entity: &Entity, project: &Self| match entity {
+            Entity::Symbol(file, name) => {
+                let gone = project.exported.contains_key(&(*file, name.clone()));
+                !gone || project.facts[*file].as_ref().is_some_and(|f| f.as_ref().is_ok_and(|f| f.scopes[0].names.contains_key(name)))
+            }
+            _ => true,
+        };
+        if found.iter().any(|(entity, _)| here(entity, self)) { found.retain(|(entity, _)| here(entity, self)); }
+        // One that is gone is no longer among the exports, unless something took its place.
+        let gone = self.exported.iter().find(|((of, _), names)| *of == file && names.iter().any(|n| n == name || n == WHOLE && name == DEFAULT));
+        if let Some(((_, target), _)) = gone.filter(|_| found.is_empty()) {
+            found.push((Entity::Symbol(file, target.clone()), false));
         }
         found
     }
@@ -930,7 +1018,7 @@ impl<'a> Project<'a> {
         let binding = facts.scopes[0].names.get(name).cloned();
         let local = binding.as_ref().is_some_and(|b| b.local);
         let imports = binding.as_ref().map(|b| b.imports.clone()).unwrap_or_default();
-        let stars = if binding.is_none() && !is_target { facts.stars.clone() } else { Vec::new() };
+        let stars = if binding.is_none() && !is_target && facts.exports.is_empty() { facts.stars.clone() } else { Vec::new() };
         let mut found = self.follow(file, &imports, hops);
         // A deleted function is no longer bound where it was, unless something replaced it there.
         if local || (is_target && imports.is_empty()) {
@@ -1029,17 +1117,25 @@ impl<'a> Project<'a> {
                 Entity::Instance(file, class) if name == LIST => vec![(Entity::List(*file, class.clone()), false)],
                 Entity::Instance(file, class) if name == MAP => vec![(Entity::Map(*file, class.clone()), false)],
                 Entity::List(file, class) if name == EACH || name == AT => vec![(Entity::Instance(*file, class.clone()), false)],
+                Entity::Instance(file, class) if name == LATER => vec![(Entity::Later(*file, class.clone()), false)],
+                Entity::Instance(..) | Entity::Module(_) if name == AWAIT => vec![(entity.clone(), false)],
+                Entity::Later(file, class) if name == CALL || name == AWAIT => vec![(Entity::Instance(*file, class.clone()), false)],
+                Entity::Map(file, class) if name == "get" => vec![(Entity::Later(*file, class.clone()), false)],
+                Entity::List(file, class) if ["pop", "shift", "at", "find", "findLast"].contains(&name) => {
+                    vec![(Entity::Later(*file, class.clone()), false)]
+                }
+                Entity::List(..) if ["filter", "slice", "concat"].contains(&name) => vec![(entity.clone(), false)],
                 Entity::Map(file, class) if name == AT => vec![(Entity::Instance(*file, class.clone()), false)],
                 // `.values()`: the call after it changes nothing.
                 Entity::Map(file, class) if name == "values" => vec![(Entity::List(*file, class.clone()), false)],
                 Entity::List(..) if name == CALL => vec![(entity.clone(), false)],
-                Entity::List(..) | Entity::Map(..) => continue,
-                Entity::Module(_) | Entity::Instance(..) if [CALL, EACH, AT, LIST, MAP].contains(&name) => continue,
+                Entity::List(..) | Entity::Map(..) | Entity::Later(..) => continue,
+                Entity::Module(_) | Entity::Instance(..) if [CALL, EACH, AT, LIST, MAP, LATER].contains(&name) => continue,
                 Entity::Module(module) => self.member(module, name, hops),
                 Entity::Instance(file, class) => self.class_member(*file, class, name, hops).unwrap_or_default(),
                 Entity::Symbol(file, symbol) => {
                     let Some(facts) = self.load(*file) else { continue };
-                    if [EACH, AT, LIST, MAP].contains(&name) && !facts.properties.contains(symbol) {
+                    if [EACH, AT, LIST, MAP, AWAIT, LATER].contains(&name) && !facts.properties.contains(symbol) {
                         continue;
                     } else if facts.classes.contains_key(symbol) {
                         if name == CALL {
@@ -1196,17 +1292,38 @@ impl<'a> Project<'a> {
     /// The change to what runs when a class is called.
     fn constructor(&mut self, entity: &Entity) -> Option<(usize, bool)> {
         let Entity::Symbol(file, class) = entity else { return None };
-        CONSTRUCTORS.iter().find_map(|name| {
+        let script = is_script(&self.files[*file].path);
+        CONSTRUCTORS.iter().filter(|name| (**name == "constructor") == script).find_map(|name| {
             let found = self.class_member(*file, class, name, 0)?;
             self.target(&found)
         })
+    }
+
+    /// The words that lead to a changed name.
+    fn searched(&self, file: usize, name: &str) -> Vec<String> {
+        let mut words = searched(name);
+        let path = &self.files[file].path;
+        if !is_script(path) { return words; }
+        let exported = self.exported.get(&(file, name.to_owned())).cloned().unwrap_or_default();
+        let by_file = |name: &String| name == DEFAULT || name == WHOLE;
+        // `default` is in most files, and says nothing.
+        if name == DEFAULT || exported.iter().any(by_file) { words.push(script::stem(path).to_owned()); }
+        words.extend(exported);
+        words.retain(|word| !by_file(word));
+        words
     }
 
     /// What a changed name still stands for, where it was.
     fn remains(&mut self, file: usize, name: &str) -> bool {
         match name.rsplit_once('.') {
             Some((class, method)) => self.class_member(file, class, method, 0).is_some(),
-            None => !self.top_level(file, name, 0).is_empty(),
+            None => match self.exported.get(&(file, name.to_owned())).cloned() {
+                Some(names) => names.iter().all(|outside| {
+                    let itself = (Entity::Symbol(file, name.to_owned()), false);
+                    self.script_member(file, outside, 0).iter().any(|found| *found != itself)
+                }),
+                _ => !self.top_level(file, name, 0).is_empty(),
+            },
         }
     }
 }
@@ -1253,7 +1370,11 @@ pub fn impact_review_impl(repo_path: &str, old_ref: &str, new_ref: &str, depth: 
 
 fn review(repo_path: &str, old_ref: &str, new_ref: &str, depth: usize) -> Result<Value, String> {
     let rows = crate::git_source::changed_sources(repo_path, old_ref, new_ref)?;
-    let mut files: Vec<SourceFile> = crate::git_source::sources_at(repo_path, new_ref, MAX_SOURCE_BYTES, is_python)?
+    // Only a language that has a change can have users of one.
+    let changed = |language: fn(&str) -> bool| rows.iter().any(|row| row[2].as_str().is_some_and(language));
+    let (python, scripts) = (changed(is_python), changed(is_script));
+    let wanted = |path: &str| python && is_python(path) || scripts && (is_script(path) || is_config(path));
+    let mut files: Vec<SourceFile> = crate::git_source::sources_at(repo_path, new_ref, MAX_SOURCE_BYTES, wanted)?
         .into_iter().map(|(path, source)| SourceFile { path, source }).collect();
     let mut present: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
     let (mut changes, mut not_followed, mut unread) = (Vec::new(), Vec::new(), Vec::new());
@@ -1261,9 +1382,9 @@ fn review(repo_path: &str, old_ref: &str, new_ref: &str, depth: usize) -> Result
     for row in &rows {
         let field = |at: usize| row.get(at).and_then(Value::as_str).unwrap_or("");
         let (old_source, new_source, old_path, new_path) = (field(0), field(1), field(2), field(3));
-        if !is_python(old_path) {
-            // A new Python file has no earlier users; anything else is outside this version.
-            if !is_python(new_path) { other_languages.insert(new_path.to_owned()); }
+        if !is_followed(old_path) {
+            // A new file has no earlier users; another language is outside this version.
+            if !is_followed(new_path) { other_languages.insert(new_path.to_owned()); }
             continue;
         }
         if old_source.is_empty() { continue; }
@@ -1272,9 +1393,9 @@ fn review(repo_path: &str, old_ref: &str, new_ref: &str, depth: usize) -> Result
         if present.insert(old_path.to_owned()) {
             files.push(SourceFile { path: old_path.to_owned(), source: Some(String::new()) });
         }
-        let read = |source: &str| Reader::read(source)
+        let read = |path: &str, source: &str| read(path, source)
             .and_then(|facts| if facts.syntax_error { Err("syntax_error") } else { Ok(facts) });
-        let (old, new) = match (read(old_source), read(new_source)) {
+        let (old, new) = match (read(old_path, old_source), read(new_path, new_source)) {
             (Ok(old), Ok(new)) => (old, new),
             (Err(code), _) | (_, Err(code)) => {
                 // Half a file would look like deleted functions.
@@ -1284,19 +1405,23 @@ fn review(repo_path: &str, old_ref: &str, new_ref: &str, depth: usize) -> Result
         };
         let gone = moved || new_source.is_empty();
         let mut renames: Option<Vec<(String, String)>> = None;
-        let classes = old.classes.keys().filter(|name| !name.contains('.')).map(|name| (name, None));
+        let classes = old.classes.keys().filter(|name| !name.contains('.') && !name.starts_with('\0')).map(|name| (name, None));
         for (name, signature) in classes.chain(old.signatures.iter().map(|(name, s)| (name, Some(s)))) {
             let after = signature.and_then(|_| new.signatures.get(name));
             let within = name.rsplit_once('.').map(|(class, _)| class);
             // A function inside a function has no users elsewhere; a class that is gone is the change.
             if within.is_some_and(|class| gone || !new.classes.contains_key(class)) { continue; }
+            // Nor does one declared inside a block of a file.
+            if within.is_none() && !old.scopes[0].names.contains_key(name) { continue; }
             let names = &new.scopes[within.map_or(0, |class| new.classes[class].scope)].names;
             let (change, now) = if gone {
                 let there = after.is_some() || signature.is_none() && new.classes.contains_key(name);
                 let now = (moved && there).then(|| Now { file: new_path.to_owned(), name: name.clone() });
                 (ChangeKind::Deleted, now)
             } else if !names.contains_key(last(name)) {
-                let renames = renames.get_or_insert_with(|| renamed(old_source, new_source, old_path));
+                let renames = renames.get_or_insert_with(|| {
+                    if is_script(old_path) { same_code(&old, &new) } else { renamed(old_source, new_source, old_path) }
+                });
                 let sibling = |new_name: &str| within.map_or(new_name.to_owned(), |class| format!("{class}.{new_name}"));
                 let known = |facts: &Facts, name: &str| match signature {
                     Some(_) => facts.signatures.contains_key(name),
@@ -1315,8 +1440,8 @@ fn review(repo_path: &str, old_ref: &str, new_ref: &str, depth: usize) -> Result
             if changes.len() == MAX_CHANGES {
                 not_followed.push(json!({"file": old_path, "name": name, "reason": "too_many_changes"}));
             } else {
-                changes.push(Change { file: old_path.to_owned(), name: name.clone(), change, now,
-                    kind: signature.is_none().then_some("class") });
+                let kind = signature.is_none().then(|| old.owners.iter().find(|o| o.name == *name).map_or("class", |o| o.kind));
+                changes.push(Change { file: old_path.to_owned(), name: name.clone(), change, now, exported: exported_as(&old, name), kind });
             }
         }
     }
@@ -1329,6 +1454,23 @@ fn review(repo_path: &str, old_ref: &str, new_ref: &str, depth: usize) -> Result
     }
     result["other_languages"] = json!(other_languages);
     Ok(result)
+}
+
+/// The names a file exports something as.
+fn exported_as(facts: &Facts, name: &str) -> Vec<String> {
+    facts.exports.iter().filter(|(_, exports)| exports.iter().any(|e| matches!(e, Export::Local(local) if local == name)))
+        .map(|(outside, _)| outside.clone()).collect()
+}
+
+/// Old and new name of the functions whose code stayed the same under another name, where only one
+/// function has that code.
+fn same_code(old: &Facts, new: &Facts) -> Vec<(String, String)> {
+    let only = |facts: &Facts, body: &str| facts.bodies.values().filter(|b| *b == body).count() == 1;
+    old.bodies.iter().filter(|(name, body)| !new.bodies.contains_key(*name) && only(old, body)).filter_map(|(name, body)| {
+        let (other, _) = new.bodies.iter().find(|(other, b)| *b == body && !old.bodies.contains_key(*other))?;
+        (only(new, body) && name.rsplit_once('.').map(|n| n.0) == other.rsplit_once('.').map(|n| n.0))
+            .then(|| (last(name).to_owned(), last(other).to_owned()))
+    }).collect()
 }
 
 /// Old and new name of the functions, methods and classes the diff engine reports as renamed.
@@ -1354,6 +1496,7 @@ pub fn impact_graph_impl(request_json: &str) -> Result<Value, String> {
 /// A function whose users are looked for.
 struct Point {
     id: String,
+    file: String,
     name: String,
     /// It can no longer be imported, so an import or export of it fails by itself.
     gone: bool,
@@ -1361,6 +1504,12 @@ struct Point {
 
 /// Steps from the change, the node that is used, the node that uses it, and how.
 type Edge = (usize, String, String, &'static str);
+
+/// Whether an exported object or class holds a changed method, so that importing it is a way there.
+fn targets_within(project: &Project, found: &Found) -> bool {
+    found.iter().any(|(entity, _)| matches!(entity, Entity::Symbol(file, name)
+        if project.targets.keys().any(|(of, target)| of == file && target.rsplit_once('.').is_some_and(|(class, _)| class == name))))
+}
 
 /// Add everything that uses `points`, which `project.targets` refers to by position. Returns how
 /// many places share only the name of each.
@@ -1376,12 +1525,15 @@ fn users(
     loop {
         let before = (names.len(), selected.len());
         for (index, file) in files.iter().enumerate() {
-            if selected.contains(&index) || !is_python(&file.path) { continue; }
+            if selected.contains(&index) || !is_followed(&file.path) { continue; }
             if !file.source.as_deref().is_none_or(|source| mentions(source, &names)) { continue; }
             selected.insert(index);
             let Some(facts) = project.load(index) else { continue };
             let aliases: Vec<(String, Vec<Import>)> = facts.scopes.iter().flat_map(|scope| &scope.names)
-                .filter(|(local, b)| b.imports.iter().any(|i| i.name.as_ref().is_some_and(|n| n != *local)))
+                .filter(|(local, b)| b.imports.iter().any(|i| match &i.name {
+                    Some(name) => name != *local,
+                    None => is_script(&file.path) && !local.starts_with('\0'),
+                }))
                 .map(|(local, b)| (local.clone(), b.imports.clone())).collect();
             for (local, imports) in aliases {
                 let found = project.follow(index, &imports, 0);
@@ -1390,6 +1542,19 @@ fn users(
                     || constructors && found.iter().any(|(entity, _)| project.constructor(entity).is_some())
                 {
                     names.insert(local);
+                }
+            }
+            // Others import it by the name it is exported as. For a default export that is any
+            // name, so they are found by the file they load.
+            let exports: Vec<String> = project.load(index).map(|f| f.exports.keys().cloned().collect()).unwrap_or_default();
+            for name in exports {
+                project.fuel = FUEL;
+                let found = project.script_member(index, &name, 0);
+                if project.target(&found).is_some()
+                    || constructors && found.iter().any(|(entity, _)| project.constructor(entity).is_some())
+                    || name == WHOLE && targets_within(project, &found)
+                {
+                    names.insert(if name == DEFAULT || name == WHOLE { script::stem(&file.path).to_owned() } else { name });
                 }
             }
             // `run = cart.add` gives it a second name as well.
@@ -1433,6 +1598,8 @@ fn users(
             }
             let own = at.path.iter().rposition(|part| part == CALL || part == AT).unwrap_or(0) + 1;
             for (count, point) in name_only.iter_mut().zip(points) {
+                // Another language has no way to mean it.
+                if is_script(&files[index].path) != is_script(&point.file) { continue; }
                 let name = last(&point.name);
                 *count += usize::from(!name.starts_with("__") && at.path[own..].iter().any(|part| part == name));
             }
@@ -1479,11 +1646,16 @@ fn graph(request: &Request) -> Result<Value, String> {
         return Err("impact_graph was sent the same path twice".to_owned());
     }
     let mut not_followed = Vec::new();
+    for change in request.changes.iter().filter(|c| is_script(&c.file) && c.change != ChangeKind::Signature) {
+        let Some(&file) = by_path.get(change.file.as_str()) else { continue };
+        let names = if change.exported.is_empty() { vec![change.name.clone()] } else { change.exported.clone() };
+        project.exported.insert((file, change.name.clone()), names);
+    }
     // A deleted file is sent with an empty source: its users still import the module it was.
     let mut names = BTreeSet::new();
     let mut targets = HashMap::new();
     for (index, change) in request.changes.iter().enumerate() {
-        let reason = if !is_python(&change.file) {
+        let reason = if !is_followed(&change.file) {
             "unsupported_language"
         } else if let Some(&file) = by_path.get(change.file.as_str()) {
             let class = change.name.rsplit_once('.').map(|(class, _)| class);
@@ -1492,14 +1664,14 @@ fn graph(request: &Request) -> Result<Value, String> {
                 not_followed.push(json!({"file": change.file, "name": change.name, "reason": "unknown_class"}));
                 continue;
             }
-            if special(&change.name) {
+            if is_python(&change.file) && special(&change.name) {
                 not_followed.push(json!({"file": change.file, "name": change.name, "reason": "special_method"}));
             }
             // Gone from here but still importable from here, through a re-export: nobody notices.
             let kept = change.change != ChangeKind::Signature && project.remains(file, &change.name);
             if !kept {
                 targets.insert((file, change.name.clone()), index);
-                names.extend(searched(&change.name));
+                names.extend(project.searched(file, &change.name));
             }
             continue;
         } else {
@@ -1513,6 +1685,7 @@ fn graph(request: &Request) -> Result<Value, String> {
     let mut edges: BTreeMap<Edge, BTreeSet<usize>> = BTreeMap::new();
     let mut points: Vec<Point> = request.changes.iter().map(|change| Point {
         id: format!("{}::{}", change.file, change.name),
+        file: change.file.clone(),
         name: change.name.clone(),
         gone: change.change != ChangeKind::Signature,
     }).collect();
@@ -1526,7 +1699,7 @@ fn graph(request: &Request) -> Result<Value, String> {
             let (file, name) = (node["file"].as_str().unwrap_or(""), node["name"].as_str().unwrap_or(""));
             // Code at the top of a file has no name to be used by.
             if name.is_empty() { continue; }
-            if special(name) {
+            if is_python(file) && special(name) {
                 not_followed.push(json!({"file": file, "name": name, "reason": "special_method"}));
             }
             let followed = node["kind"] == "method" || node["kind"] == "function" && !name.contains('.');
@@ -1542,15 +1715,15 @@ fn graph(request: &Request) -> Result<Value, String> {
         }
         if next.is_empty() { break; }
         points = next.iter().map(|(file, name)| Point {
-            id: format!("{}::{name}", request.files[*file].path), name: name.clone(), gone: false,
+            id: format!("{}::{name}", request.files[*file].path), file: request.files[*file].path.clone(), name: name.clone(), gone: false,
         }).collect();
-        let names = next.iter().flat_map(|(_, name)| searched(name)).collect();
+        let names = next.iter().flat_map(|(file, name)| project.searched(*file, name)).collect();
         project.targets = next.into_iter().enumerate().map(|(at, key)| (key, at)).collect();
         users(&mut project, &points, names, step, &mut nodes, &mut edges);
     }
     for (index, change) in request.changes.iter().enumerate() {
         let Some(&file) = by_path.get(change.file.as_str()) else { continue };
-        if !is_python(&change.file) || change.name.is_empty() { continue; }
+        if !is_followed(&change.file) || change.name.is_empty() { continue; }
         let owner = project.load(file).and_then(|f| f.owners.iter().find(|o| o.name == change.name));
         let line = owner.map(|o| o.line);
         // One that is gone is described by the change.
@@ -1564,7 +1737,7 @@ fn graph(request: &Request) -> Result<Value, String> {
         let code = match read {
             Some(Err(code)) => *code,
             Some(Ok(facts)) if facts.syntax_error => "syntax_error",
-            None if file.source.is_none() && is_python(&file.path) => "unreadable",
+            None if file.source.is_none() && is_followed(&file.path) => "unreadable",
             _ => return None,
         };
         Some(json!({"path": file.path, "code": code}))
@@ -1587,6 +1760,8 @@ fn graph(request: &Request) -> Result<Value, String> {
 }
 
 #[cfg(test)]
+mod script_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1597,7 +1772,7 @@ mod tests {
     }
 
     /// Each edge as `affected reason lines`.
-    fn edges(graph: &Value) -> Vec<String> {
+    pub(super) fn edges(graph: &Value) -> Vec<String> {
         graph["edges"].as_array().unwrap().iter()
             .map(|e| format!("{} {} {}", e["affected"].as_str().unwrap(), e["reason"].as_str().unwrap(), e["lines"]))
             .collect()
@@ -1940,6 +2115,14 @@ mod tests {
     }
 
     /// Commit `before`, then put `after` in the working tree (`None` removes a file).
+    /// The impact of an uncommitted change.
+    pub(super) fn git_review(before: &[(&str, &str)], after: &[(&str, Option<&str>)]) -> Value {
+        let dir = repository(before, after);
+        let found = impact_review_impl(dir.to_str().unwrap(), "HEAD", "", 1).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        found
+    }
+
     fn repository(before: &[(&str, &str)], after: &[(&str, Option<&str>)]) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("idf_impact_{}", uuid::Uuid::new_v4()));
         let write = |path: &str, source: &str| {
@@ -1967,8 +2150,8 @@ mod tests {
         let after = "def grand_total(rows):\n    kept = [r for r in rows if r]\n    return sum(kept)\n\
             def tax(x, rate): return x\ndef same(a: str): return a + a\nclass Cart:\n    def add(self, n): ...\n";
         let app = "from price import total, tax, old, same\ndef bill(): return total([]), tax(1), old(), same(1)\n";
-        let dir = repository(&[("price.py", price), ("app.py", app), ("a.ts", "1")],
-            &[("price.py", Some(after)), ("a.ts", Some("2"))]);
+        let dir = repository(&[("price.py", price), ("app.py", app), ("a.go", "1")],
+            &[("price.py", Some(after)), ("a.go", Some("2"))]);
         let path = dir.to_str().unwrap();
         let check = |found: &Value| {
             let changed: Vec<String> = found["nodes"].as_array().unwrap().iter().filter(|n| !n["change"].is_null())
@@ -1977,7 +2160,7 @@ mod tests {
                 "total renamed {\"file\":\"price.py\",\"name\":\"grand_total\"}"], "{found:#}");
             assert_eq!(edges(found).iter().filter(|e| e.starts_with("app.py::bill import")).count(), 3);
             assert_eq!(found["not_followed"], json!([]));
-            assert_eq!(found["other_languages"], json!(["a.ts"]));
+            assert_eq!(found["other_languages"], json!(["a.go"]));
             assert_eq!(found["status"], "complete");
         };
         check(&impact_review_impl(path, "HEAD", "", 1).unwrap());
@@ -2048,7 +2231,7 @@ mod tests {
         let request = json!({"changes": [
             {"file": "price.py", "name": "total", "change": "signature"},
             {"file": "price.py", "name": "Cart.add", "change": "deleted"},
-            {"file": "price.ts", "name": "total", "change": "deleted"},
+            {"file": "price.go", "name": "total", "change": "deleted"},
             {"file": "gone.py", "name": "f", "change": "deleted"},
         ], "files": [{"path": "price.py", "source": "def total(): ...\n"}, {"path": "locked.py", "source": null},
             {"path": "deep.py", "source": deep}, {"path": "broken.py", "source": "from price import total\ndef (:\n"},
