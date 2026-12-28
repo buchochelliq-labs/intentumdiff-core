@@ -212,6 +212,12 @@ Not seen: names built at run time (`getattr`), a quoted annotation as a use of i
 gaining or losing a base, a function that is only no longer exported, and an override that no longer matches the method it overrides. A
 method called on something whose class the source does not state counts in `name_only_matches`.
 
+### Model Context Protocol server (core #86)
+
+`mcp_answer(message, root, wasm_dir)` answers one JSON-RPC message of an MCP client, for a binding that serves agents itself.
+The result is the reply as one line of JSON, or null when the message needs none. `root` is the project; no tool can name another.
+Nothing is kept between calls. [MCP.md](MCP.md) describes the tools.
+
 ### Incomplete-source review (core #21)
 
 `parse_errors_present(source, tree_json, language)` returns a boolean. It examines

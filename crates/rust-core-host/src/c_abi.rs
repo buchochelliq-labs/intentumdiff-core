@@ -440,6 +440,11 @@ pub fn dispatch(name: &str, args: &[Value]) -> String {
         "impact_graph" => {
             crate::impact_graph::impact_graph_impl(arg_str(args, 0, "request_json")?).map(|v| v.to_string())
         }
+        "mcp_answer" => Ok(crate::mcp::mcp_answer_impl(
+            arg_str(args, 0, "message")?,
+            arg_str(args, 1, "root")?,
+            arg_str(args, 2, "wasm_dir")?,
+        ).to_string()),
         "impact_review" => crate::impact_graph::impact_review_impl(
             arg_str(args, 0, "repo_path")?,
             arg_str(args, 1, "old_ref")?,
@@ -1990,6 +1995,15 @@ mod tests {
         assert_eq!(response["result"]["places"], json!(["other_symbol", "unconfirmed"]));
         let env = call("live_handle_request", json!(["", "HEAD", "{\"op\": \"rename_check\"}", 6]));
         assert!(env.to_string().contains("invalid_request"), "{env}");
+    }
+
+    #[test]
+    fn mcp_answer_dispatches() {
+        let env = call("mcp_answer", json!([r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#, ".", ""]));
+        assert_eq!(env["result"], json!({"jsonrpc": "2.0", "id": 1, "result": {}}).to_string(), "{env}");
+        let note = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+        assert_eq!(call("mcp_answer", json!([note, ".", ""])), json!({"ok": true, "result": null}));
+        assert_eq!(call("mcp_answer", json!([]))["ok"], false);
     }
 
     #[test]

@@ -2,6 +2,9 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- **Coding agents can ask IntentumDiff about a change (#86).** `intentumdiff mcp` is a Model Context Protocol server with four
+  tools that only read: `review_changes`, `review_edit`, `find_broken_uses` and `find_uses`. It speaks protocol 2026-07-28 and the
+  earlier ones that open with `initialize`. `mcp_answer` serves the same to a binding. See [MCP.md](docs/MCP.md).
 - **The impact graph follows JavaScript and TypeScript (#378)**, JSX included, in `intentumdiff impact`, `impact_review`,
   `impact_graph` and the live operation. Imports, re-exports, default exports, CommonJS, `tsconfig` paths and the repository's own
   packages are followed. On five projects it linked every use of a function that TypeScript finds, and most uses of methods. See [the evidence](docs/evidence/2026-12-28-impact-typescript/README.md). The engine now has the TypeScript grammar

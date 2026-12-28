@@ -18,12 +18,15 @@ binding over the code here: bindings do zero functional work.
 ![A rename, a changed signature and three behavior edits in one file, told apart](docs/media/cli-review.png)
 
 It also follows a change to the code it affects, including files the change did not touch
-(Python for now):
+(Python, JavaScript and TypeScript):
 
 ![A renamed function: one import that will fail and three more places to check](docs/media/cli-impact.png)
 
 Both are recordings of the released Python package, which is a thin layer over this engine.
 [tools/record-demo](tools/record-demo/README.md) regenerates them.
+
+A coding agent can ask the same questions: `intentumdiff mcp` is a
+[Model Context Protocol](https://modelcontextprotocol.io) server that only reads. See [MCP.md](docs/MCP.md).
 
 ## How accurate it is
 

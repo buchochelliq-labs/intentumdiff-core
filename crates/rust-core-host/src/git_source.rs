@@ -475,6 +475,27 @@ pub(crate) fn changed_sources(
         .collect()
 }
 
+/// The path of every file that differs, those that are not text included, which
+/// [`changed_sources`] leaves out. Same sentinels.
+pub(crate) fn changed_paths(repo_path: &str, old_ref: &str, new_ref: &str) -> Result<Vec<String>, String> {
+    let listed = if new_ref == ":unpushed" {
+        run_git(repo_path, ["diff", "--name-status", "-z", "@{u}", "HEAD"], None)
+    } else {
+        let old_sha = resolve_commit(repo_path, old_ref)?;
+        match new_ref {
+            "" => run_git(repo_path, ["diff", "--name-status", "-z", &old_sha], None),
+            ":staged" => run_git(repo_path, ["diff", "--cached", "--name-status", "-z", &old_sha], None),
+            _ => run_git(repo_path, ["diff", "--name-status", "-z", &old_sha, &resolve_commit(repo_path, new_ref)?], None),
+        }
+    }?;
+    let mut paths: Vec<String> = parse_name_status_z(&listed)?.into_iter().map(|(_, _, path)| path).collect();
+    if new_ref.is_empty() {
+        let untracked = run_git(repo_path, ["ls-files", "--others", "--exclude-standard", "-z"], None)?;
+        paths.extend(untracked.split(|b| *b == 0).filter(|path| !path.is_empty()).map(|path| String::from_utf8_lossy(path).into_owned()));
+    }
+    Ok(paths)
+}
+
 /// Internal: the commit-to-commit changed sources as JSON values. (The native review handler
 /// uses the FULL `changed_sources` dispatcher above so working-tree reviews work; this focused
 /// commit-to-commit form remains for callers with explicit refs.)
