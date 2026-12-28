@@ -741,7 +741,7 @@ pub fn live_diff_contents_impl(
 /// even if the CST hashes match, `async for` -> `for` must not be certified.
 /// Every leaf token (including anonymous punctuation and keywords) is preserved;
 /// only tree-sitter-confirmed comments are trivia. Invalid parses fail closed.
-fn python_significant_tokens(source: &str) -> Result<Vec<(String, String)>, String> {
+pub(crate) fn python_significant_tokens(source: &str) -> Result<Vec<(String, String)>, String> {
     fn collect(
         node: tree_sitter::Node<'_>,
         bytes: &[u8],
@@ -760,8 +760,13 @@ fn python_significant_tokens(source: &str) -> Result<Vec<(String, String)>, Stri
             out.push((node.kind().to_owned(), token.to_owned()));
             return Ok(());
         }
+        // `[1, 2,]` is `[1, 2]`. A comma in a subscript or after the only item of a tuple counts.
+        let trailing_comma = matches!(node.kind(), "list" | "set" | "dictionary" | "argument_list" | "parameters")
+            || (node.kind() == "tuple" && node.named_child_count() > 1);
+        let last = node.child_count().saturating_sub(1);
         let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
+        for (index, child) in node.children(&mut cursor).enumerate() {
+            if trailing_comma && child.kind() == "," && index + 1 == last { continue; }
             collect(child, bytes, out)?;
         }
         Ok(())

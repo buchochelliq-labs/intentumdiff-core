@@ -354,11 +354,38 @@ fn drop_checks_without_their_code(found: &mut Vec<Directive>, other_source: &str
     if found.iter().all(|item| item.code.is_none()) {
         return;
     }
-    // A Python directive shares the line with its code, so compare the part before any `#`.
-    let other: std::collections::HashSet<String> = lines(other_source)
-        .flat_map(|(_, line)| [collapse(line), collapse(line.split('#').next().unwrap_or_default())])
+    // Other quotes, spaces or line breaks are not reported as an edit, so such code is the same.
+    let key = |line: &str| -> String {
+        line.chars().filter(|ch| !ch.is_whitespace()).map(|ch| if ch == '\'' { '"' } else { ch }).collect()
+    };
+    let closed = |code: &str| code.replace(",]", "]").replace(",)", ")").replace(",}", "}");
+    // A directive can share the line with its code, so compare the part before the comment too.
+    let other: Vec<[String; 2]> = lines(other_source)
+        .map(|(_, line)| [key(line), key(line.split('#').next().unwrap_or_default())])
         .collect();
-    found.retain(|item| item.code.as_ref().is_none_or(|code| other.contains(code)));
+    let exists = |code: &str| {
+        // A line of brackets alone is no code whose edit could be reported.
+        let brackets = !code.is_empty() && code.chars().all(|ch| ch.is_ascii_punctuation());
+        if brackets || other.iter().flatten().any(|line| line == code) {
+            return true;
+        }
+        let code = closed(code);
+        // The formatter may have wrapped the line: do the lines from here on spell it?
+        (0..other.len()).filter(|&at| !other[at][1].is_empty() && code.starts_with(&other[at][1])).any(|at| {
+            let mut joined = String::new();
+            for [_, line] in &other[at..] {
+                joined.push_str(line);
+                if closed(&joined) == code {
+                    return true;
+                }
+                if joined.len() > code.len() * 2 + 2 {
+                    break;
+                }
+            }
+            false
+        })
+    };
+    found.retain(|item| item.code.as_ref().is_none_or(|code| exists(&key(code))));
 }
 
 fn both(old_source: &str, new_source: &str, language: &str) -> (Vec<Directive>, Vec<Directive>) {
@@ -370,6 +397,12 @@ fn both(old_source: &str, new_source: &str, language: &str) -> (Vec<Directive>, 
 
 fn labels(found: &[Directive]) -> Vec<(&'static str, &str)> {
     found.iter().map(|item| (item.node_type, item.label.as_str())).collect()
+}
+
+/// As `unchanged`, but a check directive that left with its line counts too: for a proof, which
+/// has no edit of that line to report.
+pub(crate) fn all_unchanged(old_source: &str, new_source: &str, language: &str) -> bool {
+    labels(&find(old_source, language)) == labels(&find(new_source, language))
 }
 
 /// Whether the two sources give their tools the same instructions, in the same order.

@@ -291,7 +291,7 @@ fn configured_language(language: &str) -> bool {
     )
 }
 
-fn tokens(source: &str, language: &str) -> Option<Vec<String>> {
+pub(crate) fn tokens(source: &str, language: &str) -> Option<Vec<String>> {
     use crate::operator_tokens::{comment_styles, CommentStyle};
     // Equivalence needs a known lexical dialect. Other grammars still retain
     // their hash evidence, but this comparison must not guess at their comments.

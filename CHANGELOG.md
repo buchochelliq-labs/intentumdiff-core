@@ -5,6 +5,7 @@
 - **A whole project can be reviewed without git (#345).** `intentumdiff tree old new` compares two folders,
   and `intentumdiff pairs` reviews a list of file pairs from any version control system. Both give the output of
   `intentumdiff git --json`, moves between files included. See [CLI_JSON_SCHEMA.md](docs/CLI_JSON_SCHEMA.md).
+  `render_cli_commit_review` gives a binding the same output, so that its commands print what these do.
 - **A MetaForge block moved to another file is reported as a move (#345)**, in git reviews too: "'users' moved
   from 'a.mfl' to 'b.mfl'", with the kind of block (`table`, `entity`). It is matched by kind and name, so a
   deleted table is not matched with a new entity of the same name.
@@ -30,6 +31,10 @@
 - **Another spelling of the same value is `equivalent` (#50)**: `1.0` and `1e0` in Python, JavaScript and TypeScript, `0xff` and
   `255` in C, C++, C#, Go, Java and Rust too, and `"\u0061"` and `"a"` in JavaScript, TypeScript and JSON. Values are compared
   exactly: `9007199254740992` and `9007199254740993`, `1` and `1.0` in Python, and `-0` and `0` are still changes.
+- **A file that a formatter changed is `equivalent` (#50)**: other quotes or another spelling of a number, together with other
+  spacing, as Black writes Python. Python files with such an edit were "incomplete", as were all Python files in which only quotes changed.
+- **Removing a `# type: ignore` or `@ts-ignore` is reported when its line only got other quotes or spaces.** It was hidden, because the
+  edit of the line was expected to be reported.
 - DAX: spaces and comments inside an expression are layout, so `SUM(T[a])` to `SUM( T[a] )` is no change.
 - The Rust tests run the edit matrix for all 75 languages instead of 4 (#23), and TSX, WAST and Databricks have a test file of
   their own (#28).

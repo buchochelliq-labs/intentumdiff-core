@@ -609,52 +609,10 @@ fn run_git(
 
 /// Print a review of many files: the whole of it as JSON, or a line per file.
 fn print_review(raw: &str, file: Option<&str>, opts: &DiffOpts) -> Result<(), String> {
-    let result: serde_json::Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
-
-    if let Some(reason) = result.get("fallback").and_then(|v| v.as_str()) {
-        return Err(format!("the native engine did not produce a review: {reason}"));
-    }
-    let commit_diff = result.get("commit_diff").unwrap_or(&result);
-    for path in result["metadata"]["binary_files"].as_array().into_iter().flatten() {
-        eprintln!("not reviewed, not a text file: {}", path.as_str().unwrap_or_default());
-    }
-
-    if opts.json {
-        println!("{}", serde_json::to_string_pretty(commit_diff).map_err(|e| e.to_string())?);
-        return Ok(());
-    }
-
-    // Parked-rich plain summary: per-file change counts + cross-file / guardrail totals.
-    let empty = Vec::new();
-    let file_diffs = commit_diff.get("file_diffs").and_then(|v| v.as_array()).unwrap_or(&empty);
-    let filename_of = |d: &serde_json::Value| -> String {
-        d.get("new_filename")
-            .or_else(|| d.get("old_filename"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("<unknown>")
-            .to_owned()
-    };
-    let mut total = 0usize;
-    let mut shown = 0usize;
-    for d in file_diffs {
-        let name = filename_of(d);
-        if let Some(f) = file {
-            if name != f && d.get("old_filename").and_then(|v| v.as_str()) != Some(f) {
-                continue;
-            }
-        }
-        let n = d.get("changes").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
-        total += n;
-        shown += 1;
-        println!("{name}: {n} change(s)");
-    }
-    let cross = commit_diff.get("cross_file_changes").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
-    let guardrails = commit_diff.get("guardrail_violations").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
-    println!(
-        "{shown} file(s), {total} change(s){}{}",
-        if cross > 0 { format!(", {cross} cross-file change(s)") } else { String::new() },
-        if guardrails > 0 { format!(", {guardrails} guardrail violation(s)") } else { String::new() },
-    );
+    let review: serde_json::Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    let output = intentumdiff_rust_core::cli_presentation::commit_review_output(&review, file, opts.json)?;
+    eprint!("{}", output.stderr);
+    print!("{}", output.stdout);
     Ok(())
 }
 

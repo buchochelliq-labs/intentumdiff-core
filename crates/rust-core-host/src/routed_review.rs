@@ -99,10 +99,22 @@ pub fn complete(request: &Value) -> Result<Value, String> {
             ignored = specific;
         }
         if changes.is_empty() && !style && proof.is_none() {
+            let old_tree = serde_json::from_value(request["old_tree"].clone()).map_err(|e| format!("old tree: {e}"))?;
+            let new_tree = serde_json::from_value(request["new_tree"].clone()).map_err(|e| format!("new tree: {e}"))?;
             style = old_source == new_source || crate::opaque_payload::trees_equivalent(
-                &serde_json::from_value(request["old_tree"].clone()).map_err(|e| format!("old tree: {e}"))?,
-                &serde_json::from_value(request["new_tree"].clone()).map_err(|e| format!("new tree: {e}"))?,
-                Some((old_source, new_source, language)));
+                &old_tree, &new_tree, Some((old_source, new_source, language)));
+            if !style {
+                proof = crate::invariance_groups::literal_respelling_proof(&old_tree, &new_tree, old_source, new_source, language)
+                    .map(|rule| json!(rule));
+            }
+        }
+        // A Python literal written another way is style only, with the same evidence on every route.
+        if language == "python" && changes.is_empty() {
+            if let Some(rule) = proof.as_ref().and_then(Value::as_str).filter(|rule|
+                [crate::literal_values::VALUE_RESPELLING_RULE, crate::invariance_groups::STRING_QUOTE_RESPELLING_RULE].contains(rule)) {
+                style = true;
+                groups.retain(|group| group["rule_id"] != rule);
+            }
         }
         // Suppression alone is not proof of equivalence. Never fabricate style evidence
         // for different source trees merely because no changes survived refinement.
@@ -115,7 +127,7 @@ pub fn complete(request: &Value) -> Result<Value, String> {
         }
         let mut metadata = json!({});
         if !ignored.is_empty() { metadata["ignored_style_changes"] = json!(ignored); }
-        if fin["no_surviving_changes"] == true || (changes.is_empty() && !style && old_source != new_source) {
+        if !style && (fin["no_surviving_changes"] == true || (changes.is_empty() && old_source != new_source)) {
             metadata["no_surviving_changes"] = json!(true);
         }
         // A suppressor that proved equivalence names its rule; completeness reads it (#252).

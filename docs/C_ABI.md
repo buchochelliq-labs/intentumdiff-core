@@ -720,6 +720,11 @@ not rich markup, and terminal controls are escaped.
 `graph` (from `impact_review` or `impact_graph`), `width` and `color`. It shows lines counting from
 1 and says what was not followed.
 
+`render_cli_commit_review(request_json: str) -> str` gives what `tree`, `pairs` and `git` print for a review of
+many files, as `{"stdout", "stderr"}`. The request holds `review` (the whole answer of `review_trees`,
+`review_file_pairs` or `live_handle_review`), and optionally `json` (print the review as JSON) and `file` (only the
+line of that file). A review with `fallback` is an error.
+
 ### Compatibility-only diff configuration (0.0.2)
 
 The shared Rust diff configuration accepts the following compatibility fields only at
