@@ -2398,12 +2398,37 @@ fn plain_quoted_body(raw: &str) -> Option<(char, &str)> {
 
 /// Whether two sources differ ONLY by the quote spelling of plain string literals (at
 /// least one). Both trees must have identical shape and types, every respelled `string`
-/// node must hold the same plain body under the other quote, and every byte outside the
-/// literal spans must be identical, so nothing the tree omits is hidden by this proof.
+/// node must hold the same plain body under the other quote, and the text outside the
+/// literal spans must be identical but for its layout and comments, so nothing the tree
+/// omits is hidden by this proof.
 #[cfg(test)]
 pub(crate) fn string_quote_respelling_equivalent(old_tree: &SemanticNode, new_tree: &SemanticNode,
     old_source: &str, new_source: &str, language: &str) -> bool {
     literal_respelling_proof(old_tree, new_tree, old_source, new_source, language) == Some(STRING_QUOTE_RESPELLING_RULE)
+}
+
+/// Whether the new source differs from the old in its layout alone, once its literals have their
+/// old spelling again. *new_pieces* is the text around them.
+fn layout_differs_only(old_source: &str, old_spans: &[(usize, usize)], new_pieces: &[&str], language: &str) -> bool {
+    if old_spans.len() + 1 != new_pieces.len() {
+        return false;
+    }
+    let mut respelled = new_pieces[0].to_owned();
+    for (&(start, end), piece) in old_spans.iter().zip(&new_pieces[1..]) {
+        respelled.push_str(&old_source[start..end]);
+        respelled.push_str(piece);
+    }
+    if !directives::unchanged(old_source, &respelled, language) {
+        return false;
+    }
+    if language == "python" {
+        let tokens = crate::live_server::python_significant_tokens;
+        return matches!((tokens(old_source), tokens(&respelled)), (Ok(old), Ok(new)) if old == new);
+    }
+    match (opaque_payload::tokens(old_source, language), opaque_payload::tokens(&respelled, language)) {
+        (Some(old), Some(new)) => old == new,
+        _ => crate::unparsed_text::same_file(old_source, &respelled, language),
+    }
 }
 
 /// The rule that proves two sources equal but for the spelling of literals: their quotes, or
@@ -2466,7 +2491,7 @@ pub(crate) fn literal_respelling_proof(old_tree: &SemanticNode, new_tree: &Seman
         pieces.push(source.get(at..)?);
         Some(pieces)
     }
-    matches!((outside(old_source, &mut w.old_spans), outside(new_source, &mut w.new_spans)),
-        (Some(a), Some(b)) if a == b)
+    let (old_pieces, new_pieces) = (outside(old_source, &mut w.old_spans)?, outside(new_source, &mut w.new_spans)?);
+    (old_pieces == new_pieces || layout_differs_only(old_source, &w.old_spans, &new_pieces, language))
         .then_some(if w.values == 0 { STRING_QUOTE_RESPELLING_RULE } else { literal_values::VALUE_RESPELLING_RULE })
 }

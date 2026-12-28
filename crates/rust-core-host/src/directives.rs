@@ -354,11 +354,15 @@ fn drop_checks_without_their_code(found: &mut Vec<Directive>, other_source: &str
     if found.iter().all(|item| item.code.is_none()) {
         return;
     }
-    // A Python directive shares the line with its code, so compare the part before any `#`.
+    // Other quotes or spaces are not reported as an edit, so such a line is still the same line.
+    let key = |line: &str| -> String {
+        line.chars().filter(|ch| !ch.is_whitespace()).map(|ch| if ch == '\'' { '"' } else { ch }).collect()
+    };
+    // A directive can share the line with its code, so compare the part before the comment too.
     let other: std::collections::HashSet<String> = lines(other_source)
-        .flat_map(|(_, line)| [collapse(line), collapse(line.split('#').next().unwrap_or_default())])
+        .flat_map(|(_, line)| [key(line), key(line.split('#').next().unwrap_or_default())])
         .collect();
-    found.retain(|item| item.code.as_ref().is_none_or(|code| other.contains(code)));
+    found.retain(|item| item.code.as_ref().is_none_or(|code| other.contains(&key(code))));
 }
 
 fn both(old_source: &str, new_source: &str, language: &str) -> (Vec<Directive>, Vec<Directive>) {

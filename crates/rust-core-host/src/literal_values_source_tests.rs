@@ -71,3 +71,57 @@ fn an_equal_spelling_says_where_it_is_and_what_its_value_is() {
         assert_eq!(meta["new_span"], serde_json::json!([4, 4 + new.len()]));
     }
 }
+
+/// The certified route reads Python without the parser component, which the other tests use.
+fn certified_python(old: &str, new: &str) -> Value {
+    diff_python_sources_final_impl(old, new, "a.py", "a.py", "", "{}", COMPLETE, true, None,
+        PYTHON_PARSER_BACKEND_NATIVE, "modified").expect("certified diff")
+}
+
+#[test]
+fn an_equal_python_literal_is_style_only_on_every_route() {
+    for (old, new) in [("1", "0x1"), ("1_000", "1000"), ("1.0", "1e0"), ("'a'", "\"a\""), (r#""\u0061""#, "'a'")] {
+        let (old, new) = (format!("def f():\n    return {old}\n"), format!("def f():\n    return {new}\n"));
+        let component = review("a.py", &old, &new);
+        let certified = certified_python(&old, &new);
+        for (route, diff) in [("component", component), ("certified", certified)] {
+            assert_eq!(diff["changes"], serde_json::json!([]), "{route} {old} {new}");
+            assert_eq!(diff["completeness"], "equivalent", "{route} {old} {new}: {diff}");
+            assert_eq!(diff["is_style_only"], true, "{route} {old} {new}: {diff}");
+            assert!(diff["metadata"].get("no_surviving_changes").is_none(), "{route} {old} {new}: {diff}");
+        }
+    }
+    let changed = certified_python("x = [1, 2]\n", "x = [0x1, 3]\n");
+    assert_eq!(changed["changes"].as_array().unwrap().len(), 1, "{changed}");
+    assert_eq!(changed["is_style_only"], false);
+}
+
+#[test]
+fn a_formatter_that_changes_quotes_and_layout_gives_an_equivalent_file() {
+    for (old, new) in [
+        ("f('a',1)\n", "f(\"a\", 1)\n"), ("x = 'a'  # c\n", "x = \"a\"  # d\n"),
+        ("def f(a='x'):\n  return {'k':a}\n", "def f(a=\"x\"):\n    return {\"k\": a}\n"),
+        ("x = ['a','b']\n", "x = [\n    \"a\",\n    \"b\",\n]\n"), ("x = 0XFF;y = 1\n", "x = 0xFF; y = 1\n"),
+    ] {
+        for (route, diff) in [("component", review("a.py", old, new)), ("certified", certified_python(old, new))] {
+            assert_eq!(diff["changes"], serde_json::json!([]), "{route} {old} {new}");
+            assert_eq!(diff["completeness"], "equivalent", "{route} {old} {new}: {diff}");
+        }
+    }
+    for (file, old, new) in [
+        ("a.js", "f(0XFF,1);\n", "f(0xFF, 1); // c\n"), ("a.go", "package a\n\nvar x = f(0xFF,1)\n", "package a\n\nvar x = f(255, 1)\n"),
+        ("a.rs", "const X: i64 = f(0xff,1);\n", "const X: i64 = f(255, 1);\n"), ("a.json", "{\"a\":1.0}\n", "{\n  \"a\": 1e0\n}\n"),
+    ] {
+        assert_eq!(review(file, old, new)["completeness"], "equivalent", "{old} {new}");
+    }
+    // Not only layout: none of these may be called equivalent.
+    for (old, new) in [
+        ("x = 'a'  # type: ignore\n", "x = \"a\"\n"), ("x = ('a')\n", "x = (\"a\",)\n"), ("x = y['a']\n", "x = y[\"a\",]\n"),
+        ("async def f():\n    async for x in y('a'): pass\n", "async def f():\n    for x in y(\"a\"): pass\n"),
+        ("if x:\n    f('a')\n    g()\n", "if x:\n    f(\"a\")\ng()\n"),
+    ] {
+        for diff in [review("a.py", old, new), certified_python(old, new)] {
+            assert_ne!(diff["completeness"], "equivalent", "{old} {new}: {diff}");
+        }
+    }
+}

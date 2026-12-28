@@ -1879,9 +1879,9 @@ fn finalize_review_impl(
                 "kind": "NOISE_SUPPRESSED", "raw_change_indices": [], "confidence": 1.0,
                 "rule_id": rule,
                 "metadata": {"index_space": "equivalence_proof", "reason": if rule == STRING_QUOTE_RESPELLING_RULE {
-                    "Only the quote spelling of plain string literals changed; their values and all other source bytes are identical."
+                    "Only the quote spelling of plain string literals changed, and perhaps the layout; their values are identical."
                 } else {
-                    "Only the spelling of literals changed; their values and all other source bytes are identical."
+                    "Only the spelling of literals changed, and perhaps the layout; their values are identical."
                 }},
             }));
         } else {
@@ -3992,6 +3992,7 @@ fn diff_python_sources_final_impl(
     }
     for key in ["ignored_style_changes", "no_surviving_changes", "equivalence_proof"] {
         if let Some(value) = completed["metadata"].get(key) { diff["metadata"][key] = value.clone(); }
+        else if key == "no_surviving_changes" { diff["metadata"].as_object_mut().expect("metadata").remove(key); }
     }
     // Scope indices also refer to the surviving final change list.
     let final_changes = diff["changes"].as_array().expect("completed changes");
