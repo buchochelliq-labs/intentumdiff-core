@@ -15,6 +15,9 @@
   order of attributes are not changes (registry #40).
 - **JSX text that is only indented again is no longer a change (js-ts-parser#6, registry #40).** Text over
   several lines is compared as it is rendered.
+- **New T-SQL, JSON, JavaScript/TypeScript and CMake parsers (registry #41).** Re-wrapping a T-SQL script is not a
+  change, and a stored procedure is read as statements. JSON commas and escapes that no dialect allows, and
+  CMake files that CMake refuses to read, are parse errors. The case of a CMake command name is not a change.
 - **A `go.mod` change names its module (gomod-parser#4).** "Update version('v1.2.0') ->
   version('v1.3.0')" now ends with "in require_spec('d.e/f')". So does an added or removed `// indirect`.
 - **Comments that instruct a tool are no longer style-only (#397).** A changed Go build tag, shebang,
