@@ -89,6 +89,7 @@ Binary files are never part of the text review.
 | `guardrail_violations` | GuardrailViolation[] | Protected-setting violations in this file. |
 | `completeness` | `"complete"` \| `"equivalent"` \| `"incomplete"` | Whether every source difference is accounted for. `equivalent`: the sources differ, but provably mean the same thing. `incomplete`: some source difference is not explained by any change. Optional. |
 | `incomplete` | object \| null | When `completeness` is `incomplete`: `reason`, `message`, `report_url`. |
+| `metadata.language_support` | object | How far the language has been measured: `level` is `measured`, `limited`, `unmeasured` or `text_comparison`. See [LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md). Optional. |
 | `content_class` | string \| null | Coarse file classification. Optional. |
 | `staging_status` | string | Working-tree reviews only (for example `"untracked"`). Optional. |
 | `metadata.fallback_reason` | string | Present when `is_fallback`: `no_parser`, `no_parser_binary`, `parse_errors`, … |

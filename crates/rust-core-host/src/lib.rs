@@ -1564,6 +1564,7 @@ use sql_profile::*;
 mod sql_spelling;
 mod tsql_spelling;
 mod directives;
+mod language_support;
 mod list_order;
 
 /// Per-stage finalize routing (issue #57): run the SAME refine + finalize pipeline the

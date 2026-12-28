@@ -143,6 +143,7 @@ pub(crate) fn attach_with_context(diff: &mut Value, sources: Option<(&str, &str)
     };
     diff["completeness"] = json!(state);
     diff["incomplete"] = incomplete;
+    crate::language_support::attach(diff);
 }
 
 /// Record the parser plugin that served an incomplete review and re-render its report.

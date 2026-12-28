@@ -34,8 +34,22 @@
         "incomplete": {"type": ["object", "null"]},
         "content_class": {"type": ["string", "null"]},
         "staging_status": {"type": "string"},
-        "metadata": {"type": "object"}
+        "metadata": {"type": "object", "properties": {"language_support": {"$ref": "#/$defs/LanguageSupport"}}}
       }
+    },
+    "LanguageSupport": {
+      "type": "object",
+      "required": ["level"],
+      "properties": {
+        "level": {"enum": ["measured", "limited", "unmeasured", "text_comparison"]},
+        "real_changes": {"$ref": "#/$defs/Judged"},
+        "harmless_edits": {"$ref": "#/$defs/Judged"}
+      }
+    },
+    "Judged": {
+      "type": "object",
+      "required": ["passed", "executed"],
+      "properties": {"passed": {"type": "integer"}, "executed": {"type": "integer"}}
     },
     "Change": {
       "type": "object",

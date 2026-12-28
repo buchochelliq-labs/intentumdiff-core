@@ -11,6 +11,9 @@
 - **New accuracy scorecard (#380).** The 5,054 benchmark cases were run again: all 666 real changes are found, where 49 were
   missed in November. See [the scorecard](docs/evidence/2026-12-28-external-scorecard/README.md). CI fails if a
   real change is called `equivalent`.
+- **Each review says how well its language has been measured (#385)**, in `metadata.language_support`: `measured`, `limited`,
+  `unmeasured`, or `text_comparison` when the parser was not used. The levels are generated from the scorecard.
+  See [LANGUAGE_SUPPORT.md](docs/LANGUAGE_SUPPORT.md).
 - **Edits of text that a parser gave no node were called "equivalent".** They are reported now: `entity "A"` to `dimension "A"` in MetaForge, `$a + $b` to `$x + $b` in Perl,
   a parameter's type in Odin, PowerShell and AssemblyScript, a Kotlin property's value (`val a = 1` to `val a = 2`),
   any edit of a DAX measure written as `Name = expression`, `EXPOSE 3000` to `EXPOSE 7000` and `COPY --from=` in a Dockerfile, and anything past character 120 of a string in Ruby, Groovy and CMake.

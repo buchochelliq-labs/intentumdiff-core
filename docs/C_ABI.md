@@ -435,6 +435,12 @@ The `report_url` above is shown without its query for brevity: it is the pre-fil
 - `api::Review` exposes `completeness: Option<String>` and `incomplete: Option<Incomplete>`
   (`Incomplete.attributes` carries `report`).
 
+#### How far the language is measured (core #385)
+
+The same boundary adds `metadata.language_support`: a `level` of `measured`, `limited`, `unmeasured` or `text_comparison`,
+and the counts it comes from. It is about the language, and `completeness` is about this review. See
+[LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md). It is an addition: nothing else in a review changes.
+
 #### Sanitised repro outline (`incomplete.report`)
 
 Core builds one bug-report outline so every binding scrubs identically:

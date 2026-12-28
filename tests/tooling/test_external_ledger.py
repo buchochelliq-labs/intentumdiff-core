@@ -2,6 +2,8 @@
 import copy
 import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -292,6 +294,19 @@ def test_a_real_change_called_equivalent_always_gates():
     assert R.gate_failures([row(claim='preserved')], baseline) == []
     assert R.gate_failures([row(known_issue='https://x/1')], baseline) == []
     assert R.gate_failures([row(review_summary=None)], baseline) == []
+
+
+def test_language_levels_are_what_the_scorecard_gives():
+    run = subprocess.run([sys.executable, str(SCRIPTS / 'language_support.py'), '--check'], capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout
+    spec = importlib.util.spec_from_file_location('language_support', SCRIPTS / 'language_support.py')
+    S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
+    row = lambda real, harmless: {'real_changes': real, 'harmless_edits': harmless, 'files_read': [0, 0]}
+    assert S.level(row([10, 10], [3, 10])) == 'measured'
+    assert S.level(row([9, 9], [10, 10])) == S.level(row([99, 100], [10, 10])) == 'limited'
+    # The baseline that CI guards is the scorecard that the levels come from.
+    workflow = (SCRIPTS.parent / '.github/workflows/external-benchmarks.yml').read_text(encoding='utf-8')
+    assert f'--baseline {S.SCORECARD}/results.json' in workflow
 
 
 # --- parser-fidelity statement inventory (#262) ---------------------------------------

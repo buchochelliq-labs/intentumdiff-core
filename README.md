@@ -28,9 +28,15 @@ Both are recordings of the released Python package, which is a thin layer over t
 ## How accurate it is
 
 On 5,054 cases taken from other projects' test suites, it finds all 666 real changes, and reports 157 of 749
-harmless edits as changes it should have left alone. 34 of the 75 languages have measured results so far.
-The [newest scorecard](docs/evidence/2026-12-28-external-scorecard/README.md) lists every language and
-everything that still fails.
+harmless edits as changes it should have left alone. The
+[newest scorecard](docs/evidence/2026-12-28-external-scorecard/README.md) lists everything that still fails.
+
+<!-- language-support:start -->
+Of 75 languages, 14 are `measured`, 20 have `limited` measurements and 41 are `unmeasured`.
+<!-- language-support:end -->
+
+Every review names the level of its language. [LANGUAGE_SUPPORT.md](docs/LANGUAGE_SUPPORT.md) explains the levels
+and lists every language.
 
 ## What lives here
 
