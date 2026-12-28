@@ -26,6 +26,9 @@ const MAX_FILES: usize = 60;
 const MAX_CHANGES: usize = 25;
 const MAX_USES: usize = 100;
 const MAX_TEXT: usize = 300;
+const MAX_NAMES: usize = 100;
+/// Bytes after which a review names the files that are left instead of describing them.
+const MAX_ANSWER: usize = 60_000;
 
 const INSTRUCTIONS: &str = "Reviews code changes by meaning instead of by line. Before you rename, delete or give new \
     parameters to a function, method or class, call find_uses. After you edit, call review_changes to see what the edit does, \
@@ -150,8 +153,14 @@ impl Server {
         let old = text("old").unwrap_or(if new.is_empty() || new.starts_with(':') { "HEAD" } else { "HEAD~1" });
         match tool {
             "review_changes" => {
-                let raw = crate::live_server::live_handle_review_impl(&self.root, old, new, "{}", &self.wasm_dir)?;
-                let review: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+                let sources = crate::git_source::changed_sources(&self.root, old, new)
+                    .map_err(|reason| format!("Could not review the change: {reason}"))?;
+                let raw = crate::live_server::review_changed_sources(&sources, &self.root, old, new, "{}", &self.wasm_dir)?;
+                let mut review: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+                let read: std::collections::HashSet<&str> = sources.iter().filter_map(|source| source[3].as_str()).collect();
+                let mut left_out = crate::git_source::changed_paths(&self.root, old, new)?;
+                left_out.retain(|path| !read.contains(path.as_str()));
+                if review["fallback"].is_null() { review["metadata"]["binary_files"] = json!(left_out); }
                 changes_text(&review, text("file"))
             }
             "review_edit" => {
@@ -168,7 +177,7 @@ impl Server {
             }
             "find_broken_uses" => {
                 let graph = crate::impact_graph::impact_review_impl(&self.root, old, new, depth)?;
-                crate::cli_presentation::render_cli_impact_impl(&json!({"graph": graph, "width": 300, "color": false}).to_string())
+                crate::cli_presentation::render_cli_impact_impl(&json!({"graph": graph, "width": 300, "color": false, "limit": MAX_USES}).to_string())
             }
             "find_uses" => {
                 let (file, name) = (text("file").unwrap_or(""), text("name").unwrap_or(""));
@@ -280,15 +289,19 @@ fn changes_text(review: &Value, only: Option<&str>) -> Result<String, String> {
         }
         more(&mut out, across.len(), MAX_CHANGES, "change");
     }
-    for diff in diffs.iter().take(MAX_FILES) {
-        file_text(&mut out, diff, diff["new_filename"].as_str().or(diff["old_filename"].as_str()).unwrap_or(""));
+    let name = |diff: &Value| diff["new_filename"].as_str().or(diff["old_filename"].as_str()).unwrap_or("").to_owned();
+    let mut rest = Vec::new();
+    for (at, diff) in diffs.iter().enumerate() {
+        if at < MAX_FILES && out.len() < MAX_ANSWER { file_text(&mut out, diff, &name(diff)); } else { rest.push(name(diff)); }
     }
-    if diffs.len() > MAX_FILES {
-        let rest: Vec<&str> = diffs[MAX_FILES..].iter().filter_map(|diff| diff["new_filename"].as_str()).take(200).collect();
-        out.push_str(&format!("\nNot shown, ask for them with file: {}\n", rest.join(", ")));
-    }
-    if !binary.is_empty() { out.push_str(&format!("\nNot reviewed, not text: {}\n", binary.join(", "))); }
+    if !rest.is_empty() { out.push_str(&format!("\nNot shown, ask for them with file: {}\n", names(&rest))); }
+    if !binary.is_empty() { out.push_str(&format!("\nNot reviewed, not text: {}\n", names(&binary))); }
     Ok(out)
+}
+
+fn names<T: AsRef<str>>(all: &[T]) -> String {
+    let shown = all.iter().take(MAX_NAMES).map(AsRef::as_ref).collect::<Vec<_>>().join(", ");
+    if all.len() > MAX_NAMES { format!("{shown} and {} more", all.len() - MAX_NAMES) } else { shown }
 }
 
 fn more(out: &mut String, all: usize, shown: usize, what: &str) {
@@ -298,13 +311,14 @@ fn more(out: &mut String, all: usize, shown: usize, what: &str) {
 fn protected_text(out: &mut String, violations: &[Value]) {
     if violations.is_empty() { return; }
     out.push_str("\nProtected settings changed:\n");
-    for found in violations {
+    for found in violations.iter().take(MAX_USES) {
         let part = |name: &str| found[name].as_str().unwrap_or("");
         let values = if found["old_value"].is_null() && found["new_value"].is_null() { String::new() }
             else { format!("({} -> {})", found["old_value"], found["new_value"]) };
         out.push_str(&format!("- [{}] {} {}: {}{}\n", part("severity"), part("file"), part("semantic_path"),
             short(part("message")), if values.is_empty() { String::new() } else { format!(" {}", short(&values)) }));
     }
+    more(out, violations.len(), MAX_USES, "protected setting");
 }
 
 /// What happened in one file.
@@ -341,7 +355,7 @@ fn file_text(out: &mut String, diff: &Value, name: &str) {
 fn uses_text(graph: &Value) -> String {
     let nodes = items(&graph["nodes"]);
     let Some(start) = nodes.iter().find(|node| !node["change"].is_null()) else {
-        let reason = graph["not_followed"][0]["reason"].as_str().unwrap_or("not supported").replace('_', " ");
+        let reason = graph["not_followed"][0]["reason"].as_str().unwrap_or("not_supported").replace('_', " ");
         return format!("Its uses cannot be followed: {reason}.\n");
     };
     let part = |node: &Value, name: &str| node[name].as_str().unwrap_or("").to_owned();
@@ -356,8 +370,9 @@ fn uses_text(graph: &Value) -> String {
                 _ => format!("in {owner}"),
             };
             let used = edge["used"].as_str().and_then(|id| id.split_once("::")).map_or("", |(_, name)| name);
+            let doubt = if edge["confidence"] == "likely" { " (likely, through import *)" } else { "" };
             let through = if edge["step"].as_u64() > Some(1) { format!(", uses {used}") } else { String::new() };
-            places.entry((edge["step"].as_u64().unwrap_or(1), file, line + 1)).or_insert(format!("{how}{through}"));
+            places.entry((edge["step"].as_u64().unwrap_or(1), file, line + 1)).or_insert(format!("{how}{through}{doubt}"));
         }
     }
     let mut out = format!("{} in {}: {} found.\n", part(start, "name"), part(start, "file"), count(places.len(), "use"));
@@ -367,8 +382,9 @@ fn uses_text(graph: &Value) -> String {
     if same > 0 {
         out.push_str(&format!("{} of the same name could not be tied to it. Search for the name to check.\n", count(same, "other use")));
     }
+    for limit in crate::cli_presentation::graph_limits(graph) { out.push_str(&format!("{limit}\n")); }
     let unread: Vec<String> = items(&graph["unread_files"]).iter().map(|file| part(file, "path")).collect();
-    if !unread.is_empty() { out.push_str(&format!("Not read in full: {}\n", unread.join(", "))); }
+    if !unread.is_empty() { out.push_str(&format!("Not read in full, so uses may be missing: {}\n", names(&unread))); }
     out
 }
 

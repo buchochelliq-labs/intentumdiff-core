@@ -40,8 +40,8 @@ Without a folder it uses the one it is started in. `--wasm-dir` says where the p
 `find_broken_uses` and `find_uses` cover Python, JavaScript and TypeScript, with the limits listed under `impact_review` in
 [C_ABI.md](C_ABI.md). An empty list does not prove that nothing uses the code.
 
-The answers are short text, because an agent has limited room. At most 60 files, 25 changes in a file and 100 uses are listed, and the answer says
-when there are more. `intentumdiff git --json` and `intentumdiff impact --json` give everything.
+The answers are short text, because an agent has limited room. At most 60 files, 25 changes in a file and 100 uses are listed, fewer files when their
+changes are long, and the answer says when there are more. It also names changed files that are not text, and says when uses may be missing. `intentumdiff git --json` and `intentumdiff impact --json` give everything.
 
 A tool that cannot answer says why, with `isError` set, so that the agent can correct its question.
 

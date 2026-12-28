@@ -146,6 +146,8 @@ struct ImpactRequest {
     graph: ImpactGraph,
     width: usize,
     color: bool,
+    /// List at most this many uses, and this many lines of each. The totals still count all.
+    #[serde(default)] limit: Option<usize>,
 }
 #[derive(Deserialize)]
 struct ImpactGraph {
@@ -250,6 +252,26 @@ fn listed(items: &[String]) -> String {
     out
 }
 
+/// What was not followed, as sentences.
+fn limits(skipped: &[Skipped]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (reason, what) in [("special_method", "Python calls these itself, so uses may be missing"),
+        ("affected_class_or_nested_function", "Users of these were not looked for")] {
+        let names: Vec<String> = skipped.iter().filter(|s| s.reason == reason).map(|s| s.name.clone()).collect();
+        if !names.is_empty() { out.push(format!("{what}: {}", listed(&names))); }
+    }
+    let rest: Vec<String> = skipped.iter()
+        .filter(|s| !matches!(s.reason.as_str(), "special_method" | "affected_class_or_nested_function"))
+        .map(|s| format!("{} in {} ({})", s.name, s.file, s.reason)).collect();
+    if !rest.is_empty() { out.push(format!("Not followed: {}", listed(&rest))); }
+    out
+}
+
+/// The sentences a graph's `not_followed` gives.
+pub(crate) fn graph_limits(graph: &Value) -> Vec<String> {
+    limits(&serde_json::from_value::<Vec<Skipped>>(graph["not_followed"].clone()).unwrap_or_default())
+}
+
 /// The impact graph as text for a terminal. Lines are shown counting from 1, as editors do.
 pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
     let request: ImpactRequest = serde_json::from_str(request_json).map_err(|e| format!("invalid CLI impact request: {e}"))?;
@@ -278,6 +300,8 @@ pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
     }
     let mut files = std::collections::BTreeSet::new();
     let (mut places, mut unused) = (0, Vec::new());
+    let limit = request.limit.unwrap_or(usize::MAX);
+    let (mut shown, mut hidden, mut hidden_failing) = (0, 0, 0);
     // Each node's own users are listed once, so a circle ends.
     let mut listed_once: std::collections::HashSet<&str> = changed.iter().map(|n| n.id.as_str()).collect();
     let (mut direct, mut reached) = (std::collections::HashSet::new(), std::collections::HashSet::new());
@@ -295,7 +319,8 @@ pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
         let now = node.now.as_ref().map(|now| {
             if now.file == node.file { format!(" to {}", now.name) } else { format!(" to {}", now.file) }
         }).unwrap_or_default();
-        line(&[(&node.name, "bold"), (" ", ""), (change, "yellow"), (&now, "yellow"), ("  ", ""), (&node.file, "dim")]);
+        let any_shown = shown < limit;
+        if any_shown { line(&[(&node.name, "bold"), (" ", ""), (change, "yellow"), (&now, "yellow"), ("  ", ""), (&node.file, "dim")]); }
         let mut open: Vec<(usize, &ImpactEdge, &ImpactNode)> = uses.iter().rev().map(|(e, at)| (1, *e, *at)).collect();
         while let Some((step, edge, at)) = open.pop() {
             if step == 1 {
@@ -305,7 +330,8 @@ pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
             } else {
                 reached.insert(at.id.as_str());
             }
-            let lines: Vec<String> = edge.lines.iter().map(|l| (l + 1).to_string()).collect();
+            let mut lines: Vec<String> = edge.lines.iter().take(limit).map(|l| (l + 1).to_string()).collect();
+            if edge.lines.len() > limit { lines.push("...".to_owned()); }
             let (what, style) = match edge.reason.as_str() {
                 "import_statement" if at.name.is_empty() => ("import will fail".to_owned(), "red"),
                 "import_statement" => (format!("import in {} will fail", at.name), "red"),
@@ -324,9 +350,19 @@ pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
                 open.extend(further.into_iter().flatten().rev().map(|(e, at)| (step + 1, *e, *at)));
                 ""
             };
+            if shown == limit {
+                hidden += 1;
+                hidden_failing += usize::from(edge.reason == "import_statement");
+                continue;
+            }
+            shown += 1;
             line(&[(&"  ".repeat(step), ""), (&format!("{}:{}", at.file, lines.join(",")), "cyan"), ("  ", ""), (&what, style), (doubt, "dim"), (again, "dim")]);
         }
-        line(&[]);
+        if any_shown { line(&[]); }
+    }
+    if hidden > 0 {
+        let failing = if hidden_failing == 0 { String::new() } else { format!(", {} that will fail", count(hidden_failing, "import", "imports")) };
+        line(&[(&format!("Not shown: {}{failing}.", count(hidden, "more use", "more uses")), "yellow")]);
     }
     if changed.is_empty() {
         line(&[("No Python function, method or class was deleted, renamed or had its signature changed.", "")]);
@@ -340,15 +376,7 @@ pub fn render_cli_impact_impl(request_json: &str) -> Result<String, String> {
         }
     }
     if !unused.is_empty() { line(&[(&format!("No uses found: {}", listed(&unused)), "dim")]); }
-    for (reason, what) in [("special_method", "Python calls these itself, so uses may be missing"),
-        ("affected_class_or_nested_function", "Users of these were not looked for")] {
-        let names: Vec<String> = graph.not_followed.iter().filter(|s| s.reason == reason).map(|s| s.name.clone()).collect();
-        if !names.is_empty() { line(&[(&format!("{what}: {}", listed(&names)), "yellow")]); }
-    }
-    let rest: Vec<String> = graph.not_followed.iter()
-        .filter(|s| !matches!(s.reason.as_str(), "special_method" | "affected_class_or_nested_function"))
-        .map(|s| format!("{} in {} ({})", s.name, s.file, s.reason)).collect();
-    if !rest.is_empty() { line(&[(&format!("Not followed: {}", listed(&rest)), "yellow")]); }
+    for limit in limits(&graph.not_followed) { line(&[(&limit, "yellow")]); }
     let unread: Vec<String> = graph.unread_files.iter().map(|f| format!("{} ({})", f.path, f.code)).collect();
     if !unread.is_empty() { line(&[(&format!("Not fully read, so uses may be missing: {}", listed(&unread)), "yellow")]); }
     if !graph.other_languages.is_empty() {

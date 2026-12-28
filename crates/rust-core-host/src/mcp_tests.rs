@@ -125,6 +125,76 @@ fn a_large_review_is_cut_and_says_so() {
     let changes: Vec<Value> = (0..30).map(|n| json!({"description": format!("{n} {}", "x".repeat(900))})).collect();
     let files: Vec<Value> = (0..70).map(|n| file(&format!("f{n}.py"), json!({"changes": changes}))).collect();
     let text = changes_text(&json!({"commit_diff": {"file_diffs": files}}), None).unwrap();
-    assert!(text.contains("- and 5 more changes\n") && text.contains("Not shown, ask for them with file: f60.py, f61.py"), "{text}");
-    assert!(text.lines().all(|line| line.chars().count() < 400));
+    assert!(text.contains("- and 5 more changes\n") && text.contains("Not shown, ask for them with file: f"), "{text}");
+    assert!(text.lines().filter(|line| line.starts_with("- ")).all(|line| line.chars().count() < 400));
+    assert!(text.len() < MAX_ANSWER + 10_000, "{}", text.len());
+
+    let files: Vec<Value> = (0..300).map(|n| file(&format!("f{n}.py"), json!({}))).collect();
+    let text = changes_text(&json!({"commit_diff": {"file_diffs": files}}), None).unwrap();
+    assert!(text.contains("\nf59.py\n") && text.contains("with file: f60.py, f61.py") && text.contains("f159.py and 140 more\n"), "{text}");
+}
+
+fn git(repo: &std::path::Path, args: &[&str]) {
+    let done = std::process::Command::new("git").arg("-C").arg(repo)
+        .args(["-c", "user.name=T", "-c", "user.email=t@example.com"]).args(args).output().unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+}
+
+/// What a tool answers about a project whose files went from *before* to *after*.
+fn answers(before: &[(&str, &[u8])], after: &[(&str, &[u8])], calls: &[(&str, Value)]) -> Vec<String> {
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let repo = std::env::temp_dir().join(format!("intentumdiff-mcp-{}-{nonce}", std::process::id()));
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    for (name, content) in before { std::fs::write(repo.join(name), content).unwrap(); }
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "before", "--allow-empty"]);
+    for (name, content) in after { std::fs::write(repo.join(name), content).unwrap(); }
+    let server = Server { root: repo.to_string_lossy().into_owned(), wasm_dir: String::new() };
+    let replies = calls.iter().map(|(name, arguments)| {
+        if *name == "commit" {
+            git(&repo, &["add", "."]);
+            git(&repo, &["commit", "-qm", "after"]);
+            return String::new();
+        }
+        let reply = server.call(&json!({"name": name, "arguments": arguments})).unwrap_or_else(|_| panic!("{name}"));
+        assert_eq!(reply["isError"], false, "{reply}");
+        reply["content"][0]["text"].as_str().unwrap().to_owned()
+    }).collect();
+    let _ = std::fs::remove_dir_all(repo);
+    replies
+}
+
+#[test]
+fn a_changed_file_that_is_not_text_is_named() {
+    let review = |arguments: Value| ("review_changes", arguments);
+    let found = answers(&[("logo.png", b"\x89PNG\r\n\x1a\n\0\0one")], &[("logo.png", b"\x89PNG\r\n\x1a\n\0\0two"), ("new.bin", b"\0\x01\x02")],
+        &[review(json!({})), review(json!({"file": "logo.png"})), review(json!({"file": "other.png"})), ("commit", json!({})),
+          review(json!({})), review(json!({"new": "HEAD"}))]);
+    let both = "2 files changed.\n\nNot reviewed, not text: logo.png, new.bin\n";
+    assert_eq!(found, [both, "1 file changed.\n\nNot reviewed, not text: logo.png\n", "other.png did not change.\n", "",
+        "Nothing changed.\n", both]);
+}
+
+#[test]
+fn a_widely_used_function_gets_a_short_answer_with_the_whole_count() {
+    let mut users = String::from("from price import total\n");
+    for n in 0..400 { users.push_str(&format!("def u{n}():\n    return total(1)\n")); }
+    let many: String = (0..5000).map(|_| "total(1)\n").collect();
+    let many = format!("from price import total\n{many}");
+    let found = answers(&[("price.py", b"def total(rows):\n    return rows\n"), ("app.py", users.as_bytes()), ("z.py", many.as_bytes())],
+        &[("price.py", b"def total_of(rows):\n    return rows\n")], &[("find_broken_uses", json!({}))]);
+    let text = &found[0];
+    assert!(text.lines().filter(|line| line.starts_with("  ")).count() == MAX_USES && text.len() < 10_000, "{text}");
+    assert!(text.contains("import will fail") && text.contains("Not shown: 303 more uses."), "{text}");
+    assert!(text.contains("5402 places to check in 2 files."), "{text}");
+}
+
+#[test]
+fn uses_that_may_be_missing_are_said() {
+    let found = answers(&[("bill.py", b"class Bill:\n    def __len__(self):\n        return 1\n\ndef size(bill):\n    return len(bill)\n"),
+        ("star.py", b"from bill import *\n\nsize(1)\n")], &[],
+        &[("find_uses", json!({"file": "bill.py", "name": "Bill.__len__"})), ("find_uses", json!({"file": "bill.py", "name": "size"}))]);
+    assert!(found[0].contains("0 uses found.") && found[0].contains("Python calls these itself, so uses may be missing: Bill.__len__"), "{}", found[0]);
+    assert!(found[1].contains("star.py:3 at the top level (likely, through import *)"), "{}", found[1]);
 }
