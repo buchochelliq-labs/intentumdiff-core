@@ -281,6 +281,10 @@ fn text_that_only_the_hash_covers_is_a_change() {
         // The label of this node is the text of the expression.
         ("a.dax", "M = SUM(T[a]) + 1\n", "M = SUM( T[a] ) + 2\n",
             "Update measure_expression('SUM(T[a]) + 1') -> measure_expression('SUM( T[a] ) + 2')"),
+        ("a.dax", "M = IF(TRUE(), 1, -2)\n", "M = IF(TRUE(), 1 -2)\n",
+            "Update measure_expression('IF(TRUE(), 1, -2)') -> measure_expression('IF(TRUE(), 1 -2)')"),
+        ("a.dax", "M = IF(TRUE(); 1; -2)\n", "M = IF(TRUE(); 1 -2)\n",
+            "Update measure_expression('IF(TRUE(); 1; -2)') -> measure_expression('IF(TRUE(); 1 -2)')"),
         ("a.dax", "M = [a // b] + 1\n", "M = [a // b] + 2\n",
             "Update measure_expression('[a // b] + 1') -> measure_expression('[a // b] + 2')"),
         ("a.dax", "M = SUM(T[a  b])\n", "M = SUM(T[a b])\n",

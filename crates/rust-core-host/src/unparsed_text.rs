@@ -254,6 +254,8 @@ fn words<'a>(source: &'a str, language: &str) -> Vec<&'a str> {
 /// a last item, the semicolon after a statement.
 fn is_optional(word: &str, language: &str) -> bool {
     match word {
+        // Between two arguments: `1, -2` is not `1 -2`. A list separator is `;` in some locales.
+        "," | ";" if matches!(language, "dax" | "m") => false,
         ";" => true,
         // `a[1, ]` is a row in R, and `a[1]` is an element.
         "," => language != "r",

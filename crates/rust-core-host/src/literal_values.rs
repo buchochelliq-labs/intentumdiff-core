@@ -70,7 +70,11 @@ impl Number {
     }
 
     fn text(&self) -> String {
-        if self.digits.is_empty() { "0".to_owned() } else { format!("{}e{}", self.digits, self.exponent) }
+        match (self.digits.as_str(), self.exponent) {
+            ("", _) => "0".to_owned(),
+            (digits, zeros @ 0..=20) => format!("{digits}{}", "0".repeat(zeros as usize)),
+            (digits, exponent) => format!("{digits}e{exponent}"),
+        }
     }
 }
 
@@ -95,7 +99,7 @@ fn number(raw: &str, language: &str) -> Option<Number> {
         return Some(Number::new(kind, &to_decimal(&body[2..], radix)?, 0, radix));
     }
     let (mantissa, exponent) = match body.split_once('e') {
-        Some((mantissa, exponent)) => (mantissa, Some(exponent.parse::<i64>().ok().filter(|e| e.abs() <= 1_000_000)?)),
+        Some((mantissa, exponent)) => (mantissa, Some(exponent.parse::<i64>().ok().filter(|e| (-1_000_000..=1_000_000).contains(e))?)),
         None => (body.as_str(), None),
     };
     let (whole, fraction) = mantissa.split_once('.').map_or((mantissa, None), |(whole, fraction)| (whole, Some(fraction)));
@@ -223,24 +227,19 @@ pub(crate) fn drop_respellings(
         let (Some(old_raw), Some(new_raw)) = (source_slice(old_source, &old.position), source_slice(new_source, &new.position))
         else { return true };
         let markup = language == "tsx" || language == "javascript";
-        let in_markup = markup && old_raw.contains('"') && parent_is_markup(old_tree, &old.id);
+        let in_markup = markup && old_raw.starts_with(['"', '\'']) && parent_is_markup(old_tree, &old.id);
         let Some((rule, value)) = same_value(old_raw, new_raw, &old.node_type, language, in_markup) else { return true };
-        let metadata = json!({
-            "index_space": "invariance_input",
-            "reason": "Both literal spellings have the same value.",
-            "equivalence_kind": "canonical_value_equivalence",
-            "canonical_old": value, "canonical_new": value,
-            "old_label": old_raw, "new_label": new_raw,
-            "risk": "green", "language": language,
-        });
-        let mut ignored = metadata.clone();
-        ignored["rule_id"] = json!(rule);
-        found.push((json!({
-            "kind": "IGNORED_STYLE", "raw_change_indices": [],
-            "old_labels": [old_raw], "new_labels": [new_raw],
-            "old_node_ids": [old.id], "new_node_ids": [new.id],
-            "confidence": 1.0, "rule_id": rule, "metadata": metadata,
-        }), ignored));
+        let (Some(old_span), Some(new_span)) =
+            (rust_source_span_offsets(old_source, &old.position), rust_source_span_offsets(new_source, &new.position))
+        else { return true };
+        let evidence = RustSourceLiteralEvidence {
+            old_label: old_raw.to_owned(), new_label: new_raw.to_owned(), canonical: value, old_span, new_span,
+        };
+        let (mut group, ignored) = rust_source_literal_group(&evidence, rule, "Both literal spellings have the same value.",
+            "canonical_value_equivalence", "green", language, found.len(), "source_literal", 1.0);
+        group["old_node_ids"] = json!([old.id]);
+        group["new_node_ids"] = json!([new.id]);
+        found.push((group, ignored));
         false
     });
     found
@@ -280,7 +279,7 @@ mod tests {
             ("9007199254740992", "9007199254740993", "javascript"), ("0.1", "0.10000000000000001", "javascript"),
             ("010", "10", "javascript"), ("010", "8", "c"), ("0xffffffff", "4294967295", "c"),
             ("1j", "1.0j", "python"), ("1.5f", "1.50f", "java"), ("0xf32", "0xf", "rust"), ("1", "1", "go"),
-            ("1e9999999", "10e9999998", "python"), ("0x", "0", "go"), ("", "0", "go"), ("1.0", "1e0", "json"),
+            ("1e9999999", "10e9999998", "python"), ("1e-9223372036854775808", "1E-9223372036854775808", "python"), ("0x", "0", "go"), ("", "0", "go"), ("1.0", "1e0", "json"),
         ] {
             assert!(!same(old, new, "number", language), "{language}: {old} {new}");
         }
