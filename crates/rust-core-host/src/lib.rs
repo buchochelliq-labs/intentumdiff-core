@@ -1578,6 +1578,7 @@ mod sql_spelling;
 mod tsql_spelling;
 mod directives;
 mod language_support;
+mod partial_review;
 mod list_order;
 mod sibling_order;
 mod tag_nesting;
@@ -1637,6 +1638,10 @@ fn finalize_review_impl(
         source_fallback::parse_errors_present_impl(old_source, old_tree_json, language)? == "true" ||
         source_fallback::parse_errors_present_impl(new_source, new_tree_json, language)? == "true"
     ) {
+        // Review what could be read, unless that is too little to go by.
+        if let Some(partial) = partial_review::finalize(old_tree_json, new_tree_json, old_source, new_source, language, config_json)? {
+            return Ok(partial);
+        }
         let diff = source_fallback::source_fallback_diff_impl(old_source, new_source, "", "", language, "parse_errors")?;
         return Ok(json!({"used":true,"engine":"rust_source_fallback_v1", "changes":diff["changes"],
             "change_groups":diff["change_groups"],"is_style_only":false,"no_surviving_changes":!diff["has_semantic_changes"].as_bool().unwrap_or(false),
@@ -3559,7 +3564,7 @@ fn diff_python_sources_final_impl(
     if config.fallback_to_token_diff
         && (old_ts_tree.root_node().has_error() || new_ts_tree.root_node().has_error())
     {
-        let mut diff = source_fallback::source_fallback_diff_impl(old_source, new_source, old_filename, new_filename, "python", "parse_errors")?;
+        let mut diff = partial_review::native_review(old_source, new_source, old_filename, new_filename, "python", config_json)?;
         apply_file_lifecycle_to_diff(&mut diff, &file_lifecycle, Some((old_source, new_source)));
         return Ok(diff);
     }
@@ -4666,7 +4671,7 @@ fn diff_batch_file_item(
         if fallback_to_token_diff {
             let incomplete = source_fallback::parse_errors_present_impl(old_source, "{}", "python")
                 .and_then(|errors| if errors == "true" {
-                    source_fallback::source_fallback_diff_impl(old_source, new_source, old_filename, new_filename, "python", "parse_errors").map(Some)
+                    partial_review::native_review(old_source, new_source, old_filename, new_filename, "python", config_json).map(Some)
                 } else { Ok(None) });
             match incomplete {
                 Ok(Some(mut diff)) => {
@@ -5504,6 +5509,9 @@ fn evaluate_guardrail_rules_for_diff(
                 .collect()
         })
         .unwrap_or_default();
+    // A protected setting can be in a part that could not be read, so the trees are no evidence.
+    let (old_tree_json, new_tree_json) = if partial_review::is_partial(diff) { ("null", "null") }
+        else { (old_tree_json, new_tree_json) };
     let request_value = json!({
         "language": language,
         "old_filename": old_filename,
@@ -5676,15 +5684,7 @@ pub fn parse_to_tree(
     } else {
         // Python: the native tree-sitter chain (the same steps the certified batch runs).
         check_byte_limit("source", content, config.max_cst_bytes)?;
-        let ts_tree = parse_python_tree(content)?;
-        let cst_json = serialize_tree_json(&ts_tree, content)?;
-        check_byte_limit("CST JSON", &cst_json, config.max_cst_bytes)?;
-        let trivia: Vec<String> = PYTHON_TRIVIA.iter().map(|item| (*item).to_owned()).collect();
-        let filtered = strip_trivia_json(&cst_json, &trivia)?;
-        let cst: CstNode =
-            serde_json::from_str(&filtered).map_err(|exc| format!("CST JSON: {exc}"))?;
-        let tree = convert_cst(&cst, "0", None).ok_or("CST produced no semantic tree")?;
-        serde_json::to_string(&tree).map_err(|exc| format!("serialize tree: {exc}"))?
+        native_semantic_tree_json(content, config.max_cst_bytes)?
     };
 
     let tree: Value = serde_json::from_str(&tree_json).map_err(|exc| format!("tree: {exc}"))?;
@@ -5701,6 +5701,19 @@ pub fn make_index_key(repo_root: &str, commit_sha: &str) -> String {
     hasher.update(b"\0");
     hasher.update(commit_sha.as_bytes());
     hex::encode(hasher.finalize())
+}
+
+/// The semantic tree of a Python source, from the parser that core holds.
+fn native_semantic_tree_json(content: &str, max_cst_bytes: usize) -> Result<String, String> {
+    let ts_tree = parse_python_tree(content)?;
+    let cst_json = serialize_tree_json(&ts_tree, content)?;
+    check_byte_limit("CST JSON", &cst_json, max_cst_bytes)?;
+    let trivia: Vec<String> = PYTHON_TRIVIA.iter().map(|item| (*item).to_owned()).collect();
+    let filtered = strip_trivia_json(&cst_json, &trivia)?;
+    let cst: CstNode =
+        serde_json::from_str(&filtered).map_err(|exc| format!("CST JSON: {exc}"))?;
+    let tree = convert_cst(&cst, "0", None).ok_or("CST produced no semantic tree")?;
+    serde_json::to_string(&tree).map_err(|exc| format!("serialize tree: {exc}"))
 }
 
 pub(crate) fn native_wasm_single_diff(
@@ -6141,7 +6154,8 @@ pub(crate) fn commit_cross_file_index_impl(files_json: &str) -> Result<String, S
         if old_p.is_empty() && new_p.is_empty() {
             return Err(format!("files_json[{position}] requires old_filename or new_filename"));
         }
-        if let Some(reason) = source_fallback::not_reviewed_reason(&file["diff"]) {
+        let partial = file["diff"]["parse_errors"][0].as_str().filter(|_| partial_review::is_partial(&file["diff"]));
+        if let Some(reason) = source_fallback::not_reviewed_reason(&file["diff"]).or(partial) {
             let path = if new_p.is_empty() { old_p } else { new_p };
             parse_errors.push(format!("{path}: {reason}"));
             index_errors.push(commit_index_error(old_p, new_p, language, "both", "parser_error", reason));

@@ -321,7 +321,7 @@ fn same_commas(old: &[String], new: &[String], language: &str) -> bool {
     commas(old) == commas(new)
 }
 
-fn split<'a>(source: &'a str, language: &str, is_optional: impl Fn(&str) -> bool) -> Vec<&'a str> {
+pub(crate) fn split<'a>(source: &'a str, language: &str, is_optional: impl Fn(&str) -> bool) -> Vec<&'a str> {
     let (line, block) = comments(language);
     let mut out = Vec::new();
     let mut rest = source;

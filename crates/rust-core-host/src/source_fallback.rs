@@ -31,6 +31,34 @@ pub(crate) fn parse_errors_present_impl(source: &str, tree: &str, language: &str
     Ok("false".into())
 }
 
+/// Where the parser that core itself holds could not read *source*, for the language it reads. The
+/// tree that is made of it does not keep every one of these places.
+pub(crate) fn native_error_spans(source: &str, language: &str) -> Vec<(usize, usize)> {
+    fn walk(node: tree_sitter::Node<'_>, source: &str, out: &mut Vec<(usize, usize)>) {
+        let blank = |start: usize, end: usize| source.get(start..end).is_none_or(|text| text.trim().is_empty());
+        let mut cursor = node.walk();
+        if !(node.is_error() || node.is_missing()) {
+            for child in node.children(&mut cursor).filter(|child| child.has_error()) { walk(child, source, out); }
+            return;
+        }
+        // As in the tree: a construct that was read whole inside the error is not part of it.
+        let mut at = node.start_byte();
+        for child in node.named_children(&mut cursor) {
+            let lines = child.end_position().row + 1 - child.start_position().row;
+            if child.is_error() || child.named_child_count() == 0 || (lines as u64) < crate::partial_review::WHOLE_LINES { continue; }
+            if !blank(at, child.start_byte()) { out.push((at, child.start_byte())); }
+            walk(child, source, out);
+            at = child.end_byte();
+        }
+        if node.is_missing() || !blank(at, node.end_byte()) { out.push((at, node.end_byte())); }
+    }
+    let mut out = Vec::new();
+    if language.eq_ignore_ascii_case("python") {
+        if let Ok(tree) = crate::parse_python_tree(source) { walk(tree.root_node(), source, &mut out); }
+    }
+    out
+}
+
 fn point(source: &str, offset: usize) -> (usize, usize) {
     let prefix = &source[..offset];
     (prefix.bytes().filter(|b| *b == b'\n').count(), prefix.rfind('\n').map_or(offset, |i| offset-i-1))

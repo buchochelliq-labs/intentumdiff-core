@@ -58,7 +58,7 @@ Binary files are never part of the text review.
 - Every object may carry **more** fields than listed. Consumers must ignore fields they do not
   know. Adding a field is not a breaking change.
 - `metadata` objects (per file and per group) are **informational**: provenance, telemetry and
-  engine diagnostics. Keys under `metadata` may change between releases, except the two named
+  engine diagnostics. Keys under `metadata` may change between releases, except the ones named
   below.
 - `change_type` and `refactoring_kind` are open sets: parser plugins may add language-specific
   values. Handle unknown values as a generic change.
@@ -85,15 +85,36 @@ Binary files are never part of the text review.
 | `has_semantic_changes` | bool | At least one change survived. |
 | `is_style_only` | bool | The file changed, but only in formatting the language ignores. |
 | `is_fallback` | bool | **true: this file has no semantic review.** Its changes are text-level. |
-| `parse_errors` | string[] | Parse diagnostics for this file. |
+| `parse_errors` | string[] | Parse diagnostics for this file. Not empty when a part of it, or all of it, could not be read. |
 | `guardrail_violations` | GuardrailViolation[] | Protected-setting violations in this file. |
-| `completeness` | `"complete"` \| `"equivalent"` \| `"incomplete"` | Whether every source difference is accounted for. `equivalent`: the sources differ, but provably mean the same thing. `incomplete`: some source difference is not explained by any change. Optional. |
-| `incomplete` | object \| null | When `completeness` is `incomplete`: `reason`, `message`, `report_url`. |
+| `completeness` | `"complete"` \| `"equivalent"` \| `"incomplete"` | Whether every source difference is accounted for. `equivalent`: the sources differ, but provably mean the same thing. `incomplete`: some source difference is not explained by any change, or a part of the file could not be read (see [Partial reviews](#partial-reviews)). `incomplete` can come with changes. Optional. |
+| `incomplete` | object \| null | When `completeness` is `incomplete`: `reason`, `message`, `report_url`. `reason` is `unexplained_source_delta` or `unread_parts`; more may follow. Show `message` as it is. |
 | `metadata.language_support` | object | How far the language has been measured: `level` is `measured`, `limited`, `unmeasured` or `text_comparison`. See [LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md). Optional. |
 | `content_class` | string \| null | Coarse file classification. Optional. |
 | `staging_status` | string | Working-tree reviews only (for example `"untracked"`). Optional. |
+| `metadata.review_status` | string | Present when the file was not read whole: `partially_reviewed`, `not_reviewed` (nothing was read, `is_fallback` is true) or `text_only` (no parser for it). |
 | `metadata.fallback_reason` | string | Present when `is_fallback`: `no_parser`, `no_parser_binary`, `parse_errors`, … |
 | `metadata.semantic_contract` | string | Which engine path produced the review. Informational, but stable in name. |
+
+### Partial reviews
+
+A parser may not be able to read all of a file, because of a syntax error or a macro that its grammar
+does not know. The rest is reviewed all the same, and the file says so:
+
+- `completeness` is `incomplete` and `incomplete.reason` is `unread_parts`, with or without `changes`.
+  `is_fallback` is `false`, `metadata.review_status` is `partially_reviewed`, and `parse_errors` names
+  the lines.
+- `incomplete.unread_parts` is `{"old": Position[], "new": Position[]}`: the parts of each version that
+  could not be read.
+- An edit in an unread part is a change whose nodes have the `node_type` `unparsed_source`. Its text is
+  known, its meaning is not. An edit elsewhere that no node of the parser shows is listed the same way.
+- `incomplete.source_ranges` lists the places that differ without a change. They look like layout or
+  comments, but in such a file that is not proven.
+- The file is never `equivalent` and `is_style_only` is never `true`, even when `changes` is empty.
+  When both versions are the same text, `completeness` is `complete` and `incomplete` is `null`.
+
+When more than a quarter of the text of a version cannot be read, or a guardrail rule applies to the
+file, it is refused as a whole, as before.
 
 ## Change
 

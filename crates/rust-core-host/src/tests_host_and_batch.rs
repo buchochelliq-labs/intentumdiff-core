@@ -799,7 +799,7 @@ use crate::*;
         );
     }
     #[test]
-    fn batch_native_product_parse_error_falls_back() {
+    fn batch_native_product_parse_error_is_reviewed_in_part() {
         let request = json!({
             "schema_version": 1,
             "python_parser_backend": "native",
@@ -818,7 +818,10 @@ use crate::*;
 
         assert_eq!(payload["status"], COMPLETE);
         assert_eq!(payload["diffs"][0]["status"], COMPLETE);
-        assert_eq!(payload["diffs"][0]["diff"]["is_fallback"], true);
+        // Only the parameter list cannot be read, so the rest of the file is reviewed.
+        assert_eq!(payload["diffs"][0]["diff"]["is_fallback"], false);
+        assert_eq!(payload["diffs"][0]["diff"]["metadata"]["review_status"], "partially_reviewed");
+        assert_eq!(payload["diffs"][0]["diff"]["completeness"], "incomplete");
         assert_eq!(payload["diffs"][0]["diff"]["metadata"]["engine_owner"], "rust");
     }
     /// (id, node_type, label) of every node of a tree, pre-order.
@@ -1058,7 +1061,7 @@ use crate::*;
     }
     #[test]
     #[cfg_attr(not(feature = "tier-c-wasm"), ignore = "needs staged parser wasm (set INTENTUMDIFF_TEST_WASM_DIR or enable tier-c-wasm)")]
-    fn batch_product_parse_error_returns_fallback_record() {
+    fn batch_product_parse_error_is_reviewed_in_part() {
         let request = json!({
             "schema_version": 1,
             "config": {},
@@ -1076,7 +1079,10 @@ use crate::*;
 
         assert_eq!(payload["status"], COMPLETE);
         assert_eq!(payload["diffs"][0]["status"], COMPLETE);
-        assert_eq!(payload["diffs"][0]["diff"]["is_fallback"], true);
+        // Only the parameter list cannot be read, so the rest of the file is reviewed.
+        assert_eq!(payload["diffs"][0]["diff"]["is_fallback"], false);
+        assert_eq!(payload["diffs"][0]["diff"]["metadata"]["review_status"], "partially_reviewed");
+        assert_eq!(payload["diffs"][0]["diff"]["completeness"], "incomplete");
         assert_eq!(payload["diffs"][0]["diff"]["metadata"]["engine_owner"], "rust");
     }
     #[test]
