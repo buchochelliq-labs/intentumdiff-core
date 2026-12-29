@@ -1008,29 +1008,41 @@ fn unordered_canonical(node: &SemanticNode, source: &str, starts: &[usize], lang
     let unordered = match language {
         "json" => node.node_type == "object",
         "yaml" => matches!(node.node_type.as_str(), "block_mapping" | "flow_mapping"),
-        "toml" => matches!(node.node_type.as_str(), "document" | "table" | "inline_table"),
+        // The order of `[[a]]` tables counts, and `[a.b]` belongs to the last one before it.
+        "toml" if node.node_type == "document" => node.children.iter().all(|child| child.node_type != "table_array_element"),
+        "toml" => matches!(node.node_type.as_str(), "table" | "table_array_element" | "inline_table"),
         _ => false,
     };
     if unordered {
         // Keys are the first child (json/yaml pairs) or the node label (toml pair/table).
         let keys: Vec<String> = node.children.iter().zip(&children).map(|(child, canonical)| match language {
-            "toml" => format!("{}:{}", child.node_type, child.label),
+            "toml" => format!("{}:{}", child.node_type, table_header(child, source, starts).unwrap_or(&child.label)),
             _ => child.children.first()
                 .and_then(|key| unordered_canonical(key, source, starts, language))
                 .unwrap_or_else(|| canonical.clone()),
         }).collect();
         let unique: std::collections::BTreeSet<&String> = keys.iter().collect();
-        if unique.len() != keys.len() {
+        // Two spellings can be one key: `"a"` and `"\u0061"`. A canonical form escapes a `\` itself.
+        let escape = if language == "toml" { "\\" } else { "\\\\" };
+        if unique.len() != keys.len() || keys.iter().any(|key| key.contains(escape)) {
             return None;
         }
         children.sort();
     }
-    Some(format!("{}:{}({})", node.node_type, node.label, children.join(",")))
+    let label = if language == "toml" { table_header(node, source, starts) } else { None };
+    Some(format!("{}:{}({})", node.node_type, label.unwrap_or(&node.label), children.join(",")))
+}
+
+/// The whole name of a TOML table: the label of `[a.b]` is only `a`.
+fn table_header<'a>(node: &SemanticNode, source: &'a str, starts: &[usize]) -> Option<&'a str> {
+    let text = node_bytes(node, source, starts).filter(|_| matches!(node.node_type.as_str(), "table" | "table_array_element"))?;
+    let line = text.trim_start().lines().next()?;
+    Some(&line[..line.rfind(']')? + 1])
 }
 
 /// Whether two keyed-data sources differ only by the order of members of JSON objects
 /// (RFC 8259 §4), YAML mappings (YAML 1.2 §3.2.1.1) or TOML tables. Conservative: anchors,
-/// aliases, merge keys, tags and arrays of tables decline; so does any dropped token
+/// aliases, merge keys, tags and escaped keys decline; so does any dropped token
 /// (the non-whitespace, non-separator character multisets must agree).
 pub(crate) fn unordered_mapping_equivalent(old_tree: &SemanticNode, new_tree: &SemanticNode,
     old_source: &str, new_source: &str, language: &str) -> bool {
@@ -1038,10 +1050,15 @@ pub(crate) fn unordered_mapping_equivalent(old_tree: &SemanticNode, new_tree: &S
         return false;
     }
     let risky = |source: &str| match language {
-        "yaml" => source.contains(['&', '*', '!']) || source.contains("<<"),
-        "toml" => source.contains("[["),
-        // Escaped keys could spell one key twice; reordering duplicates is not equivalent.
-        _ => source.contains('\\'),
+        "yaml" => {
+            // An anchor, an alias or a tag starts a value, and `a && b`, `!=` and `'*'` do not.
+            static MARK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+            let mark = MARK.get_or_init(|| {
+                regex::Regex::new(r"(?m)(?:^|[:\-?\[{,]\s|[\[{,])[ \t]*[&*!][^\s&=]|<<\s*:|(?:^|\s)!\s").expect("valid pattern")
+            });
+            mark.is_match(source)
+        }
+        _ => false,
     };
     if risky(old_source) || risky(new_source) {
         return false;

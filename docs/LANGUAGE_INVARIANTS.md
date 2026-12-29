@@ -92,15 +92,29 @@ differs, the review reports it. The check never turns a change into "equivalent"
 
 | Language | What both files have to share |
 |---|---|
-| XML | end tags, whole tags, no attribute twice, namespaces, one declaration |
+| XML | end tags, whole tags, no attribute twice, namespaces, one declaration, no loose `<` or `>` |
 | HTML | end tags, except those that HTML makes optional (`</li>`, `</body>`); whole tags; the strings and brackets of a script |
 | CSS, SCSS | the `;` between two declarations, the block that each declaration is in, strings |
-| Makefile, Dockerfile | strings; in a Dockerfile also every `=` outside `ENV` and `LABEL` |
-| PL/SQL | strings, with `q'[...]'` |
+| Makefile, Dockerfile | strings, how each line begins (a `\` continues a line); in a Dockerfile also every `=` outside `ENV` and `LABEL` |
+| INI | how each line begins, and an indent that makes a line go on with the value above it |
+| HCL | no line break inside an attribute, and one between two; the words `in` and `if` |
+| AsciiDoc, LaTeX | an indent that makes a block of code; the lines of `verbatim` and the like |
+| PO | the quotes around each text |
+| PL/SQL, T-SQL | strings, with `q'[...]'`, and every comma |
 | MDX, Vue, Svelte, Astro | the quotes of an import, and what is inside which element |
 
 A `;` before a `}`, an order of attributes that cannot matter, and the indent of a `}` stay
 equivalent.
+
+When a review of documents or data has no change left and no proof of equivalence either, it says
+which words differ. YAML and XML are left out: they write one thing in several ways.
+
+## SQL statements that moved
+
+A statement is looked for on the other side of a script, first unchanged and then edited. Two forms
+are one statement only when both do the same to the same table, share most of their words, and each
+is the only best match of the other. Then the review reports one move and the parts that changed.
+Any other statement was added or removed.
 
 ## Comments that are not trivia
 
@@ -141,3 +155,34 @@ program", or as a comparison of the whole file:
 - `CLUSTER BY`, `DISTRIBUTE BY` and `SORT BY` in a query
 - A pipe that starts with `VALUES`, or that uses `LATERAL VIEW`
 - `CREATE TABLE ... CLUSTER BY` with neither columns nor a query
+
+## dbt models
+
+A `.sql` file with Jinja in it is reviewed as `dbt-sql` (#384). The SQL component has a reader for it
+that takes Jinja and SQL together. It does not check the SQL, so half a clause in a branch, or both
+branches of an `{% if %}`, are read like any other text. The review is of the source: what a macro
+expands to is not known.
+
+**Which files.** The whole text of both versions decides, not the project around it:
+
+- Jinja in the code of one of them: `dbt-sql`. No SQL has a `{{`, `{%` or `{#` there.
+- `{{ ref(...) }}` or `{{ source(...) }}` in a comment: `dbt-sql`. dbt runs it, and `-- depends_on:`
+  relies on that.
+- Jinja only in strings or other comments: SQL. `dbt-sql` is asked when no SQL parser can read the file.
+- No Jinja: as before.
+
+**What is equivalent.** Only two files with the same tokens in the same order. These do not count:
+
+- layout, SQL comments and `{# #}` comments
+- the letter case of keywords and standard functions, `<>` for `!=`, and `INNER`, `ASC`, the `OUTER`
+  of a `LEFT JOIN` and the `AS` before a name
+- in a tag: spaces, the kind of quotes, and the comma after the last argument
+
+**What is reported although it often changes nothing:**
+
+- `{%-` for `{%`, and every other change of whitespace control
+- a space beside a tag where two words would touch without it, as in `a{% if b %}_c{% endif %}`.
+  The first and last word of a macro count, because its caller may write a word beside them.
+- words after a tag in a comment: what the tag writes may end the comment
+
+A tag or a block that does not close cannot be read, and the review says so.

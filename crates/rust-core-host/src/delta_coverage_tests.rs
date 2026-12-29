@@ -89,11 +89,11 @@ fn a_leaf_folds_into_its_entity_only_when_both_sides_are_inside_it() {
     let elsewhere = n("0.3", "comparison", "y > 2", vec![]);
     let mut folded = vec![draft("MODIFICATION", Some(&old_if), Some(&new_if)),
         draft("MODIFICATION", Some(&old_if.children[0]), Some(&new_if.children[0]))];
-    suppress_child_modifications_under_preferred_parent_drafts(&mut folded);
+    suppress_child_modifications_under_preferred_parent_drafts(&mut folded, None);
     assert_eq!(kinds(&folded), vec!["MODIFICATION if"]);
     let mut one_sided = vec![draft("MODIFICATION", Some(&old_if), Some(&new_if)),
         draft("MODIFICATION", Some(&old_if.children[0]), Some(&elsewhere))];
-    suppress_child_modifications_under_preferred_parent_drafts(&mut one_sided);
+    suppress_child_modifications_under_preferred_parent_drafts(&mut one_sided, None);
     assert_eq!(one_sided.len(), 2, "{:?}", kinds(&one_sided));
 }
 
