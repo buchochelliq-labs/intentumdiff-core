@@ -292,16 +292,19 @@ fn reads(parser: &ResolvedParser, path: &str, sources: [&str; 2], config: &crate
 fn dialect_parser(mut selected: ResolvedParser, path: &str, sources: [&str; 2], config: &Value, wasm_dir: &str,
     catalog: &[(Candidate, String)], reads_templates: bool) -> Result<ResolvedParser, String>
 {
-    if selected.language == TEMPLATE {
-        selected.language = "sql".to_owned();
-    }
-    let others = dialects(&selected.language);
     let chosen_by_caller = ["language_hint", "plugin_id"].iter().any(|key| config.get(*key).is_some_and(|v| !v.is_null()));
-    if others.is_empty() || chosen_by_caller || sources == [""; 2] {
+    if chosen_by_caller || sources == [""; 2] {
         return Ok(selected);
     }
     let limits = crate::RustCoreConfig::from_json(&config.to_string())?;
     if sources.iter().any(|source| source.len() > limits.max_cst_bytes) {
+        return Ok(selected);
+    }
+    if selected.language == TEMPLATE {
+        selected.language = "sql".to_owned();
+    }
+    let others = dialects(&selected.language);
+    if others.is_empty() {
         return Ok(selected);
     }
     let detects = |wasm_path: &str, language: &str, source: &str| {

@@ -142,6 +142,12 @@ fn sql_without_tags_in_its_code_stays_with_the_sql_parser() {
     // The caller's own choice stands.
     let edited = MODEL.replace("'returned'", "'lost'");
     assert_ne!(response(r#"{"language_hint": "sql"}"#, MODEL, &edited)["diff"]["language"], "dbt-sql");
+    if reads_dbt() {
+        for config in [r#"{"language_hint": "dbt-sql"}"#, r#"{"plugin_id": "sql"}"#] {
+            let diff = response(config, MODEL, &edited)["diff"].clone();
+            assert_eq!((&diff["language"], &diff["completeness"]), (&json!("dbt-sql"), &json!("complete")), "{config}\n{diff}");
+        }
+    }
 }
 
 #[test]
