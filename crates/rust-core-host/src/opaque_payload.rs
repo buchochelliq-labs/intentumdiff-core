@@ -232,6 +232,10 @@ pub(crate) fn changed(
     if !local_hash_delta(old, new) {
         return false;
     }
+    if language == crate::parser_registry::TEMPLATE {
+        // Every token is a node of its own, and what lies between two nodes is only spelling.
+        return false;
+    }
     if crate::sql_spelling::applies(language) {
         return crate::sql_spelling::own_token_edit(old, new, old_source, new_source).is_some();
     }
