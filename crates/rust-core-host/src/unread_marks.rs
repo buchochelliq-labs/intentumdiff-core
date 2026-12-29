@@ -392,9 +392,9 @@ pub(crate) fn report<'a>(
         let description = if (a.0, b.0) == ('s', 's') {
             // One of the two goes on into the next declaration.
             if b.1.starts_with(&a.1) {
-                format!("Remove the ';' after '{}'", line(&old_text, a.2))
+                format!("Remove the semicolon after '{}'", line(&old_text, a.2))
             } else if a.1.starts_with(&b.1) {
-                format!("Add a ';' after '{}'", line(&new_text, b.2))
+                format!("Add a semicolon after '{}'", line(&new_text, b.2))
             } else {
                 format!("Change '{}' to '{}'", line(&old_text, a.2), line(&new_text, b.2))
             }

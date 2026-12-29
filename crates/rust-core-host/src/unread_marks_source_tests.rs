@@ -42,7 +42,7 @@ fn equivalent(language: &str, file: &str, source: &str, from: &str, to: &str) {
 fn a_broken_xml_document_is_not_the_whole_one() {
     let xml = "<?xml version=\"1.0\"?>\n<a xmlns:x=\"http://x/1\">\n  <b c=\"1\">\n    <d/>\n  </b>\n</a>\n";
     for (from, to, what) in [
-        ("  </b>\n", "  </b>\n  </b>\n", "to element('a')"),
+        ("  </b>\n", "  </b>\n  </b>\n", "to element 'a'"),
         ("</a>", "</a", "Change '</a>' to '</a'"),
         ("version=", "version", "<?xml"),
         ("http://x/1", "http://x/2", "http://x/2"),
@@ -75,12 +75,12 @@ fn an_end_tag_counts_unless_html_makes_it_optional() {
 #[test]
 fn a_semicolon_between_two_declarations_is_not_layout() {
     let css = "a {\n  color: var(--a, red);\n  margin: 0;\n}\n@scope (.t) to (.t [c] *) {\n  &:where(a) {\n    outline: 2px solid var(--a, red);\n    outline-offset: 2px;\n  }\n}\nb {\n  content: \"a b\";\n}\n";
-    reported("css", "a.css", css, "solid var(--a, red);", "solid var(--a, red)", "Remove the ';' after 'outline: 2px solid var(--a, red)'");
+    reported("css", "a.css", css, "solid var(--a, red);", "solid var(--a, red)", "Remove the semicolon after 'outline: 2px solid var(--a, red)'");
     reported("css", "a.css", css, "\"a b\"", "\"a  b\"", "a  b");
     equivalent("css", "a.css", css, "margin: 0;", "margin: 0");
     equivalent("css", "a.css", css, "\"a b\"", "'a b'");
     let scss = "$f: fantasy;\n\n@mixin m($s) {\n  @if $s {\n    a: url(http://b;c);\n    size: #{$s};\n  }\n}\n";
-    reported("scss", "a.scss", scss, "fantasy;", "fantasy", "Remove the ';' after '$f: fantasy'");
+    reported("scss", "a.scss", scss, "fantasy;", "fantasy", "Remove the semicolon after '$f: fantasy'");
     reported("scss", "a.scss", scss, "    size: #{$s};\n  }\n", "  }\n    size: #{$s};\n", "Move 'size: #{$s}' to another block");
     equivalent("scss", "a.scss", scss, "#{$s};", "#{$s}");
     equivalent("scss", "a.scss", scss, "  }\n}", "}\n  }");
