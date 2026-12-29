@@ -116,9 +116,10 @@ fn what_a_declaration_does_not_explain_keeps_its_words() {
     let java = |from: &str, to: &str| descriptions(&diff("java", JAVA, &JAVA.replace(from, to))).join("; ");
     let overload = java("put(int key)", "put(long key)");
     assert!(overload.contains("long") && !overload.contains("parameter 'key'"), "{overload}");
-    // A type and a value in one statement: naming the type alone would hide the value.
+    // A type and a value in one statement: naming the type alone would hide the value. A parser that
+    // gives the type a node of its own lets both edits be shown.
     let both = java("private int size = 0", "private long size = 1");
-    assert!(!both.contains("type of field"), "{both}");
+    assert!(!both.contains("type of field") || both.contains("Change 0 to 1"), "{both}");
     // A local variable is no declaration of the file, and its function is the place.
     let local = diff("python", PYTHON, &PYTHON.replace("limit = 5", "limit = 6"));
     assert_eq!(descriptions(&local), ["Change 5 to 6 in function 'helper'"]);
