@@ -44,7 +44,13 @@ fn tokens(source: &str) -> Option<Vec<String>> {
             // A doubled quote inside is read as two literals side by side, which compares equal
             // exactly when the text does.
             let close = if ch == '[' { ']' } else { ch };
-            1 + rest[1..].find(close)? + 1
+            match rest[1..].find(close) {
+                Some(at) => 1 + at + 1,
+                // Not a quoted name but an array or an index: `[` before a child node, and its
+                // `]` after it.
+                None if ch == '[' => 1,
+                None => return None,
+            }
         } else if ch.is_alphanumeric() || ch == '_' {
             rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len())
         } else {
