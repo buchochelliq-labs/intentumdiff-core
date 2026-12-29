@@ -88,7 +88,7 @@ fn nodes_hold_every_value(language: &str) -> bool {
 
 /// Languages whose parsers hash the labels of their nodes and nothing else, so an equal hash does
 /// not say that the text is the same.
-fn hash_holds_labels_only(language: &str) -> bool {
+pub(crate) fn hash_holds_labels_only(language: &str) -> bool {
     matches!(
         language,
         "asm" | "assemblyscript" | "clojure" | "dart" | "delphi" | "dockerfile" | "elixir"
@@ -280,6 +280,26 @@ fn split<'a>(source: &'a str, language: &str, is_optional: impl Fn(&str) -> bool
             }
             at += 1;
         }
+    }
+    out
+}
+
+/// The text on one line, without its comments, spaced as a formatter would: `[a, b(c)]`.
+pub(crate) fn on_one_line(source: &str, language: &str) -> String {
+    let words = split(source, language, |_| false);
+    let start = |word: &str| word.as_ptr() as usize - source.as_ptr() as usize;
+    let mut out = String::new();
+    for (at, word) in words.iter().enumerate() {
+        let next = words.get(at + 1);
+        if *word == "," && next.is_some_and(|next| matches!(*next, ")" | "]" | "}")) {
+            continue;
+        }
+        let touches = at.checked_sub(1).is_none_or(|before| start(words[before]) + words[before].len() == start(word));
+        let in_bracket = out.ends_with(['(', '[', '{']) || matches!(*word, ")" | "]" | "}" | "," | ";");
+        if !in_bracket && (!touches || out.ends_with(',')) {
+            out.push(' ');
+        }
+        out.push_str(word);
     }
     out
 }

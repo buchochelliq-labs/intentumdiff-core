@@ -109,6 +109,8 @@ const PYTHON_PARSER_BACKEND_WASM: &str = "wasm";
 const PYTHON_PARSER_BACKEND_NATIVE: &str = "native";
 const PYTHON_TRIVIA: &[&str] = &["comment", "line_comment", "block_comment", "whitespace"];
 const DEFAULT_MAX_CST_BYTES: usize = 4 * 1024 * 1024;
+/// Nodes of one side. A file of 280 KB has ninety thousand, and is reviewed in seconds.
+const DEFAULT_MAX_NODES: usize = 200_000;
 const DEFAULT_MAX_PLUGIN_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const HOST_UTILS_MAX_TRIVIA_TYPES: usize = 1_024;
 const HOST_UTILS_MAX_TRIVIA_TYPE_BYTES: usize = 256;
@@ -1403,6 +1405,8 @@ fn augment_statement_profile_changes_drafts<'a>(
 // profiles are NOT ported (their languages either aren't routed or are green without them).
 
 const ANCHOR_ENTITY_TYPES: &[&str] = &[
+    // Ruby
+    "class",
     "class_definition", "class_declaration", "class_statement", "constructor_declaration",
     "constructor_signature", "declproc", "defproc", "enum_declaration", "enum_statement",
     "extension_declaration", "extension_type_declaration", "function_body_declaration",
@@ -1561,6 +1565,12 @@ mod callable_renames;
 mod retitled_sections;
 mod declarative_blocks;
 mod code_spacing;
+#[cfg(all(test, feature = "tier-c-wasm"))]
+mod program_edit_source_tests;
+mod container_labels;
+mod own_parts;
+mod deep_trees;
+mod python_type_defaults;
 
 mod keyed_data;
 use keyed_data::*;
@@ -1600,6 +1610,8 @@ fn finalize_review_impl(
     // Before anything reads a label: the number of spaces between two words of code is layout.
     code_spacing::normalize_labels(&mut old_tree, old_source, language);
     code_spacing::normalize_labels(&mut new_tree, new_source, language);
+    container_labels::normalize(&mut old_tree, old_source, language);
+    container_labels::normalize(&mut new_tree, new_source, language);
     // #229 option A: parser components drop anonymous operator tokens, so recover them from
     // the source between each operator node's children before any hash comparison or matching.
     // Idempotent for trees whose labels already carry the operator. Retire with core#230.
@@ -1747,6 +1759,7 @@ fn finalize_review_impl(
             &TreeIndex::new(&old_tree), &TreeIndex::new(&new_tree), &matching, None,
             Some((old_source, new_source, language)));
     let mut drafts: Vec<ChangeDraft> = script.ops.into_iter().map(edit_op_to_draft).collect();
+    let moved_parts = own_parts::moved_between_functions(&drafts, &old_tree, &new_tree);
     // Snapshot the raw drafts so js/ts style suppression residue can be relabelled as
     // IGNORED_STYLE evidence after the passes run (python _style_groups_from_suppression).
     let draft_snapshot: Vec<(String, Option<String>, Option<String>, Vec<String>, Vec<String>)> =
@@ -1903,7 +1916,10 @@ fn finalize_review_impl(
             }));
         } else {
             finalization.is_style_only = false;
-            finalization.no_surviving_changes = true;
+            // Two functions exchanged their bodies. The move of a bare block is dropped as noise
+            // beside other changes, but here nothing else says what happened.
+            drafts = moved_parts;
+            finalization.no_surviving_changes = drafts.is_empty();
         }
     }
 
@@ -2727,7 +2743,7 @@ impl RustCoreConfig {
                 .get("max_nodes")
                 .or_else(|| value.get("maxNodes"))
                 .and_then(Value::as_u64)
-                .unwrap_or(50_000) as usize,
+                .unwrap_or(DEFAULT_MAX_NODES as u64) as usize,
             max_cst_bytes: value
                 .get("max_cst_bytes")
                 .or_else(|| value.get("maxCstBytes"))
@@ -5003,9 +5019,19 @@ fn parse_python_tree(source: &str) -> Result<tree_sitter::Tree, String> {
     parser
         .set_language(&tree_sitter_python::LANGUAGE.into())
         .map_err(|exc| format!("load tree-sitter-python: {exc}"))?;
-    parser
-        .parse(source, None)
-        .ok_or_else(|| "tree-sitter parse returned no tree".to_owned())
+    let mut parse = |source: &str| {
+        parser.parse(source, None).ok_or_else(|| "tree-sitter parse returned no tree".to_owned())
+    };
+    let tree = parse(source)?;
+    if tree.root_node().has_error() {
+        if let Some(readable) = python_type_defaults::readable(source) {
+            let read = parse(&readable)?;
+            if !read.root_node().has_error() {
+                return Ok(read);
+            }
+        }
+    }
+    Ok(tree)
 }
 
 fn serialize_tree_json(tree: &tree_sitter::Tree, source: &str) -> Result<String, String> {
@@ -5028,10 +5054,12 @@ fn serialize_ts_node(node: tree_sitter::Node<'_>, source: &[u8]) -> Result<CstNo
             children.push(serialize_ts_node(child, source)?);
         } else if operator_bearing && operator_tokens::is_operator_token(child.kind()) {
             let (s, e) = (child.start_position(), child.end_position());
+            // The default of a type parameter: see `python_type_defaults`.
+            let default = source.get(child.byte_range()) == Some(b"=");
             children.push(CstNode {
                 node_type: operator_tokens::OPERATOR_NODE_TYPE.to_owned(),
                 named: false,
-                text: child.kind().to_owned(),
+                text: if default { "=" } else { child.kind() }.to_owned(),
                 operator: String::new(),
                 start_line: s.row as u32,
                 start_col: s.column as u32,
@@ -6363,8 +6391,8 @@ pub(crate) fn run_python_wasm_process_pair_detailed(
     )?;
     Ok(WasmProcessPair {
         calls,
-        old_tree,
-        new_tree,
+        old_tree: deep_trees::bounded(old_tree, old_source, language)?,
+        new_tree: deep_trees::bounded(new_tree, new_source, language)?,
         cache_hit: lookup.cache_hit,
         cache_key: lookup.cache_key,
     })
@@ -9235,6 +9263,7 @@ fn generate_edit_script_with_diagnostics_indexed_source_aware<'a>(
             let respelled = sources.is_some_and(|(_, _, language)| matches!(language, "sql" | "tsql"))
                 && pair.old_node.structural_hash == pair.new_node.structural_hash;
             if (pair.old_node.label != pair.new_node.label && !respelled)
+                || entity_anchors::async_differs(pair.old_node, pair.new_node)
                 || (should_report_structural_update(pair)
                     && !opaque_payload::only_trivia_differs(pair.old_node, pair.new_node, sources))
                 || sources.is_some_and(|(old, new, language)| opaque_payload::changed(
@@ -9860,7 +9889,7 @@ fn refine_candidate_drafts<'a>(
     measure_value_optional(
         probe.as_deref_mut(),
         "rust_refine_suppress_child_modifications",
-        || suppress_child_modifications_under_preferred_parent_drafts(changes),
+        || suppress_child_modifications_under_preferred_parent_drafts(changes, sources.map(|(old, new)| (old, new, language))),
     );
     finalize_debug_probe("refine:suppress_child_modifications", changes);
     measure_value_optional(
@@ -10010,6 +10039,7 @@ fn finalize_python_review_drafts<'a>(
     // identifier (issue #57 anchors port), and each matched occurrence would otherwise promote to
     // its own RENAME_VARIABLE — the python side reports a scoped rename ONCE.
     probed!(changes, "dedupe_variable_renames", dedupe_variable_rename_drafts(changes, old_tree, new_tree));
+    probed!(changes, "drop_renames_of_signatures", drop_renames_of_signatures(changes));
     probed!(changes, "suppress_add_delete_by_signature", suppress_add_delete_noise_covered_by_signature_refactorings(changes));
     probed!(changes, "suppress_deletions_by_literal_mods", suppress_deletions_covered_by_literal_modifications(changes));
     // The no-delta filter must run BEFORE the pairings suppression: a same-label
@@ -10027,7 +10057,7 @@ fn finalize_python_review_drafts<'a>(
     retitled_sections::describe(changes);
     probed!(changes, "suppress_parent_modifications", suppress_parent_modifications_drafts(
         changes, language, Some((old_source,new_source))));
-    probed!(changes, "suppress_child_mods_under_parent", suppress_child_modifications_under_preferred_parent_drafts(changes));
+    probed!(changes, "suppress_child_mods_under_parent", suppress_child_modifications_under_preferred_parent_drafts(changes, Some((old_source, new_source, language))));
     let (suppressed_reorders, promoted_indices) =
         suppress_low_signal_reorders_drafts(changes, matching);
     if !promoted_indices.is_empty() {
