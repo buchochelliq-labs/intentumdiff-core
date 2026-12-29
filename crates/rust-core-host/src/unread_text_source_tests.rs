@@ -60,13 +60,20 @@ fn markdown_text_without_a_label_is_not_only_spelling() {
 /// any file, and `listen 80` -> `listen 81` was called equivalent.
 #[test]
 fn a_file_that_the_parser_cannot_read_is_compared_by_its_text() {
-    let nginx = "server {\n    listen       80 default_server;\n    location ~* \\.(gif|jpg)$ {\n        expires max;\n    }\n    \
-        location / {\n        try_files $uri =404;\n    }\n}\n";
+    let nginx = "server {\n    listen       80 default_server;\n    server_name  {{ server_hostname }};\n    root /srv/a/ ;\n    \
+        client_max_body_size 64M;\n    location ~* /(?:uploads|files)/.*\\.php$ {\n        deny all;\n    }\n    \
+        location / {\n        index index.php index.html index.htm;\n    }\n}\n";
+    // Without this answer of the parser the test would prove nothing.
+    let wasm = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("staged parser components");
+    let parser = std::path::Path::new(&wasm).join("ini_parser.wasm");
+    let (tree, _) = run_python_wasm_process_pair(parser.to_str().unwrap(), nginx, "", "a.conf", nginx, "", "a.conf",
+        100_000_000, 1_000_000, "ini").expect("an answer");
+    let tree: Value = serde_json::from_str(&tree).unwrap();
+    assert_eq!((&tree["children"], &tree["position"]["end_line"]), (&json!([]), &json!(0)), "{tree}");
+
     reported("ini", "default.conf", nginx, &nginx.replace("80", "81"), &["Change '80' to '81'"]);
-    reported("ini", "default.conf", nginx, &nginx.replace("404", "405"), &["404", "405"]);
-    reported("ini", "default.conf", nginx, &nginx.replace("        expires max;\n", ""), &["Remove 'expires max"]);
-    let apache = "LogFormat \"%h %l\" common\n<IfModule !mod_a>\n\tLoadModule a modules/a.so\n</IfModule>\nTimeout 600\n";
-    reported("ini", "apache.conf", apache, &apache.replace("600", "60"), &["Change '600' to '60'"]);
+    reported("ini", "default.conf", nginx, &nginx.replace("64M", "65M"), &["Change '64M' to '65M'"]);
+    reported("ini", "default.conf", nginx, &nginx.replace("        deny all;\n", ""), &["Remove 'deny all"]);
     equivalent("ini", "ini", "default.conf", nginx, &nginx.replace("    ", "\t"));
 }
 
