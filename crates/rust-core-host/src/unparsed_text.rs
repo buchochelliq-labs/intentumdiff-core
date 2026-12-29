@@ -43,6 +43,7 @@ fn comments(language: &str) -> Comments {
         "vue" | "svelte" | "astro" => (&["//"], &[C_BLOCK, XML, ("</", ">")]),
         "css" => (&[], &[C_BLOCK]),
         "generic" => (&[], &[]),
+        "markdown" | "mdx" => (&[], &[XML]),
         _ => (&["//"], &[C_BLOCK]),
     }
 }
@@ -78,12 +79,83 @@ pub(crate) fn with_unpaired_tags(gaps: Vec<String>, node: &SemanticNode, languag
 }
 
 /// Documents and data, whose parsers put every value in a node. What is left in their hashes is
-/// spelling: the marker of a list item, the quotes of a scalar, the digits of a number.
+/// spelling: the quotes of a scalar, the digits of a number.
 fn nodes_hold_every_value(language: &str) -> bool {
-    matches!(
-        language,
-        "markdown" | "mdx" | "yaml" | "json" | "adf" | "databricks-workflow"
-    )
+    matches!(language, "mdx" | "yaml" | "json" | "adf" | "databricks-workflow")
+}
+
+/// Whether the parser leaves text in neither a node nor a hash. The Markdown parser names a table
+/// row or an HTML block by its kind alone, and hashes nothing of the block.
+pub(crate) fn hash_leaves_out_text(language: &str) -> bool {
+    language == "markdown"
+}
+
+/// Markdown without what is only its spelling: the marker of a list item, the number of an item,
+/// the pipes at the ends of a table row, the width of its columns, the length of a rule, the `#`s
+/// that close a heading, comments and where a line breaks. Text that is spelling elsewhere but not here only makes two texts
+/// differ.
+fn prose(source: &str) -> String {
+    let mut text = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some((before, comment)) = rest.split_once("<!--") {
+        text.push_str(before);
+        let Some((_, after)) = comment.split_once("-->") else {
+            text.push_str("<!--");
+            text.push_str(comment);
+            rest = "";
+            break;
+        };
+        rest = after;
+    }
+    text.push_str(rest);
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let mut line = line.trim();
+        while let Some(quoted) = line.strip_prefix('>') {
+            line = quoted.trim_start();
+        }
+        let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+        let numbered = (1..=9).contains(&digits) && line[digits..].starts_with(['.', ')']);
+        let marker = if numbered { digits + 1 } else { usize::from(line.starts_with(['-', '*', '+'])) };
+        if marker > 0 && line[marker..].chars().next().is_none_or(char::is_whitespace) {
+            out.push(if numbered { "1." } else { "-" }.to_owned());
+            line = line[marker..].trim_start();
+        }
+        // `[X]` is `[x]`.
+        if let Some(task) = line.strip_prefix("[X]") {
+            out.push("[x]".to_owned());
+            line = task;
+        }
+        // The `#`s that may close a heading: `# A #` is `# A`.
+        let level = line.bytes().take_while(|b| *b == b'#').count();
+        if (1..=6).contains(&level) {
+            let open = line.trim_end_matches('#');
+            if open.ends_with([' ', '\t']) {
+                line = open.trim_end();
+            }
+        }
+        let is_row = line.contains('|');
+        let row = line.strip_prefix('|').unwrap_or(line);
+        let row = if row.ends_with("\\|") { row } else { row.strip_suffix('|').unwrap_or(row) };
+        for (at, cell) in row.split('|').enumerate() {
+            if at > 0 {
+                out.push("|".to_owned());
+            }
+            let cell = cell.trim();
+            let ruled = cell.trim_matches(':');
+            // A rule, or the row below the header of a table: `:---:`
+            if !ruled.is_empty() && (ruled.bytes().all(|b| b == b'-') || (!is_row && ruled.bytes().all(|b| b == b'='))) {
+                out.push(format!("{}{}{}", &cell[..cell.len() - cell.trim_start_matches(':').len()], &ruled[..1],
+                    &cell[cell.trim_end_matches(':').len()..]));
+            } else {
+                out.extend(cell.split_whitespace().map(str::to_owned));
+            }
+        }
+        if is_row {
+            out.push("\n".to_owned());
+        }
+    }
+    out.join(" ")
 }
 
 /// Languages whose parsers hash the labels of their nodes and nothing else, so an equal hash does
@@ -100,7 +172,7 @@ fn hash_holds_labels_only(language: &str) -> bool {
 /// Whether the hashes of these languages say everything about the text that no node holds: it is
 /// only spelling, or [`add_to_hashes`] has added it.
 pub(crate) fn covers_own_text(language: &str) -> bool {
-    nodes_hold_every_value(language) || hash_holds_labels_only(language)
+    nodes_hold_every_value(language) || hash_holds_labels_only(language) || language == "markdown"
 }
 
 /// A DAX expression is one leaf whose label is its text, layout and comments
@@ -195,10 +267,20 @@ pub(crate) fn add_to_hashes(tree: &mut SemanticNode, source: &str, language: &st
         let own = format!("{}{own:?}", node.structural_hash);
         node.structural_hash = synthetic_structural_hash(&node.node_type, &own, &node.children);
     }
-    // A parser that gives a file no node at all has not read it, whatever its hash says.
+    // A parser that gives a file no node at all has not read it, whatever its hash says. Several
+    // answer a file that their grammar cannot read, such as an nginx `.conf` in the INI parser,
+    // with one empty node that is always the same, so all of the file is text of that node.
     let unread = tree.children.is_empty() && !nodes_hold_every_value(language);
     if hash_holds_labels_only(language) || unread {
         let lines = crate::rust_line_offsets(source);
+        let holds_nothing = span_at(tree, source, &lines)
+            .is_none_or(|(start, end)| source[start..end].trim().is_empty());
+        if unread && holds_nothing && !source.trim().is_empty() {
+            let last = lines.len().saturating_sub(1);
+            let at = &mut tree.position;
+            (at.start_line, at.start_col) = (0, 0);
+            (at.end_line, at.end_col) = (last as u32, (source.len() - lines[last]) as u32);
+        }
         add(tree, (source, &lines, language), true, &[], (0, 0));
     }
 }
@@ -317,12 +399,25 @@ fn string_length(rest: &str, quote: char) -> Option<usize> {
 
 /// The words, joined: a space between two that touch elsewhere is layout too.
 fn text(source: &str, language: &str) -> String {
-    let words = words(source, language).into_iter();
-    words.map(|word| one_spelling(word, language)).collect()
+    let words = words(source, language);
+    let spelled = |(at, word): (usize, &&str)| {
+        // The name of a command, and nothing else in CMake: `Message(A)` is `message(A)`.
+        if language == "cmake" && words.get(at + 1) == Some(&"(") {
+            return word.to_lowercase();
+        }
+        one_spelling(word, language).into_owned()
+    };
+    words.iter().enumerate().map(spelled).collect()
 }
 
 pub(crate) fn same(old: &str, new: &str, language: &str) -> bool {
-    old == new || nodes_hold_every_value(language) || text(old, language) == text(new, language)
+    if old == new || nodes_hold_every_value(language) {
+        return true;
+    }
+    if language == "markdown" {
+        return prose(old) == prose(new);
+    }
+    text(old, language) == text(new, language)
 }
 
 /// As `same`, for a whole file, in which no closing tag is passed over.
@@ -458,6 +553,7 @@ mod tests {
         for (language, old, new) in [
             ("ruby", "a = 1 # x\n", "a=1\n"),
             ("cmake", "a(b) #[[ x\n]] c", "a(b)  c"),
+            ("cmake", "Message ( A )", "message(A)"),
             ("lua", "--[[ a\nb ]] f()", "f() -- c"),
             ("plsql", "a; -- x", "a;"),
             ("mfl", "a { /* b */ c }", "a {\n  c // d\n}"),
@@ -471,6 +567,12 @@ mod tests {
             ("graphql", "{ a }", "query { a }"),
             ("astro", "a = 'b'", "a = \"b\""),
             ("markdown", "* ", "- "),
+            ("markdown", "| a | b |\n|---|:-:|\n| c | |\n", "a|b\n-|:---:\n|  c  ||\n"),
+            ("markdown", "1. a\n2. b", "1. a\n1. b"),
+            ("markdown", "- [X] a\n  b", "* [x] a b"),
+            ("markdown", "<p>a</p><!-- b -->", "<p>a</p>"),
+            ("markdown", "A\n===", "A\n="),
+            ("markdown", "## A ##\n#", "## A\n# #"),
         ] {
             assert!(same(old, new, language), "{language}: {old}");
         }
@@ -493,8 +595,25 @@ mod tests {
             ("groovy", "\"a b\"", "\"ab\""),
             ("html", "don't <b>x</b>", "don't <b>y</b>"),
             ("ini", "a // b", "a // c"),
+            ("cmake", "message(A)", "message(a)"),
+            ("cmake", "if(NOT A)", "if(not A)"),
+            ("markdown", "| a | b |", "| a | c |"),
+            ("markdown", "| a | b |\n| c | d |", "| c | d |\n| a | b |"),
+            ("markdown", "| a \\| b |", "| a | b |"),
+            ("markdown", "|---|", "|--:|"),
+            ("markdown", "- [ ] a", "- [x] a"),
+            ("markdown", "- a", "1. a"),
+            ("markdown", "[a]: http://b/c", "[a]: http://b/d"),
+            ("markdown", "<img src=\"a\">", "<img src=\"b\">"),
+            ("markdown", "-a", "a"),
+            ("markdown", "# C#", "# C"),
+            ("markdown", "a #", "a"),
         ] {
             assert!(!same(old, new, language), "{language}: {old}");
         }
     }
 }
+
+#[cfg(all(test, feature = "tier-c-wasm"))]
+#[path = "unread_text_source_tests.rs"]
+mod unread_text_source_tests;
