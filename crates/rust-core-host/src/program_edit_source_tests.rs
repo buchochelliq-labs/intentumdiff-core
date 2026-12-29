@@ -109,10 +109,10 @@ fn a_function_that_becomes_async_is_the_same_function() {
             &format!("{export}function load(id: string): number {{\n{body}"),
             &format!("{export}async function load(id: number): number {{\n{body}"));
         assert_eq!(descriptions(&diff),
-            ["Add 'async' to function('load')", "Update predefined_type('string') -> predefined_type('number')"], "{diff}");
+            ["Add 'async' to function 'load'", "Change type 'string' to 'number' in function 'load'"], "{diff}");
     }
     let diff = typescript(&format!("async function load(id: string) {{\n{body}"), &format!("function load(id: string) {{\n{body}"));
-    assert_eq!(descriptions(&diff), ["Remove 'async' from function('load')"], "{diff}");
+    assert_eq!(descriptions(&diff), ["Remove 'async' from function 'load'"], "{diff}");
 }
 
 #[test]
@@ -158,8 +158,8 @@ fn removing_one_function_says_nothing_about_the_next() {
         let diff = review(language, parser, path, &old, &new);
         let said = descriptions(&diff);
         assert_eq!(said.len(), 2, "{language}: {said:#?}");
-        assert!(said[0].starts_with("Delete ") && said[0].contains("'first'"), "{language}: {said:#?}");
-        assert!(said[1].starts_with("Update ") && said[1].contains("('1')") && said[1].contains("('2')"), "{language}: {said:#?}");
+        assert!(said[0].starts_with("Remove ") && said[0].contains("'first'"), "{language}: {said:#?}");
+        assert!(said[1].starts_with("Change 1 to 2"), "{language}: {said:#?}");
     }
 }
 
@@ -173,7 +173,7 @@ fn bodies_that_changed_places_are_moves() {
     let diff = review("go", "go_parser.wasm", "a.go", &file(long, short), &file(short, long));
     let mut said = descriptions(&diff);
     said.sort();
-    assert_eq!(said, ["Move block from function('one') to function('two')", "Move block from function('two') to function('one')"]);
+    assert_eq!(said, ["Move block from function 'one' to function 'two'", "Move block from function 'two' to function 'one'"]);
     assert_eq!(diff["completeness"], "complete");
 }
 
@@ -181,7 +181,7 @@ fn bodies_that_changed_places_are_moves() {
 #[test]
 fn a_renamed_dart_function_is_one_change() {
     let diff = dart("int f(int a) {\n  return a;\n}\n", "int g(int a) {\n  return a;\n}\n");
-    assert_eq!(descriptions(&diff), ["Rename function('f') -> ('g')"], "{diff}");
+    assert_eq!(descriptions(&diff), ["Rename function 'f' to 'g'"], "{diff}");
 }
 
 /// Seventy operands nest the tree deeper than its JSON is read, and the file could not be reviewed.
@@ -193,7 +193,7 @@ fn a_long_expression_does_not_make_the_file_unreadable() {
     };
     let java = |old: &str, new: &str| review("java", "java_parser.wasm", "A.java", old, new);
     let text = java(&file("x", 1), &file("x", 2))["changes"].to_string();
-    assert!(text.contains("Update") && !text.contains("part 1"), "{text}");
+    assert!(text.contains("Change 1 to 2 in class 'A'") && !text.contains("part 1"), "{text}");
     let early = java(&file("x", 1), &file("x", 1).replace("part 3\"", "part three\""));
     assert_eq!(early["has_semantic_changes"], true, "{early}");
     assert_eq!(java(&file("x", 1), &file("x", 1).replace("\n    + ", " + "))["has_semantic_changes"], false);
