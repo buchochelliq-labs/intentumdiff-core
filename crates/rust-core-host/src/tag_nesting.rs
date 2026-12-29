@@ -1,4 +1,4 @@
-//! Where the elements of a Vue, Svelte or Astro component end.
+//! Where the elements of a Vue, Svelte or Astro component, or of an MDX page, end.
 //!
 //! The parsers of these languages list the elements of a template one after the other, so only the
 //! closing tags say what is inside what, and those are in no node. With `</div>` one line higher,
@@ -102,7 +102,8 @@ fn tags(source: &str, language: &str) -> Option<Tags> {
             at += length;
             continue;
         }
-        if !first.is_whitespace() && !in_text {
+        // `{value}` can leave an element while the text before it stays.
+        if !first.is_whitespace() && (!in_text || first == '{') {
             out.content.push(String::new());
             in_text = true;
         }
@@ -111,13 +112,29 @@ fn tags(source: &str, language: &str) -> Option<Tags> {
     Some(out)
 }
 
+/// For a review without a change: an element that holds other content than before, also when text
+/// joined the text next to it. [`report`] leaves that to the review, as most often it is a change
+/// of the content.
+pub(crate) fn moved_end((old_source, new_source, language): (&str, &str, &str)) -> Option<String> {
+    let (old, new) = (tags(old_source, language)?, tags(new_source, language)?);
+    let name = |tags: &Tags, at: usize| tags.ends.get(at).map(|(name, before, _)| (name.clone(), *before));
+    let count = old.ends.len().max(new.ends.len());
+    let first = (0..count).find(|at| name(&old, *at) != name(&new, *at));
+    let (name, _) = match first {
+        Some(at) => name(&old, at).or_else(|| name(&new, at))?,
+        None if old.content != new.content => return Some("Move content from one element to another".to_owned()),
+        None => return None,
+    };
+    Some(format!("Move the end of '{name}': other content is inside '{name}' now"))
+}
+
 pub(crate) fn report<'a>(
     changes: &mut Vec<ChangeDraft<'a>>,
     old_tree: &'a SemanticNode,
     new_tree: &'a SemanticNode,
     (old_source, new_source, language): (&str, &str, &str),
 ) {
-    if !matches!(language, "vue" | "svelte" | "astro") || old_source == new_source {
+    if !matches!(language, "vue" | "svelte" | "astro" | "mdx") || old_source == new_source {
         return;
     }
     let draft = |old_node, new_node, description| ChangeDraft {

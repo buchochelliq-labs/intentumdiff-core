@@ -378,6 +378,8 @@ fn is_optional(word: &str, language: &str) -> bool {
     match word {
         // Between two arguments: `1, -2` is not `1 -2`. A list separator is `;` in some locales.
         "," | ";" if matches!(language, "dax" | "m") => false,
+        // Here they are text, or end a statement: `listen 80;` in an nginx `.conf`, `run;` in SAS.
+        "," | ";" if matches!(language, "ini" | "dockerfile" | "sas" | "latex" | "asciidoc" | "po" | "gitignore" | "generic") => false,
         ";" => true,
         // `a[1, ]` is a row in R, and `a[1]` is an element.
         "," => language != "r",

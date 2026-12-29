@@ -83,6 +83,25 @@ it, the T-SQL and PL/SQL parsers are asked, with the whole text of both versions
 both versions as its own, and reads them, does the review. This is done for a live review and a Git
 review, and not when the caller names a language or a parser.
 
+## Text that is in no node
+
+Equal trees do not prove that two files mean the same. Some text is in no node, such as a closing
+tag, and in a label a run of spaces counts as one space, also inside a string. So before a review
+says "equivalent", `unread_marks.rs` reads some marks from both sources, without a parser. When one
+differs, the review reports it. The check never turns a change into "equivalent".
+
+| Language | What both files have to share |
+|---|---|
+| XML | end tags, whole tags, no attribute twice, namespaces, one declaration |
+| HTML | end tags, except those that HTML makes optional (`</li>`, `</body>`); whole tags; the strings and brackets of a script |
+| CSS, SCSS | the `;` between two declarations, the block that each declaration is in, strings |
+| Makefile, Dockerfile | strings; in a Dockerfile also every `=` outside `ENV` and `LABEL` |
+| PL/SQL | strings, with `q'[...]'` |
+| MDX, Vue, Svelte, Astro | the quotes of an import, and what is inside which element |
+
+A `;` before a `}`, an order of attributes that cannot matter, and the indent of a `}` stay
+equivalent.
+
 ## Comments that are not trivia
 
 Comments are syntactic trivia, so an edit to one is style-only. Some comments are instructions to a

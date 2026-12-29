@@ -14,6 +14,7 @@ mod significant_space;
 mod opaque_payload;
 mod dropped_tokens;
 mod unparsed_text;
+mod unread_marks;
 mod python_literals;
 #[cfg(all(test, feature = "tier-c-wasm"))]
 mod semantic_payload_tests;
@@ -1920,6 +1921,19 @@ fn finalize_review_impl(
                 finalization.no_surviving_changes = drafts.is_empty();
             }
         }
+    }
+
+    // Equal trees are no proof for text that is in no node.
+    if drafts.is_empty()
+        && old_source != new_source
+        && unread_marks::report(&mut drafts, (&old_tree, &new_tree), (old_source, new_source, language))
+    {
+        finalization.is_style_only = false;
+        finalization.equivalence_proof = None;
+        finalization.no_surviving_changes = false;
+        finalization.ignored_style_changes.clear();
+        finalization.change_groups.retain(|group| group["metadata"]["index_space"] != "equivalence_proof");
+        finalize_debug_probe("review:unread_marks", &drafts);
     }
 
     value_context::name_value_update_keys(&mut drafts, &old_tree, &new_tree, language);
