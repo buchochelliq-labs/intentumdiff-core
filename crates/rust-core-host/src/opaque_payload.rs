@@ -314,12 +314,32 @@ pub(crate) fn trees_equivalent(
     new: &SemanticNode,
     sources: Option<(&str, &str, &str)>,
 ) -> bool {
+    equivalent(old, new, sources, false)
+}
+
+/// As [`trees_equivalent`], for trees that went through [`dropped_tokens::separate`]. Their equal
+/// hashes cover the tokens without a name, which are not read again: a later pass may have given a
+/// node the spelling and the place of its partner, and that place is not one in its own source.
+pub(crate) fn separated_trees_equivalent(
+    old: &SemanticNode,
+    new: &SemanticNode,
+    sources: Option<(&str, &str, &str)>,
+) -> bool {
+    equivalent(old, new, sources, true)
+}
+
+fn equivalent(
+    old: &SemanticNode,
+    new: &SemanticNode,
+    sources: Option<(&str, &str, &str)>,
+    separated: bool,
+) -> bool {
     // Native routes already trust equal parser hashes (for example unordered
     // mapping representations). Preserve that existing proof independently of
     // exported child order; the source-less API still checks its projection.
     // They cover named nodes only, so the tokens between those must agree as well.
     if let Some(sources) = sources.filter(|_| old.structural_hash == new.structural_hash) {
-        return dropped_tokens::same(old, new, sources);
+        return dropped_tokens::same(old, new, sources, separated);
     }
     if whitespace_normalized_tree_hash(old) != whitespace_normalized_tree_hash(new) {
         return false;
@@ -334,7 +354,7 @@ pub(crate) fn trees_equivalent(
         // No token rules for this language: a hash that moved is explained only by a source
         // that is the same apart from its layout and comments.
         return unparsed_text::same_file(a, b, language)
-            || unread_text_is_same(old, new, (a, b, language), &dropped_tokens::Lines::of((a, b, language)));
+            || unread_text_is_same(old, new, (a, b, language), &dropped_tokens::Lines::of((a, b, language), separated));
     }
     fn explained(
         old: &SemanticNode,
@@ -361,7 +381,7 @@ pub(crate) fn trees_equivalent(
             .zip(&new.children)
             .all(|(a, b)| explained(a, b, sources, lines))
     }
-    explained(old, new, sources, &sources.map(dropped_tokens::Lines::of))
+    explained(old, new, sources, &sources.map(|sources| dropped_tokens::Lines::of(sources, separated)))
 }
 
 /// Whether every node whose hash moved has the same text of its own. Text that a child of an
@@ -393,7 +413,7 @@ pub(crate) fn only_trivia_differs(
     new: &SemanticNode,
     sources: Option<(&str, &str, &str)>,
 ) -> bool {
-    sources.is_some_and(|(_, _, language)| configured_language(language)) && trees_equivalent(old, new, sources)
+    sources.is_some_and(|(_, _, language)| configured_language(language)) && separated_trees_equivalent(old, new, sources)
 }
 
 /// A small lexical comparison, not a new language parser. Strings and escaped

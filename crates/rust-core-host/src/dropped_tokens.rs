@@ -51,7 +51,8 @@ impl Own {
 
 /// Whether two trees also agree in the tokens that their hashes leave out. A node without a usable
 /// span has no text to compare; its hash stays the only evidence.
-pub(crate) fn same(old: &SemanticNode, new: &SemanticNode, sources: (&str, &str, &str)) -> bool {
+/// *separated*: the hashes come from [`separate`] and cover those tokens already.
+pub(crate) fn same(old: &SemanticNode, new: &SemanticNode, sources: (&str, &str, &str), separated: bool) -> bool {
     let (old_source, new_source, language) = sources;
     if old_source == new_source || hash_is_complete(language) {
         return true;
@@ -63,15 +64,16 @@ pub(crate) fn same(old: &SemanticNode, new: &SemanticNode, sources: (&str, &str,
             return a == b;
         }
     }
-    same_below(old, new, sources, &Lines::of(sources))
+    same_below(old, new, sources, &Lines::of(sources, separated))
 }
 
-/// The line offsets of both sources, for a caller that asks about many nodes of them.
-pub(crate) struct Lines(Vec<usize>, Vec<usize>);
+/// The line offsets of both sources, for a caller that asks about many nodes of them. `None` when
+/// [`separate`] has read them already.
+pub(crate) struct Lines(Option<(Vec<usize>, Vec<usize>)>);
 
 impl Lines {
-    pub(crate) fn of((old, new, _): (&str, &str, &str)) -> Self {
-        Self(crate::rust_line_offsets(old), crate::rust_line_offsets(new))
+    pub(crate) fn of((old, new, _): (&str, &str, &str), separated: bool) -> Self {
+        Self((!separated).then(|| (crate::rust_line_offsets(old), crate::rust_line_offsets(new))))
     }
 }
 
@@ -83,9 +85,9 @@ pub(crate) fn same_below(
     lines: &Lines,
 ) -> bool {
     let (old_source, new_source, language) = sources;
-    if hash_is_complete(language) {
+    let Some((old_lines, new_lines)) = lines.0.as_ref().filter(|_| !hash_is_complete(language)) else {
         return true;
-    }
+    };
     fn walk(
         old: &SemanticNode,
         new: &SemanticNode,
@@ -101,7 +103,7 @@ pub(crate) fn same_below(
         own.is_none_or(|(x, y)| x.means(&y, (old, new), language))
             && old.children.iter().zip(&new.children).all(|(x, y)| walk(x, y, a, b, language))
     }
-    walk(old, new, (old_source, &lines.0), (new_source, &lines.1), language)
+    walk(old, new, (old_source, old_lines), (new_source, new_lines), language)
 }
 
 /// Gives nodes that share a hash, but not the meaning of their own tokens, different hashes, and

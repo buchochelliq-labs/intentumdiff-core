@@ -1598,6 +1598,9 @@ fn finalize_review_impl(
     // Idempotent for trees whose labels already carry the operator. Retire with core#230.
     operator_tokens::recover_operator_tokens(&mut old_tree, old_source, language);
     operator_tokens::recover_operator_tokens(&mut new_tree, new_source, language);
+    // A hash leaves out the tokens without a name; nodes that differ only in one must not be equal.
+    // This reads the sources by position, so it comes before any pass that rewrites a tree.
+    dropped_tokens::separate(&mut old_tree, &mut new_tree, old_source, new_source, language);
     // #382: SQL hashes leave out keyword case and comments, and include every keyword.
     sql_spelling::normalize_hashes(&mut old_tree, &mut new_tree, old_source, new_source, language);
     if language == "tsql" {
@@ -1613,9 +1616,6 @@ fn finalize_review_impl(
     // #274: CommonMark code blocks compare by rendered content + info string, not form.
     markdown_code_block::normalize_code_blocks(&mut old_tree, old_source, language);
     markdown_code_block::normalize_code_blocks(&mut new_tree, new_source, language);
-
-    // A hash leaves out the tokens without a name; nodes that differ only in one must not be equal.
-    dropped_tokens::separate(&mut old_tree, &mut new_tree, old_source, new_source, language);
 
     // #397: comments that instruct a tool, such as `//go:build`, are not in the parser's tree.
     directives::insert_changed(&mut old_tree, &mut new_tree, old_source, new_source, language);
@@ -1851,7 +1851,7 @@ fn finalize_review_impl(
     // The issue #51 style discriminator, mirrored from the batch finalization: an empty
     // result on differing sources is style-only ONLY under (normalized) tree equality.
     if drafts.is_empty() && old_source != new_source {
-        let style_equivalent = opaque_payload::trees_equivalent(&old_tree, &new_tree,
+        let style_equivalent = opaque_payload::separated_trees_equivalent(&old_tree, &new_tree,
             Some((old_source, new_source, language)));
         if style_equivalent {
             finalization.is_style_only = true;
@@ -3888,7 +3888,7 @@ fn diff_python_sources_final_impl(
         // DIFFER, suppression reduced a real semantic delta to zero — that must never be
         // presented as style equivalence (the #41 pass -> print false negative rode the old
         // blanket claim, with fabricated source-equivalence evidence).
-        let style_equivalent = opaque_payload::trees_equivalent(&old_tree, &new_tree,
+        let style_equivalent = opaque_payload::separated_trees_equivalent(&old_tree, &new_tree,
             Some((old_source, new_source, "python")));
         if style_equivalent {
             review_finalization.is_style_only = true;

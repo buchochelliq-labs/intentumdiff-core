@@ -165,3 +165,22 @@ fn a_commit_review_reports_the_dropped_token() {
     let states: Vec<_> = files.iter().map(|f| (f["new_filename"].as_str().unwrap(), descriptions(f))).collect();
     assert_eq!(states, [("a.py", vec!["Change '1:2' to '1::2'"]), ("b.py", vec![])], "{served:#}");
 }
+
+/// A pass over the trees may give a node the spelling and the place of its partner (an extra space
+/// in the front matter of an Astro file). Its place then means nothing in its own source, so the
+/// final check must not read there again.
+#[test]
+fn a_place_taken_from_the_other_source_is_not_read() {
+    let (old_source, new_source) = ("const a = \"My Site\";", "const  a = \"My Site\";");
+    let node = |id: &str, kind: &str, label: &str, (from, to): (usize, usize), children: Value| json!({
+        "id": id, "node_type": kind, "label": label, "structural_hash": id, "children": children,
+        "position": {"start_line": 0, "start_col": from, "end_line": 0, "end_col": to}
+    });
+    let tree: SemanticNode = serde_json::from_value(node("0", "declaration", "a", (0, 20), json!([
+        node("0.0", "declaration_value", "\"My Site\"", (10, 19), json!([])),
+    ]))).unwrap();
+    let sources = Some((old_source, new_source, "astro"));
+    assert!(opaque_payload::separated_trees_equivalent(&tree, &tree.clone(), sources));
+    // The same trees straight from a parser would mean that the places are real.
+    assert!(!opaque_payload::trees_equivalent(&tree, &tree.clone(), sources));
+}
