@@ -167,8 +167,15 @@ fn the_uses_of_a_new_name_are_not_reported_again() {
     assert_eq!(diff["incomplete"]["source_ranges"], json!([]), "{diff:#}");
 
     let rename = json!({"refactoring_kind":"RENAME_VARIABLE","old_node":diff["changes"][0]["old_node"],"new_node":diff["changes"][0]["new_node"]});
-    let holds = renamed(&rename, &tree(file)).unwrap();
-    assert_eq!((holds.names, holds.within), (("total", "result"), Some(2..7)));
+    let new = file.replace("total", "result");
+    let within = |new: &str| {
+        let side = split(&tree(new), new, "python").unwrap();
+        renamed(&rename, &tree(new), &Text::new(new, &side, "python")).map(|found| (found.names, found.within))
+    };
+    assert_eq!(within(&new), Some((("total", "result"), Some(2..7))));
+    // The old name is still there, so the new one is no other name for it.
+    assert_eq!(within(&new.replace("return result", "return total")), None);
+    assert!(within(&new.replace("return q", "return total")).is_some(), "another function");
 }
 
 fn tree(source: &str) -> Value {

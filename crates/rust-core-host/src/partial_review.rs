@@ -397,13 +397,17 @@ struct Renamed<'a> {
     within: Option<Range<usize>>,
 }
 
-fn renamed<'a>(change: &'a Value, new_tree: &Value) -> Option<Renamed<'a>> {
+/// `None` when the old name is still in use there: then each place that has the new one is an edit.
+fn renamed<'a>(change: &'a Value, new_tree: &Value, new: &Text) -> Option<Renamed<'a>> {
     let kind = change["refactoring_kind"].as_str().filter(|kind| kind.starts_with("RENAME"))?;
     let names = (change["old_node"]["label"].as_str()?, change["new_node"]["label"].as_str()?);
     let own = lines_of(change, "new_node")?;
     let position = |child: &Value| lines_of(&json!({"node": {"position": child["position"]}}), "node");
     let within = children(new_tree).filter_map(position).find(|lines| lines.start <= own.start && own.end <= lines.end);
-    Some(Renamed { names, within: if kind == "RENAME_VARIABLE" { Some(within.unwrap_or(own)) } else { None } })
+    let within = (kind == "RENAME_VARIABLE").then(|| within.unwrap_or(own));
+    let scope = new.words_in(within.as_ref().unwrap_or(&(0..new.lines.len())));
+    let gone = scope.iter().all(|word| word.1 != names.0);
+    gone.then_some(Renamed { names, within })
 }
 
 /// What the reported changes account for.
@@ -495,7 +499,7 @@ pub(crate) fn finish(diff: &mut Value, old: &str, new: &str, sides: &(Side, Side
     let lines = |side: &str| told.iter().filter(|change| !is_whole_file(change, &sides.0.tree, &sides.1.tree))
         .filter_map(|change| lines_of(change, side)).collect();
     let accounted = Reported { old: lines("old_node"), new: lines("new_node"),
-        renames: told.iter().filter_map(|change| renamed(change, &sides.1.tree)).collect() };
+        renames: told.iter().filter_map(|change| renamed(change, &sides.1.tree, &b)).collect() };
     let reported = changes.len();
     for hunk in hunks.iter().filter(|_| !whole) {
         let explained = changes[..reported].iter()
