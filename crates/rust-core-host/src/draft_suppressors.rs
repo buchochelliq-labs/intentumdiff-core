@@ -1101,6 +1101,11 @@ pub(crate) fn suppress_parent_modifications_drafts(
         if entity_anchors::async_differs(parent_old, parent_new) {
             continue;
         }
+        // Nor does another word of its own, such as a type that is in no node: the change then
+        // says `Change 'int' to 'long' in field`, and the new value is not in it.
+        if sources.is_some_and(|(old, new)| opaque_payload::changed(parent_old, parent_new, old, new, language)) {
+            continue;
+        }
         for child_index in 0..changes.len() {
             if child_index == parent_index {
                 continue;
@@ -1747,3 +1752,7 @@ pub(crate) fn fold_reshaped_leaf_value_children_drafts(changes: &mut Vec<ChangeD
         _ => true,
     });
 }
+
+#[cfg(all(test, feature = "tier-c-wasm"))]
+#[path = "type_and_value_source_tests.rs"]
+mod type_and_value_source_tests;
