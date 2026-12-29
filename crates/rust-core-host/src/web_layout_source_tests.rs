@@ -143,9 +143,9 @@ fn an_order_of_attributes_that_can_matter_is_reported() {
 #[test]
 fn an_edit_beside_a_reorder_is_reported() {
     for (file, old, new, expected) in [
-        (VUE, r#"<a id="x" class="y">t</a>"#, r#"<a class="y" id="z">t</a>"#, "Update attribute('id=x') -> attribute('id=z')"),
-        (TSX, r#"<b><a id="x" b="y">t</a><i>1</i></b>"#, r#"<b><a b="y" id="x">t</a><i>2</i></b>"#, "Update jsx_text('1') -> jsx_text('2')"),
-        (TSX, r#"<a id="x  y" b="1">t</a>"#, r#"<a b="1" id="x y">t</a>"#, "Update string_fragment('x  y') -> string_fragment('x y')"),
+        (VUE, r#"<a id="x" class="y">t</a>"#, r#"<a class="y" id="z">t</a>"#, "Change attribute 'id=x' to 'id=z'"),
+        (TSX, r#"<b><a id="x" b="y">t</a><i>1</i></b>"#, r#"<b><a b="y" id="x">t</a><i>2</i></b>"#, "Change text '1' to '2'"),
+        (TSX, r#"<a id="x  y" b="1">t</a>"#, r#"<a b="1" id="x y">t</a>"#, "Change 'x  y' to 'x y'"),
     ] {
         let diff = diff(file, &page(file, old), &page(file, new));
         assert_eq!(descriptions(&diff), [expected], "{file}: {old} -> {new}");
@@ -193,13 +193,13 @@ fn an_extra_space_in_an_example_is_equivalent_unless_it_is_in_a_text() {
 fn an_extra_space_does_not_hide_or_blur_an_edit_beside_it() {
     for (name, file, edits, expected) in [
         ("css/playground.css", "a.css", [("8px 16px", "8px  16px"), ("14px", "15px")],
-            "Update property_value('14px') -> property_value('15px') in declaration('font-size')"),
+            "Change font-size from '14px' to '15px' in rule '.button'"),
         ("scss/playground.scss", "a.scss", [("8px 16px", "8px  16px"), ("6px", "7px")],
-            "Update property_value('6px') -> property_value('7px') in declaration('border-radius')"),
+            "Change border-radius from '6px' to '7px' in function 'button-base'"),
         ("html/playground.html", HTML, [("DOCTYPE html", "DOCTYPE  html"), ("My Page", "Your Page")],
-            "Update text('My Page') -> text('Your Page')"),
+            "Change text 'My Page' to 'Your Page'"),
         ("markdown/playground.md", MD, [("Intro paragraph", "Intro  paragraph"), ("42 pins", "43 pins")],
-            "Update paragraph('Build the wheels and verify the 42 pins.') -> paragraph('Build the wheels and verify the 43 pins.')"),
+            "Change paragraph 'Build the wheels and verify the 42 pins.' to 'Build the wheels and verify the 43 pins.'"),
     ] {
         let old = corpus(name);
         let new = edits.iter().fold(old.clone(), |text, (from, to)| {

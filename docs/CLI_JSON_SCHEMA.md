@@ -164,7 +164,7 @@ A column rename in an MFL model (`attribute "display_name"` → `"full_name"`), 
     "completeness": "complete", "parse_errors": [], "guardrail_violations": [],
     "changes": [{
       "change_type": "REFACTORING", "refactoring_kind": "RENAME_SYMBOL", "confidence": 1.0,
-      "description": "Rename block('kernel.users.display_name') -> ('kernel.users.full_name')",
+      "description": "Rename block 'kernel.users.display_name' to 'kernel.users.full_name'",
       "old_node": {"id": "0.0.2.3", "node_type": "block", "label": "kernel.users.display_name", "…": "…"},
       "new_node": {"id": "0.0.2.3", "node_type": "block", "label": "kernel.users.full_name", "…": "…"}
     }],

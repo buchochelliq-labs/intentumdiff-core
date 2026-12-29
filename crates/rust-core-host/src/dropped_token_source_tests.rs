@@ -85,7 +85,7 @@ fn the_change_quotes_the_code_and_not_only_the_token() {
     let old = "def f():\n    yield from a\n\ndef g():\n    return 1\n";
     let new = "def f():\n    yield a\n\ndef g():\n    return 2\n";
     for diff in [live_review(bundle.path(), old, new), component_review(PYTHON, old, new)] {
-        assert_eq!(descriptions(&diff), ["Change 'yield from a' to 'yield a'", "Update integer('1') -> integer('2')"]);
+        assert_eq!(descriptions(&diff), ["Change 'yield from a' to 'yield a'", "Change 1 to 2 in function 'g'"]);
     }
 }
 

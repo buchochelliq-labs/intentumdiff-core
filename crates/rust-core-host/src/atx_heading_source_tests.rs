@@ -181,8 +181,8 @@ fn setext_heading_level_change_is_semantic_but_underline_length_is_not() {
 fn a_retitled_section_keeps_the_edits_below_it() {
     let body = "alpha beta gamma delta\n\nThe second paragraph stays the same.\n";
     let edited = body.replace("delta", "omega");
-    let edit = "Update paragraph('alpha beta gamma delta') -> paragraph('alpha beta gamma omega')";
-    let title = "Change section title 'Old' -> 'New'";
+    let edit = "Change paragraph 'alpha beta gamma delta' to 'alpha beta gamma omega'";
+    let title = "Change section title 'Old' to 'New'";
     let descriptions = |d: &Value| -> Vec<String> {
         let mut out: Vec<String> = d["changes"].as_array().unwrap().iter()
             .map(|c| c["description"].as_str().unwrap().to_owned()).collect();
@@ -197,7 +197,7 @@ fn a_retitled_section_keeps_the_edits_below_it() {
          format!("# New\n\nSome words of an intro.\n\n## Child\n\n{edited}")),
     ] {
         let d = md(&old, &new);
-        assert_eq!(descriptions(&d), [title, edit], "{old:?}: {d}");
+        assert_eq!(descriptions(&d), [edit, title], "{old:?}: {d}");
     }
     // A section moved as well is still the same section.
     let d = md(&format!("# T\n\n## Old\n\n{body}\n## Z\n\nzz yy xx\n"), &format!("# T\n\n## Z\n\nzz yy xx\n\n## New\n\n{edited}"));

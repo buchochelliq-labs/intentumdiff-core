@@ -98,6 +98,10 @@ fn reach(node: &SemanticNode, source: &str, lines: &[usize]) -> Option<(usize, u
 
 /// The text that a node owns, as every comparison here reads it.
 pub(crate) fn own_gaps(node: &SemanticNode, source: &str, lines: &[usize], language: &str) -> Option<Vec<String>> {
+    // `atx_heading` has read all of it: the level and the title, without the `#`s that close it.
+    if node.node_type == "atx_heading" && matches!(language, "markdown" | "mdx") {
+        return Some(Vec::new());
+    }
     let gaps = gaps_at(node, source, lines, &[])?;
     // `f"{a=}"` prints the expression as it is typed, so there its spaces are text as well.
     if language == "python" && self_documenting(node, &gaps) {
