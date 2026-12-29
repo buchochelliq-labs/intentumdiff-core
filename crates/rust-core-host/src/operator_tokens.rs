@@ -117,7 +117,7 @@ pub(crate) fn comment_styles(language: &str) -> &'static [CommentStyle] {
         "python" | "ruby" | "r" | "elixir" | "perl" | "bash" | "shell" | "sh" | "powershell"
         | "nim" | "julia" | "crystal" | "coffeescript" | "tcl" | "cmake" | "makefile" | "make"
         | "yaml" | "toml" | "dockerfile" => &[Hash],
-        "sql" | "tsql" | "plsql" => &[DashDash, Block],
+        "sql" | "dbt-sql" | "tsql" | "plsql" => &[DashDash, Block],
         "lua" | "haskell" | "elm" | "ada" | "purescript" => &[DashDash],
         "php" | "puppet" => &[Slash, Hash],
         _ => &[Slash],

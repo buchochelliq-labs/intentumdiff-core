@@ -93,6 +93,22 @@ fn noun(word: &str) -> String {
         "order_by" => "ORDER BY clause",
         "from_clause" => "FROM clause",
         "where_clause" => "WHERE clause",
+        // dbt
+        "jinja_call" => "call",
+        "jinja_name" => "name",
+        "jinja_argument" => "argument",
+        "jinja_parameter" => "parameter",
+        "jinja_macro" => "macro",
+        "jinja_operation" | "jinja_choice" => "expression",
+        "jinja_list" | "jinja_tuple" => "list",
+        "jinja_if" | "jinja_elif" => "{% if %} block",
+        "jinja_else" => "{% else %} branch",
+        "jinja_for" => "{% for %} loop",
+        "jinja_set" => "{% set %}",
+        "jinja_condition" => "condition",
+        "templated_name" => "name",
+        "templated_string" => "text",
+        "cte" => "CTE",
         // `interface_declaration` is an interface.
         _ => return word.strip_suffix("_declaration").or_else(|| word.strip_suffix("_definition"))
             .unwrap_or(word).replace('_', " "),
@@ -103,12 +119,14 @@ fn noun(word: &str) -> String {
 fn is_text(word: &str) -> bool {
     matches!(word, "string" | "string_literal" | "string_lit" | "string_fragment" | "string_content"
         | "template_literal" | "plain_scalar" | "block_scalar" | "double_quote_scalar"
-        | "single_quote_scalar" | "interpreted_string_literal" | "raw_string_literal")
+        | "single_quote_scalar" | "interpreted_string_literal" | "raw_string_literal"
+        | "jinja_string" | "string_text")
 }
 
 fn is_number(word: &str) -> bool {
     matches!(word, "number" | "integer" | "float" | "integer_scalar" | "float_scalar" | "int_literal"
-        | "integer_literal" | "float_literal" | "decimal_integer_literal" | "number_literal" | "numeric_lit")
+        | "integer_literal" | "float_literal" | "decimal_integer_literal" | "number_literal" | "numeric_lit"
+        | "jinja_number")
 }
 
 /// A value, whose own text says everything: "from 3 to 5" needs no "number".
@@ -322,7 +340,7 @@ fn is_key(node: &Value, ancestors: &[&Value]) -> bool {
 }
 
 fn is_key_type(word: &str) -> bool {
-    matches!(word, "block_mapping_pair" | "flow_pair" | "pair" | "setting" | "table" | "table_array_element")
+    matches!(word, "block_mapping_pair" | "flow_pair" | "pair" | "setting" | "table" | "table_array_element" | "jinja_argument")
 }
 
 fn is_index(label: &str) -> bool {
@@ -365,6 +383,10 @@ fn place(chain: &[&Value], language: &str) -> Place {
                 Some((word, name)) => format!("{word} {}", quoted(name)),
                 None => label.to_owned(),
             });
+        } else if node_type == "jinja_call" && is_name(label, node_type) {
+            out.container = Some(format!("{label}()"));
+        } else if (node_type == "jinja_macro" || (node_type == "cte" && language == crate::parser_registry::TEMPLATE)) && is_name(label, node_type) {
+            out.container = Some(format!("{} {}", noun(node_type), quoted(label)));
         } else if node_type == "rule_set" && is_name(label, node_type) && label.contains(['.', '#', ':', '*', ' ']) {
             // A selector. Without a mark of its own it may be the parser's word for one.
             out.container = Some(format!("rule {}", quoted(label)));

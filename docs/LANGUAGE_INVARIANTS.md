@@ -155,3 +155,34 @@ program", or as a comparison of the whole file:
 - `CLUSTER BY`, `DISTRIBUTE BY` and `SORT BY` in a query
 - A pipe that starts with `VALUES`, or that uses `LATERAL VIEW`
 - `CREATE TABLE ... CLUSTER BY` with neither columns nor a query
+
+## dbt models
+
+A `.sql` file with Jinja in it is reviewed as `dbt-sql` (#384). The SQL component has a reader for it
+that takes Jinja and SQL together. It does not check the SQL, so half a clause in a branch, or both
+branches of an `{% if %}`, are read like any other text. The review is of the source: what a macro
+expands to is not known.
+
+**Which files.** The whole text of both versions decides, not the project around it:
+
+- Jinja in the code of one of them: `dbt-sql`. No SQL has a `{{`, `{%` or `{#` there.
+- `{{ ref(...) }}` or `{{ source(...) }}` in a comment: `dbt-sql`. dbt runs it, and `-- depends_on:`
+  relies on that.
+- Jinja only in strings or other comments: SQL. `dbt-sql` is asked when no SQL parser can read the file.
+- No Jinja: as before.
+
+**What is equivalent.** Only two files with the same tokens in the same order. These do not count:
+
+- layout, SQL comments and `{# #}` comments
+- the letter case of keywords and standard functions, `<>` for `!=`, and `INNER`, `ASC`, the `OUTER`
+  of a `LEFT JOIN` and the `AS` before a name
+- in a tag: spaces, the kind of quotes, and the comma after the last argument
+
+**What is reported although it often changes nothing:**
+
+- `{%-` for `{%`, and every other change of whitespace control
+- a space beside a tag where two words would touch without it, as in `a{% if b %}_c{% endif %}`.
+  The first and last word of a macro count, because its caller may write a word beside them.
+- words after a tag in a comment: what the tag writes may end the comment
+
+A tag or a block that does not close cannot be read, and the review says so.
