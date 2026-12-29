@@ -68,6 +68,7 @@ pub mod host_utils;
 pub mod guardrail_policy;
 pub mod mcp;
 mod declaration_facts;
+mod declaration_words;
 mod source_text;
 mod value_context;
 mod definition_forms;
