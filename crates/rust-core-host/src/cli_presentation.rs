@@ -225,7 +225,9 @@ pub fn commit_review_output(review: &Value, file: Option<&str>, json: bool) -> R
         let changes = list(&diff["changes"]).len();
         shown += 1;
         total += changes;
-        stdout.push_str(&format!("{name}: {changes} change(s)\n"));
+        let not_reviewed = crate::source_fallback::not_reviewed_reason(&diff)
+            .map(|reason| format!(", not reviewed: {reason}")).unwrap_or_default();
+        stdout.push_str(&format!("{name}: {changes} change(s){not_reviewed}\n"));
     }
     stdout.push_str(&format!("{shown} file(s), {total} change(s)"));
     for (key, label) in [("cross_file_changes", "cross-file change(s)"), ("guardrail_violations", "guardrail violation(s)")] {

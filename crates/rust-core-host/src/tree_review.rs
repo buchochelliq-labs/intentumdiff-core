@@ -5,6 +5,7 @@
 //! moves between files included.
 
 use crate::git_source::decode_changed_source;
+use crate::unreviewed_files::decode_sides;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -117,9 +118,9 @@ fn review(
     let mut rows = Vec::with_capacity(sides.len());
     let mut binary = Vec::new();
     for (old, new, old_path, new_path) in sides {
-        match (decode_changed_source(&old, &old_path)?, decode_changed_source(&new, &new_path)?) {
-            (Some(old), Some(new)) => rows.push(json!([old, new, old_path, new_path, null])),
-            _ => binary.push(new_path),
+        match decode_sides((&old, &old_path), (&new, &new_path), decode_changed_source) {
+            Some((old, new, undecoded)) => rows.push(json!([old, new, old_path, new_path, null, undecoded])),
+            None => binary.push(new_path),
         }
     }
     let raw = crate::live_server::review_changed_sources(

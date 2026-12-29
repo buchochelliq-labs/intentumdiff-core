@@ -838,6 +838,24 @@ fn batch_has_style_only_decline(batch: &Value) -> bool {
     })
 }
 
+/// Whether the batch declined a file for a reason that lies in the file (`unreviewed_files`).
+fn batch_has_file_fault(batch: &Value) -> bool {
+    batch.get("diffs").and_then(Value::as_array).into_iter().flatten()
+        .any(|item| item["status"] != crate::COMPLETE
+            && item["reason"].as_str().and_then(crate::unreviewed_files::file_fault).is_some())
+}
+
+/// The rules that protect a file cannot be checked without its tree. They must not be passed over
+/// in silence, so one that applies to the file is an error.
+fn attach_treeless_guardrails(diff: &mut Value, rules: Option<&[Value]>, language: &str, old_path: &str, new_path: &str)
+    -> Result<(), String>
+{
+    let Some(rules) = rules else { return Ok(()) };
+    let violations = crate::evaluate_guardrail_rules_for_diff(diff, rules, language, old_path, new_path, "null", "null")?;
+    crate::attach_guardrail_violations(diff, violations);
+    Ok(())
+}
+
 /// live-server#24 for commit reviews: the certified batch declines a Python file with
 /// `STYLE_ONLY_NOT_CERTIFIED` after PROVING its trivia-filtered CSTs hash equal. The single-file
 /// live diff serves that proof as the routed style-only review; a commit review must do the same
@@ -1084,14 +1102,15 @@ pub fn live_handle_review_impl(
 ) -> Result<String, String> {
     // The FULL changed-sources dispatcher: new_ref "" = HEAD-vs-WORKING-TREE (the extension's
     // default review), ":staged" / ":unpushed" sentinels, else commit-to-commit.
-    match crate::git_source::changed_sources(repo_path, old_ref, new_ref) {
+    match crate::git_source::changed_sources_for_review(repo_path, old_ref, new_ref) {
         Ok(rows) => review_changed_sources(&rows, repo_path, old_ref, new_ref, config_json, wasm_dir),
         Err(reason) => Ok(live_fallback_response(&reason)),
     }
 }
 
 /// Review files as one change, wherever they came from. *rows* are
-/// `[old_content, new_content, old_path, new_path, staging|null]`; *policy_root* is the folder
+/// `[old_content, new_content, old_path, new_path, staging|null, undecoded|null]`, the last of them
+/// optional (`unreviewed_files::Undecoded`: the file is not text); *policy_root* is the folder
 /// whose guardrail policy and schemas apply; the refs only name the two sides in the result.
 pub(crate) fn review_changed_sources(
     rows: &[Value],
@@ -1138,7 +1157,9 @@ pub(crate) fn review_changed_sources(
         /// `None`: no parser in the bundle claims this file. It is reviewed as text
         /// (`unparsed_file_diff`) instead of declining the whole commit (#343).
         resolved: Option<crate::parser_registry::ResolvedParser>,
+        undecoded: Option<crate::unreviewed_files::Undecoded>,
     }
+    let text_fallback = crate::RustCoreConfig::from_json(config_json)?.fallback_to_token_diff;
     let mut review_files: Vec<ReviewFile> = Vec::with_capacity(rows.len());
     for row in rows {
         let get = |i: usize| row.get(i).and_then(Value::as_str).unwrap_or("").to_owned();
@@ -1146,6 +1167,11 @@ pub(crate) fn review_changed_sources(
             (get(0), get(1), get(2), get(3), get(4));
         let path = if !new_path.is_empty() { new_path.clone() } else { old_path.clone() };
         let resolved = crate::parser_registry::resolve_parser_for_sources(&path, &old_content, &new_content, &config_value, wasm_dir)?;
+        let undecoded: Option<crate::unreviewed_files::Undecoded> = row.get(5).cloned()
+            .map(serde_json::from_value).transpose().map_err(|e| format!("invalid changed source: {e}"))?.flatten();
+        if let Some(file) = undecoded.as_ref().filter(|_| !text_fallback) {
+            return fallback(&format!("{path}: {}", file.reason));
+        }
         review_files.push(ReviewFile {
             old_content,
             new_content,
@@ -1154,6 +1180,7 @@ pub(crate) fn review_changed_sources(
             staging,
             path,
             resolved,
+            undecoded,
         });
     }
 
@@ -1163,8 +1190,9 @@ pub(crate) fn review_changed_sources(
     let files: Vec<Value> = review_files
         .iter()
         .filter_map(|f| {
-            batch_index.push(f.resolved.as_ref().map(|_| batch_index.iter().flatten().count()));
-            let resolved = f.resolved.as_ref()?;
+            let resolved = f.resolved.as_ref().filter(|_| f.undecoded.is_none());
+            batch_index.push(resolved.map(|_| batch_index.iter().flatten().count()));
+            let resolved = resolved?;
             Some(json!({
                 "old_source": f.old_content,
                 "new_source": f.new_content,
@@ -1183,7 +1211,7 @@ pub(crate) fn review_changed_sources(
     // certified diff per source file.
     let any_non_python = review_files
         .iter()
-        .any(|f| f.resolved.as_ref().is_none_or(|r| !r.wasm_path.is_empty()));
+        .any(|f| f.undecoded.is_some() || f.resolved.as_ref().is_none_or(|r| !r.wasm_path.is_empty()));
 
     // Cross-file changes (MOVE_TO_MODULE / SPLIT_MODULE / CROSS_FILE_RENAME) — mirror
     // CommitDiffer: build a per-side symbol table from the changed files' trees and diff them. The
@@ -1192,7 +1220,13 @@ pub(crate) fn review_changed_sources(
     // exhausted) is excluded and reported (#298): the response metadata then carries
     // `cross_file_index_status: "partial"` plus structured `index_errors`, never a silent
     // "complete". Bundle/table faults still fail the review.
-    let commit_index = crate::compute_commit_cross_file_changes(&files, config_json, wasm_dir)?;
+    let mut commit_index = crate::compute_commit_cross_file_changes(&files, config_json, wasm_dir)?;
+    for f in &review_files {
+        if let (Some(file), Some(resolved)) = (&f.undecoded, &f.resolved) {
+            commit_index.index_errors.push(crate::commit_index_error(
+                &f.old_path, &f.new_path, &resolved.language, &file.side, "invalid_utf8", &file.reason));
+        }
+    }
     let mut review_metadata = review_metadata;
     if let (Some(target), Value::Object(fields)) =
         (review_metadata.as_object_mut(), commit_index.completeness())
@@ -1202,7 +1236,7 @@ pub(crate) fn review_changed_sources(
     let cross_file_changes = commit_index.changes;
     let mut index_telemetry = commit_index.telemetry;
 
-    let mut style_only_batch: Option<Value> = None;
+    let mut reusable_batch: Option<Value> = None;
     if !any_non_python {
         // All-Python: the certified commit path (preserves the A2 parity contract).
         let request = json!({
@@ -1218,13 +1252,14 @@ pub(crate) fn review_changed_sources(
         });
         // A style-only file is declined by the certified batch (STYLE_ONLY_NOT_CERTIFIED) and
         // the certified commit JSON accepts only python_native_v4kb diffs, so a commit holding
-        // one is served by the per-file assembly below instead, reusing this batch.
+        // one is served by the per-file assembly below instead, reusing this batch. So is a commit
+        // with a file that cannot be reviewed.
         let certified = crate::diff_batch_commit_json_with(&request.to_string(), |batch| {
-            if batch_has_style_only_decline(batch) {
-                style_only_batch = Some(batch.clone());
+            if batch_has_style_only_decline(batch) || (text_fallback && batch_has_file_fault(batch)) {
+                reusable_batch = Some(batch.clone());
             }
         });
-        if style_only_batch.is_none() {
+        if reusable_batch.is_none() {
             return match certified {
                 Ok((control, payload)) => {
                     let status = control.get("status").and_then(Value::as_str).unwrap_or("");
@@ -1306,7 +1341,7 @@ pub(crate) fn review_changed_sources(
         "max_workers": Value::Null,
         "files": files,
     });
-    let mut batch = match style_only_batch {
+    let mut batch = match reusable_batch {
         Some(batch) => batch,
         None => match crate::diff_batch_impl(&batch_request.to_string()) {
             Ok(b) => b,
@@ -1322,8 +1357,26 @@ pub(crate) fn review_changed_sources(
 
     let mut file_diffs: Vec<Value> = Vec::with_capacity(review_files.len());
     let mut parse_errors: Vec<Value> = Vec::new();
-    let text_fallback = crate::RustCoreConfig::from_json(config_json)?.fallback_to_token_diff;
     for (index, f) in review_files.iter().enumerate() {
+        if let Some(file) = &f.undecoded {
+            let language = f.resolved.as_ref().map_or("generic", |r| r.language.as_str());
+            let mut diff = crate::unreviewed_files::undecoded(file, &f.old_path, &f.new_path, language)?;
+            if let Err(rule) = attach_treeless_guardrails(
+                &mut diff, guardrail_rules.as_deref(), language, &f.old_path, &f.new_path)
+            {
+                return fallback(&format!("{}: {rule}: {}", f.path, file.reason));
+            }
+            diff = certify_review_file(diff, &f.path, &mut parse_errors)?;
+            if guardrails_enabled && is_guardrail_policy_filename(&f.path) && !file.same {
+                let violation = policy_file_violation(&diff, &f.old_path, &f.new_path);
+                crate::attach_guardrail_violations(&mut diff, vec![violation]);
+            }
+            if !f.staging.is_empty() {
+                diff["staging_status"] = json!(f.staging);
+            }
+            file_diffs.push(diff);
+            continue;
+        }
         let Some(resolved) = f.resolved.as_ref() else {
             let mut diff = match unparsed_file_diff(f.old_content.as_str(), f.new_content.as_str(), &f.old_path, &f.new_path) {
                 Ok(d) => d,
@@ -1348,7 +1401,21 @@ pub(crate) fn review_changed_sources(
                         None => return fallback("certified batch item missing diff"),
                     }
                 }
-                _ => return fallback(&format!("python file not certified: {}", f.path)),
+                item => match item.and_then(|it| it["reason"].as_str())
+                    .and_then(crate::unreviewed_files::file_fault).filter(|_| text_fallback)
+                {
+                    Some(reason) => {
+                        let mut diff = crate::unreviewed_files::unreviewed(
+                            &f.old_content, &f.new_content, &f.old_path, &f.new_path, &resolved.language, &reason)?;
+                        if let Err(rule) = attach_treeless_guardrails(
+                            &mut diff, guardrail_rules.as_deref(), &resolved.language, &f.old_path, &f.new_path)
+                        {
+                            return fallback(&format!("{}: {rule}: {reason}", f.path));
+                        }
+                        diff
+                    }
+                    None => return fallback(&format!("python file not certified: {}", f.path)),
+                },
             }
         } else {
             match crate::native_wasm_single_diff(
@@ -1362,28 +1429,35 @@ pub(crate) fn review_changed_sources(
                 guardrail_rules.as_deref(),
             ) {
                 Ok(d) => d,
-                Err(reason) => match plugin_error_parts(&reason).filter(|_| text_fallback) {
-                    // The parser refused this file's syntax: compare it as text, unless the host
-                    // turned that off. A rule that protects the file cannot be checked without a
-                    // tree, and must not be passed over in silence, so it declines the review.
-                    Some((side, message)) => {
+                Err(reason) => {
+                    // The parser refused this file's syntax, or something else about the file
+                    // stopped its review: compare it as text, unless the host turned that off. A
+                    // rule that protects the file declines the review.
+                    let text = if !text_fallback {
+                        None
+                    } else if let Some((side, message)) = plugin_error_parts(&reason)
+                        .filter(|_| f.old_content.len().max(f.new_content.len()) <= crate::source_fallback::MAX_SOURCE)
+                    {
                         let mut diff = crate::source_fallback::plugin_parse_error_diff(
                             &f.old_content, &f.new_content, &f.old_path, &f.new_path, &resolved.language, side, message)?;
                         let lifecycle = crate::infer_file_lifecycle(None, &f.old_content, &f.new_content, None);
                         crate::apply_file_lifecycle_to_diff(&mut diff, lifecycle, Some((&f.old_content, &f.new_content)));
-                        if let Some(rules) = guardrail_rules.as_deref() {
-                            match crate::evaluate_guardrail_rules_for_diff(
-                                &diff, rules, &resolved.language, &f.old_path, &f.new_path, "null", "null")
-                            {
-                                Ok(violations) => crate::attach_guardrail_violations(&mut diff, violations),
-                                Err(rule) => return fallback(&format!("{}: {rule}: {reason}", f.path)),
-                            }
-                        }
-                        diff
-                    }
+                        Some(diff)
+                    } else if let Some(fault) = crate::unreviewed_files::file_fault(&reason) {
+                        Some(crate::unreviewed_files::unreviewed(
+                            &f.old_content, &f.new_content, &f.old_path, &f.new_path, &resolved.language, &fault)?)
+                    } else {
+                        None
+                    };
                     // Name the file: an anonymous per-file error cost a whole debugging round.
-                    None => return fallback(&format!("{}: {reason}", f.path)),
-                },
+                    let Some(mut diff) = text else { return fallback(&format!("{}: {reason}", f.path)) };
+                    if let Err(rule) = attach_treeless_guardrails(
+                        &mut diff, guardrail_rules.as_deref(), &resolved.language, &f.old_path, &f.new_path)
+                    {
+                        return fallback(&format!("{}: {rule}: {reason}", f.path));
+                    }
+                    diff
+                }
             }
         };
         annotate_incomplete_plugin(&mut diff, resolved);

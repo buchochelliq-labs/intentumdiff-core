@@ -17,6 +17,7 @@ use crate::commit_plumbing::{
     parse_name_status_z, run_git, safe_working_tree_path_rust, validate_git_ref,
 };
 use crate::content_type::detect_content_type;
+use crate::unreviewed_files::{decode_sides, Undecoded};
 
 /// Change-type codes that produce binary-safe text blobs on both sides — mirrors
 /// python `git_source._TEXT_CHANGE_TYPES` (Add/Delete/Modify/Rename/Copy).
@@ -219,6 +220,17 @@ pub(crate) fn working_tree_source_content_impl(
 /// For commit-to-commit diffs `staging_status` is always `None`.
 type ChangedRow = (String, String, String, String, Option<String>);
 
+/// A row, and why its file could not be read as text.
+type FileRow = (ChangedRow, Option<Undecoded>);
+
+/// The rows as JSON. A file that is not text fails them all, so it cannot silently disappear.
+fn decoded_rows(rows: Vec<FileRow>) -> Result<Vec<serde_json::Value>, String> {
+    rows.into_iter().map(|(row, undecoded)| match undecoded {
+        Some(file) => Err(file.reason),
+        None => serde_json::to_value(row).map_err(|e| format!("serialize changed source: {e}")),
+    }).collect()
+}
+
 /// Read a blob at *rev*:*path* as RAW bytes for binary routing. `Ok(None)`
 /// means the path is actually absent, never that Git failed.
 fn read_blob_bytes_at_rev(
@@ -258,6 +270,16 @@ pub(crate) fn decode_changed_source(bytes: &[u8], path: &str) -> Result<Option<S
         .map_err(|e| format!("invalid UTF-8 in source {path:?}: {e}"))
 }
 
+/// A blob as text, `None` when it holds a NUL.
+fn decode_blob(bytes: &[u8], what: &str, path: &str) -> Result<Option<String>, String> {
+    if bytes.contains(&0) {
+        return Ok(None);
+    }
+    std::str::from_utf8(bytes)
+        .map(|text| Some(text.to_owned()))
+        .map_err(|e| format!("invalid UTF-8 in {what} {path:?}: {e}"))
+}
+
 /// Shared `git diff --name-status -z <old> <new>` walk: read each side's blob (empty for
 /// the absent side of an Add/Delete), NUL-skip binaries. *staging* labels every row. Used
 /// by the commit-to-commit and unpushed branches (both are two-commit diffs).
@@ -266,10 +288,10 @@ fn diff_sources_between(
     old_sha: &str,
     new_sha: &str,
     staging: Option<&str>,
-) -> Result<Vec<ChangedRow>, String> {
+) -> Result<Vec<FileRow>, String> {
     let diff_out = run_git(repo_path, ["diff", "--name-status", "-z", old_sha, new_sha], None)?;
     let entries = parse_name_status_z(&diff_out)?;
-    let mut rows: Vec<ChangedRow> = Vec::new();
+    let mut rows: Vec<FileRow> = Vec::new();
     for (code, old_path, new_path) in entries {
         let c = code.chars().next().unwrap_or(' ');
         if !TEXT_CHANGE_TYPES.contains(&c) {
@@ -288,15 +310,13 @@ fn diff_sources_between(
                 .ok_or_else(|| format!("changed path {new_path:?} missing at {new_sha}"))?
         };
         // Preserve the existing commit-to-commit NUL binary exclusion, but
-        // reject invalid UTF-8 rather than generating replacement characters.
-        if old_bytes.contains(&0) || new_bytes.contains(&0) {
+        // report invalid UTF-8 rather than reviewing replacement characters.
+        let Some((old_content, new_content, undecoded)) = decode_sides(
+            (&old_bytes, &old_path), (&new_bytes, &new_path), |bytes, path| decode_blob(bytes, "Git blob", path),
+        ) else {
             continue;
-        }
-        let old_content = String::from_utf8(old_bytes)
-            .map_err(|e| format!("invalid UTF-8 in Git blob {old_path:?}: {e}"))?;
-        let new_content = String::from_utf8(new_bytes)
-            .map_err(|e| format!("invalid UTF-8 in Git blob {new_path:?}: {e}"))?;
-        rows.push((old_content, new_content, old_path, new_path, staging.map(str::to_owned)));
+        };
+        rows.push(((old_content, new_content, old_path, new_path, staging.map(str::to_owned)), undecoded));
     }
     Ok(rows)
 }
@@ -305,7 +325,7 @@ fn diff_sources_between(
 /// on disk; per-file staging ("staged" if in the index diff vs old, else "unstaged"), plus
 /// untracked files as additions ("untracked"). Text/binary routing is MAGIC-BYTE
 /// (detect_content_type on both sides), matching `_decode_text_or_none` — not the NUL rule.
-fn working_tree_sources(repo_path: &str, old_ref: &str) -> Result<Vec<ChangedRow>, String> {
+fn working_tree_sources(repo_path: &str, old_ref: &str) -> Result<Vec<FileRow>, String> {
     let old_sha = resolve_commit(repo_path, old_ref)?;
     let top = repo_toplevel(repo_path)?;
     let root = Path::new(&top);
@@ -329,7 +349,7 @@ fn working_tree_sources(repo_path: &str, old_ref: &str) -> Result<Vec<ChangedRow
     // Working-tree diff (old commit vs the working tree — staged + unstaged combined).
     let diff_out = run_git(repo_path, ["diff", "--name-status", "-z", &old_sha], None)?;
     let entries = parse_name_status_z(&diff_out)?;
-    let mut rows: Vec<ChangedRow> = Vec::new();
+    let mut rows: Vec<FileRow> = Vec::new();
     for (code, old_path, new_path) in entries {
         let c = code.chars().next().unwrap_or(' ');
         if !TEXT_CHANGE_TYPES.contains(&c) {
@@ -351,13 +371,12 @@ fn working_tree_sources(repo_path: &str, old_ref: &str) -> Result<Vec<ChangedRow
         };
         // Magic-byte routing on BOTH sides (a modified PNG must never reach the parser).
         // Unknown opaque source bytes without NUL must fail closed, not disappear.
-        let old_content = decode_changed_source(&old_bytes, &old_path)?;
-        let new_content = decode_changed_source(&new_bytes, &new_path)?;
-        let (Some(old_content), Some(new_content)) = (old_content, new_content) else {
+        let Some((old_content, new_content, undecoded)) =
+            decode_sides((&old_bytes, &old_path), (&new_bytes, &new_path), decode_changed_source) else {
             continue;
         };
         let staging = if staged.contains(&new_path) { "staged" } else { "unstaged" };
-        rows.push((old_content, new_content, old_path, new_path, Some(staging.to_owned())));
+        rows.push(((old_content, new_content, old_path, new_path, Some(staging.to_owned())), undecoded));
     }
 
     // Untracked files → additions.
@@ -374,22 +393,22 @@ fn working_tree_sources(repo_path: &str, old_ref: &str) -> Result<Vec<ChangedRow
             .ok_or_else(|| format!("untracked path {path:?} disappeared"))?;
         let bytes = std::fs::read(&disk)
             .map_err(|e| format!("read untracked source {path:?}: {e}"))?;
-        let Some(content) = decode_changed_source(&bytes, &path)? else {
+        let Some((_, content, undecoded)) = decode_sides((&[], &path), (&bytes, &path), decode_changed_source) else {
             continue;
         };
-        rows.push((String::new(), content, path.clone(), path, Some("untracked".to_owned())));
+        rows.push(((String::new(), content, path.clone(), path, Some("untracked".to_owned())), undecoded));
     }
     Ok(rows)
 }
 
 /// python `iter_staged_sources`: index-vs-*old_ref* (`git diff --cached`); old = the commit
 /// blob, new = the INDEX blob (`:path`). NUL-skip binaries; every row is "staged".
-fn staged_sources(repo_path: &str, old_ref: &str) -> Result<Vec<ChangedRow>, String> {
+fn staged_sources(repo_path: &str, old_ref: &str) -> Result<Vec<FileRow>, String> {
     let old_sha = resolve_commit(repo_path, old_ref)?;
     let diff_out =
         run_git(repo_path, ["diff", "--cached", "--name-status", "-z", &old_sha], None)?;
     let entries = parse_name_status_z(&diff_out)?;
-    let mut rows: Vec<ChangedRow> = Vec::new();
+    let mut rows: Vec<FileRow> = Vec::new();
     for (code, old_path, new_path) in entries {
         let c = code.chars().next().unwrap_or(' ');
         if !TEXT_CHANGE_TYPES.contains(&c) {
@@ -408,21 +427,19 @@ fn staged_sources(repo_path: &str, old_ref: &str) -> Result<Vec<ChangedRow>, Str
                 .ok_or_else(|| format!("staged new path {new_path:?} missing in index"))?
         };
         // Preserve NUL-binary exclusion before decoding staged bytes.
-        if old_bytes.contains(&0) || new_bytes.contains(&0) {
+        let Some((old_content, new_content, undecoded)) = decode_sides(
+            (&old_bytes, &old_path), (&new_bytes, &new_path), |bytes, path| decode_blob(bytes, "staged source", path),
+        ) else {
             continue;
-        }
-        let old_content = String::from_utf8(old_bytes)
-            .map_err(|e| format!("invalid UTF-8 in staged old source {old_path:?}: {e}"))?;
-        let new_content = String::from_utf8(new_bytes)
-            .map_err(|e| format!("invalid UTF-8 in staged new source {new_path:?}: {e}"))?;
-        rows.push((old_content, new_content, old_path, new_path, Some("staged".to_owned())));
+        };
+        rows.push(((old_content, new_content, old_path, new_path, Some("staged".to_owned())), undecoded));
     }
     Ok(rows)
 }
 
 /// python `iter_unpushed_sources`: diff the upstream tracking branch (`@{u}`) → HEAD.
 /// Errors (ValueError) when the branch has no configured upstream. Every row is "unpushed".
-fn unpushed_sources(repo_path: &str) -> Result<Vec<ChangedRow>, String> {
+fn unpushed_sources(repo_path: &str) -> Result<Vec<FileRow>, String> {
     let no_upstream = || {
         "Current branch has no remote tracking branch. Set one with \
          'git branch --set-upstream-to=<remote>/<branch>'."
@@ -459,7 +476,24 @@ pub(crate) fn changed_sources(
     old_ref: &str,
     new_ref: &str,
 ) -> Result<Vec<serde_json::Value>, String> {
-    let rows = if new_ref.is_empty() {
+    decoded_rows(changed_files(repo_path, old_ref, new_ref)?)
+}
+
+/// [`changed_sources`] for a review: a file that is not text has its [`Undecoded`] in a sixth
+/// field instead of failing the others.
+pub(crate) fn changed_sources_for_review(
+    repo_path: &str,
+    old_ref: &str,
+    new_ref: &str,
+) -> Result<Vec<serde_json::Value>, String> {
+    Ok(changed_files(repo_path, old_ref, new_ref)?.into_iter()
+        .map(|((old, new, old_path, new_path, staging), undecoded)|
+            serde_json::json!([old, new, old_path, new_path, staging, undecoded]))
+        .collect())
+}
+
+fn changed_files(repo_path: &str, old_ref: &str, new_ref: &str) -> Result<Vec<FileRow>, String> {
+    if new_ref.is_empty() {
         working_tree_sources(repo_path, old_ref)
     } else if new_ref == ":staged" {
         staged_sources(repo_path, old_ref)
@@ -469,10 +503,7 @@ pub(crate) fn changed_sources(
         let old_sha = resolve_commit(repo_path, old_ref)?;
         let new_sha = resolve_commit(repo_path, new_ref)?;
         diff_sources_between(repo_path, &old_sha, &new_sha, None)
-    }?;
-    rows.iter()
-        .map(|r| serde_json::to_value(r).map_err(|e| format!("serialize changed source: {e}")))
-        .collect()
+    }
 }
 
 /// The path of every file that differs, those that are not text included, which
@@ -506,10 +537,7 @@ pub(crate) fn changed_commit_sources(
 ) -> Result<Vec<serde_json::Value>, String> {
     let old_sha = resolve_commit(repo_path, old_ref)?;
     let new_sha = resolve_commit(repo_path, new_ref)?;
-    let rows = diff_sources_between(repo_path, &old_sha, &new_sha, None)?;
-    rows.iter()
-        .map(|r| serde_json::to_value(r).map_err(|e| format!("serialize changed source: {e}")))
-        .collect()
+    decoded_rows(diff_sources_between(repo_path, &old_sha, &new_sha, None)?)
 }
 
 /// Every file under version control whose path passes *wanted*, as it is at *new_ref* (the same
