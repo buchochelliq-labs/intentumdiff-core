@@ -12,6 +12,7 @@ mod attribute_order;
 mod layout_spelling;
 mod significant_space;
 mod opaque_payload;
+mod dropped_tokens;
 mod unparsed_text;
 mod python_literals;
 #[cfg(all(test, feature = "tier-c-wasm"))]
@@ -1604,6 +1605,9 @@ fn finalize_review_impl(
     // Idempotent for trees whose labels already carry the operator. Retire with core#230.
     operator_tokens::recover_operator_tokens(&mut old_tree, old_source, language);
     operator_tokens::recover_operator_tokens(&mut new_tree, new_source, language);
+    // A hash leaves out the tokens without a name; nodes that differ only in one must not be equal.
+    // This reads the sources by position, so it comes before any pass that rewrites a tree.
+    dropped_tokens::separate(&mut old_tree, &mut new_tree, old_source, new_source, language);
     // #382: SQL hashes leave out keyword case and comments, and include every keyword.
     sql_spelling::normalize_hashes(&mut old_tree, &mut new_tree, old_source, new_source, language);
     if language == "tsql" {
@@ -1859,7 +1863,7 @@ fn finalize_review_impl(
     // The issue #51 style discriminator, mirrored from the batch finalization: an empty
     // result on differing sources is style-only ONLY under (normalized) tree equality.
     if drafts.is_empty() && old_source != new_source {
-        let style_equivalent = opaque_payload::trees_equivalent(&old_tree, &new_tree,
+        let style_equivalent = opaque_payload::separated_trees_equivalent(&old_tree, &new_tree,
             Some((old_source, new_source, language)));
         if style_equivalent {
             finalization.is_style_only = true;
@@ -3570,7 +3574,9 @@ fn diff_python_sources_final_impl(
         })?;
         let old_cst_nodes = count_cst_nodes(&old_filtered);
         let new_cst_nodes = count_cst_nodes(&new_filtered);
-        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python") {
+        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python")
+            && live_server::python_same_tokens(old_source, new_source)
+        {
             if certified_product {
                 return Err(
                     STYLE_ONLY_NOT_CERTIFIED.to_owned(),
@@ -3660,7 +3666,9 @@ fn diff_python_sources_final_impl(
         })?;
         let old_cst_nodes = count_cst_nodes_json(&old_filtered)?;
         let new_cst_nodes = count_cst_nodes_json(&new_filtered)?;
-        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python") {
+        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python")
+            && live_server::python_same_tokens(old_source, new_source)
+        {
             if certified_product {
                 return Err(
                     STYLE_ONLY_NOT_CERTIFIED.to_owned(),
@@ -3775,6 +3783,7 @@ fn diff_python_sources_final_impl(
     // `enrich_tree_facts` derives from the NORMALISED tree, which is parser-independent, and
     // merges without overwriting — the pre-pruning CST pass still wins every key it computed.
     probe.measure("rust_semantic_facts_enrich", || {
+        dropped_tokens::separate(&mut old_tree, &mut new_tree, old_source, new_source, "python");
         directives::insert_changed(&mut old_tree, &mut new_tree, old_source, new_source, "python");
         enrich_tree_facts(&mut old_tree);
         enrich_tree_facts(&mut new_tree);
@@ -3891,7 +3900,7 @@ fn diff_python_sources_final_impl(
         // DIFFER, suppression reduced a real semantic delta to zero — that must never be
         // presented as style equivalence (the #41 pass -> print false negative rode the old
         // blanket claim, with fabricated source-equivalence evidence).
-        let style_equivalent = opaque_payload::trees_equivalent(&old_tree, &new_tree,
+        let style_equivalent = opaque_payload::separated_trees_equivalent(&old_tree, &new_tree,
             Some((old_source, new_source, "python")));
         if style_equivalent {
             review_finalization.is_style_only = true;
