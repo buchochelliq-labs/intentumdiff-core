@@ -260,92 +260,92 @@ fn text_that_only_the_hash_covers_is_a_change() {
             "code.pl",
             "sub f { return $a + $b; }\n",
             "sub f { return $x + $b; }\n",
-            "Change 'a' to 'x' in binary_expression",
+            "Change 'a' to 'x' in binary expression",
         ),
         (
             "code.odin",
             "package m\nf :: proc(a: int) -> int { return a }\n",
             "package m\nf :: proc(a: f32) -> int { return a }\n",
-            "Change 'int' to 'f32' in function('f')",
+            "Change 'int' to 'f32' in function 'f'",
         ),
         (
             "code.rb",
             &format!("a = \"{long}1\"\n"),
             &format!("a = \"{long}2\"\n"),
             &format!(
-                "Change '…{x}1\"' to '…{x}2\"' in string('\"{y}…')",
+                "Change '…{x}1\"' to '…{x}2\"' in text '\"{y}…'",
                 x = "x".repeat(20),
                 y = "x".repeat(59)
             ),
         ),
         // The label of this node is the text of the expression.
         ("a.dax", "M = SUM(T[a]) + 1\n", "M = SUM( T[a] ) + 2\n",
-            "Update measure_expression('SUM(T[a]) + 1') -> measure_expression('SUM( T[a] ) + 2')"),
+            "Change 'SUM(T[a]) + 1' to 'SUM( T[a] ) + 2'"),
         ("a.dax", "M = IF(TRUE(), 1, -2)\n", "M = IF(TRUE(), 1 -2)\n",
-            "Update measure_expression('IF(TRUE(), 1, -2)') -> measure_expression('IF(TRUE(), 1 -2)')"),
+            "Change 'IF(TRUE(), 1, -2)' to 'IF(TRUE(), 1 -2)'"),
         ("a.dax", "M = IF(TRUE(); 1; -2)\n", "M = IF(TRUE(); 1 -2)\n",
-            "Update measure_expression('IF(TRUE(); 1; -2)') -> measure_expression('IF(TRUE(); 1 -2)')"),
+            "Change 'IF(TRUE(); 1; -2)' to 'IF(TRUE(); 1 -2)'"),
         ("a.dax", "M = [a // b] + 1\n", "M = [a // b] + 2\n",
-            "Update measure_expression('[a // b] + 1') -> measure_expression('[a // b] + 2')"),
+            "Change '[a // b] + 1' to '[a // b] + 2'"),
         ("a.dax", "M = SUM(T[a  b])\n", "M = SUM(T[a b])\n",
-            "Update measure_expression('SUM(T[a  b])') -> measure_expression('SUM(T[a b])')"),
+            "Change 'SUM(T[a  b])' to 'SUM(T[a b])'"),
         // The hashes of these parsers do not cover the text either.
-        ("a.kt", "val a = 1\n", "val a = 2\n", "Change '1' to '2' in property_declaration('a')"),
+        ("a.kt", "val a = 1\n", "val a = 2\n", "Change 1 to 2 in property 'a'"),
         (
             "a.kt",
             "fun f(): Int = 1\n",
             "fun f() = 1\n",
-            "Update signature('fun f(): Int = 1') -> signature('fun f() = 1')",
+            "Change signature 'fun f(): Int = 1' to 'fun f() = 1' in function 'f'",
         ),
         (
             "a.as",
             "export function f(a: i32): i32 { return a; }\n",
             "export function f(a: f32): i32 { return a; }\n",
-            "Change 'i32' to 'f32' in function('f')",
+            "Change 'i32' to 'f32' in function 'f'",
         ),
         (
             "a.dockerfile",
             "FROM a\nEXPOSE 3000\n",
             "FROM a\nEXPOSE 7000\n",
-            "Change '3000' to '7000' in expose_instruction('EXPOSE')",
+            "Change 3000 to 7000 in expose instruction",
         ),
         (
             "a.dockerfile",
             "FROM python:3.11\n",
             "FROM python:3.12\n",
-            "Update from_instruction('python:3.11') -> from_instruction('python:3.12')",
+            "Change base image 'python:3.11' to 'python:3.12'",
         ),
         // These parsers place a declaration at its name, so its members lie outside it.
         (
             "a.graphql",
             "type A { b: Int }\n",
             "type A { b: ID }\n",
-            "Update field_type('Int') -> field_type('ID')",
+            "Change field type 'Int' to 'ID'",
         ),
         (
             "a.scss",
             ".b { &:focus { outline: 2px; } }\n",
             ".b { &:focus { outline: 3px; } }\n",
-            "Update property_value('2px') -> property_value('3px') in declaration('outline')",
+            "Change outline from '2px' to '3px' in rule '.b'",
         ),
         // This parser lists the elements first, and then the text between them.
         (
             "C.svelte",
             "<h1>Hello, {name}!</h1>\n<p>x</p>\n",
             "<h1>Bye, {name}!</h1>\n<p>x</p>\n",
-            "Update text('Hello,') -> text('Bye,')",
+            "Change text 'Hello,' to 'Bye,'",
         ),
         (
             "C.svelte",
             "<h1>a</h1>\n",
             "<h1>a</h2>\n",
-            "Add '< / h2 >' to template_body('template')",
+            "Add '< / h2 >' to template body",
         ),
         (
             "C.svelte",
             "<h1>a</h1>\n",
             "<h2>a</h2>\n",
-            "Update element('h1') -> element('h2')",
+            "Change element 'h1' to 'h2'",
         ),
     ] {
         let diff = review(path, old, new);
@@ -378,7 +378,7 @@ fn layout_and_comments_that_the_hash_covers_are_not() {
 fn an_added_field_is_not_also_text_of_the_document() {
     let old = "type User {\n  id: ID\n}\n";
     for (new, expected) in [
-        ("type User {\n  id: ID\n  name: String\n}\n", "Insert -> field('name')"),
+        ("type User {\n  id: ID\n  name: String\n}\n", "Add field 'name'"),
         ("type User {\n  id: [ID]\n}\n", ""),
     ] {
         let diff = review("a.graphql", old, new);

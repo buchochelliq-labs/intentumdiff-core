@@ -9,6 +9,7 @@ mod operator_tokens;
 mod atx_heading;
 mod markdown_code_block;
 mod opaque_payload;
+mod plain_words;
 mod unparsed_text;
 mod python_literals;
 #[cfg(all(test, feature = "tier-c-wasm"))]

@@ -2380,7 +2380,7 @@ mod style_only_python_live_tests {
             let r = live(old, new);
             let changes = r["diff"]["changes"].as_array().unwrap_or_else(|| panic!("declined: {r}"));
             assert_eq!(changes.len(), 1, "{r}");
-            assert!(changes[0]["description"].as_str().unwrap().starts_with("Update string("), "{r}");
+            assert!(changes[0]["description"].as_str().unwrap().starts_with("Change "), "{r}");
         }
         let r = live("x = 'a\\nb'  # one\n", "x = 'a\\nb'  # two\n");
         assert_eq!(r["diff"]["is_style_only"], true, "{r}");

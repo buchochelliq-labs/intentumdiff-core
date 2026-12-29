@@ -53,7 +53,7 @@ fn a_respelling_does_not_hide_another_edit() {
     let diff = review("a.js", "f(0xff, 1);\n", "f(255, 2);\n");
     let changes = diff["changes"].as_array().unwrap();
     assert_eq!(changes.len(), 1, "{diff}");
-    assert!(changes[0]["description"].as_str().unwrap().contains("'1'"), "{diff}");
+    assert_eq!(changes[0]["description"], "Change 1 to 2", "{diff}");
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn a_check_directive_that_a_formatter_lost_is_reported() {
         for diff in [review("a.py", "x: int = f('a')  # type: ignore\n", new), certified_python("x: int = f('a')  # type: ignore\n", new)] {
             let changes = diff["changes"].as_array().unwrap();
             assert_eq!(changes.len(), 1, "{new}: {diff}");
-            assert_eq!(changes[0]["description"], "Delete check_directive('# type: ignore')", "{new}");
+            assert_eq!(changes[0]["description"], "Remove check directive '# type: ignore'", "{new}");
         }
     }
     // The edit of the line is reported, so the directive that left with it is not.

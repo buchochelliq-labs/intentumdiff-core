@@ -32,27 +32,27 @@ fn check(path: &str, old: &str, new: &str, expected: &[&str]) {
 #[test]
 fn a_moved_list_item_is_reported_once_and_by_value() {
     for (path, old, new, expected) in [
-        ("a.json", "[1, 2]\n", "[2, 1]\n", vec!["Move number('2') from position 2 to 1"]),
-        ("a.json", "[1, 2, 3]\n", "[3, 1, 2]\n", vec!["Move number('3') from position 3 to 1"]),
+        ("a.json", "[1, 2]\n", "[2, 1]\n", vec!["Move 2 from position 2 to 1"]),
+        ("a.json", "[1, 2, 3]\n", "[3, 1, 2]\n", vec!["Move 3 from position 3 to 1"]),
         ("a.json", "[1, 2, 3]\n", "[3, 2, 1]\n",
-         vec!["Move number('1') from position 1 to 3", "Move number('3') from position 3 to 1"]),
+         vec!["Move 1 from position 1 to 3", "Move 3 from position 3 to 1"]),
         ("a.json", "{\"p\":[{\"x\":1},{\"x\":2}]}\n", "{\"p\":[{\"x\":2},{\"x\":1}]}\n",
-         vec!["Move object('{\"x\":2}') from position 2 to 1"]),
+         vec!["Move object '{\"x\":2}' from position 2 to 1 in p"]),
         ("a.json", "[{\"name\":\"a\"},{\"name\":\"b\"}]\n", "[{\"name\":\"b\"},{\"name\":\"a\"}]\n",
-         vec!["Move object('b') from position 2 to 1"]),
-        ("a.yaml", "- 1\n- 2\n", "- 2\n- 1\n", vec!["Move plain_scalar('2') from position 2 to 1"]),
-        ("a.yaml", "k:\n  - a\n  - b\n", "k:\n  - b\n  - a\n", vec!["Move plain_scalar('b') from position 2 to 1"]),
-        ("a.yaml", "k: [a, b]\n", "k: [b, a]\n", vec!["Move plain_scalar('b') from position 2 to 1"]),
-        ("a.yaml", "- x: 1\n- x: 2\n", "- x: 2\n- x: 1\n", vec!["Move block_mapping('x: 2') from position 2 to 1"]),
+         vec!["Move object 'b' from position 2 to 1"]),
+        ("a.yaml", "- 1\n- 2\n", "- 2\n- 1\n", vec!["Move 2 from position 2 to 1"]),
+        ("a.yaml", "k:\n  - a\n  - b\n", "k:\n  - b\n  - a\n", vec!["Move 'b' from position 2 to 1 in k"]),
+        ("a.yaml", "k: [a, b]\n", "k: [b, a]\n", vec!["Move 'b' from position 2 to 1 in k"]),
+        ("a.yaml", "- x: 1\n- x: 2\n", "- x: 2\n- x: 1\n", vec!["Move entry 'x: 2' from position 2 to 1"]),
         ("a.yaml", "- name: p\n  v: 1\n- name: q\n  v: 2\n", "- name: q\n  v: 2\n- name: p\n  v: 1\n",
-         vec!["Move block_mapping('q') from position 2 to 1"]),
+         vec!["Move entry 'q' from position 2 to 1"]),
         ("a.yaml", "--- !!omap\n- a: 1\n- b: 2\n", "--- !!omap\n- b: 2\n- a: 1\n",
-         vec!["Move block_mapping('b: 2') from position 2 to 1"]),
-        ("a.toml", "a = [1, 2]\n", "a = [2, 1]\n", vec!["Move integer('2') from position 2 to 1"]),
+         vec!["Move entry 'b: 2' from position 2 to 1"]),
+        ("a.toml", "a = [1, 2]\n", "a = [2, 1]\n", vec!["Move 2 from position 2 to 1 in a"]),
         ("a.toml", "[[p]]\nn = 1\n[[p]]\nn = 2\n", "[[p]]\nn = 2\n[[p]]\nn = 1\n",
-         vec!["Move table_array_element('[[p]] n = 2') from position 2 to 1"]),
-        ("a.xml", "<a><b/><c/></a>\n", "<a><c/><b/></a>\n", vec!["Move element('c') from position 2 to 1"]),
-        ("a.xml", "<a><b>1</b><b>2</b></a>\n", "<a><b>2</b><b>1</b></a>\n", vec!["Move element('b') from position 2 to 1"]),
+         vec!["Move table '[[p]] n = 2' from position 2 to 1"]),
+        ("a.xml", "<a><b/><c/></a>\n", "<a><c/><b/></a>\n", vec!["Move element 'c' from position 2 to 1"]),
+        ("a.xml", "<a><b>1</b><b>2</b></a>\n", "<a><b>2</b><b>1</b></a>\n", vec!["Move element 'b' from position 2 to 1"]),
     ] {
         check(path, old, new, &expected);
     }
@@ -61,25 +61,25 @@ fn a_moved_list_item_is_reported_once_and_by_value() {
 #[test]
 fn a_move_is_not_hidden_by_another_edit() {
     check("a.json", "{\"a\":[1,2],\"b\":3}\n", "{\"a\":[2,1],\"b\":4}\n",
-        &["Update number('3') -> number('4') in pair('b')", "Move number('2') from position 2 to 1"]);
-    check("a.json", "[1,2,3]\n", "[2,1,3,4]\n", &["Insert -> number('4')", "Move number('2') from position 2 to 1"]);
+        &["Change b from 3 to 4", "Move 2 from position 2 to 1 in a"]);
+    check("a.json", "[1,2,3]\n", "[2,1,3,4]\n", &["Add 4", "Move 2 from position 2 to 1"]);
     // The edited item stands where an unchanged one stood before.
-    check("a.json", "[[1,2],3]\n", "[3,[2,1]]\n", &["Move number('2') from position 2 to 1"]);
+    check("a.json", "[[1,2],3]\n", "[3,[2,1]]\n", &["Move 2 from position 2 to 1"]);
     // The list sits in a named item that was itself shifted by an insertion, in reordered members.
     check("a.json", "[{\"id\":\"p\",\"v\":[1,2],\"w\":0}]\n", "[{\"id\":\"n\"},{\"id\":\"p\",\"w\":0,\"v\":[2,1]}]\n",
-        &["Insert id 'n'", "Move number('2') from position 2 to 1"]);
+        &["Add id 'n'", "Move 2 from position 2 to 1 in v"]);
 }
 
 #[test]
 fn an_item_that_was_moved_and_edited_gives_both() {
     check("a.json", "[{\"id\":\"a\",\"v\":1},{\"id\":\"b\",\"v\":2}]\n", "[{\"id\":\"b\",\"v\":3},{\"id\":\"a\",\"v\":1}]\n",
-        &["Update number('2') -> number('3') in pair('v')", "Move object('b') from position 2 to 1"]);
+        &["Change v from 2 to 3", "Move object 'b' from position 2 to 1"]);
     // Both were edited.
     check("a.json", "[{\"id\":\"a\",\"v\":1},{\"id\":\"b\",\"v\":2}]\n", "[{\"id\":\"b\",\"v\":3},{\"id\":\"a\",\"v\":4}]\n",
-        &["Update number('1') -> number('4') in pair('v')", "Update number('2') -> number('3') in pair('v')",
-          "Move object('b') from position 2 to 1"]);
+        &["Change v from 1 to 4", "Change v from 2 to 3",
+          "Move object 'b' from position 2 to 1"]);
     check("a.yaml", "- name: a\n  v: 1\n- name: b\n  v: 2\n", "- name: b\n  v: 3\n- name: a\n  v: 1\n",
-        &["Update integer_scalar('2') -> integer_scalar('3') in block_mapping_pair('v')", "Move block_mapping('b') from position 2 to 1"]);
+        &["Change v from 2 to 3", "Move entry 'b' from position 2 to 1"]);
     for (path, old, new) in [
         ("a.toml", "[[p]]\nname = \"a\"\nv = 1\n[[p]]\nname = \"b\"\nv = 2\n", "[[p]]\nname = \"b\"\nv = 3\n[[p]]\nname = \"a\"\nv = 1\n"),
         ("a.xml", "<a><b id=\"1\">x</b><b id=\"2\">y</b></a>\n", "<a><b id=\"2\">z</b><b id=\"1\">x</b></a>\n"),
@@ -91,7 +91,7 @@ fn an_item_that_was_moved_and_edited_gives_both() {
     }
     // Edited in place, or only shifted: no move.
     check("a.json", "[{\"id\":\"a\",\"v\":1}]\n", "[{\"id\":\"n\"},{\"id\":\"a\",\"v\":2}]\n",
-        &["Insert id 'n'", "Update number('1') -> number('2') in pair('v')"]);
+        &["Add id 'n'", "Change v from 1 to 2"]);
 }
 
 #[test]
@@ -102,11 +102,11 @@ fn many_moves_in_one_list_are_one_change() {
 
 #[test]
 fn an_item_that_was_only_shifted_or_restyled_is_not_a_move() {
-    check("a.json", "[1,2,3]\n", "[0,1,2,3]\n", &["Insert -> number('0')"]);
-    check("a.json", "[1,2,3]\n", "[2,3]\n", &["Delete number('1')"]);
+    check("a.json", "[1,2,3]\n", "[0,1,2,3]\n", &["Add 0"]);
+    check("a.json", "[1,2,3]\n", "[2,3]\n", &["Remove 1"]);
     check("a.json", "[1,2]\n", "[\n  1,\n  2\n]\n", &[]);
     check("a.json", "[{\"a\":1,\"b\":2}]\n", "[{\"b\":2,\"a\":1}]\n", &[]);
-    check("a.json", "[{\"a\":1,\"b\":2},3]\n", "[{\"b\":2,\"a\":1},4]\n", &["Update number('3') -> number('4')"]);
+    check("a.json", "[{\"a\":1,\"b\":2},3]\n", "[{\"b\":2,\"a\":1},4]\n", &["Change 3 to 4"]);
     check("a.yaml", "a: 1\nb: 2\n", "b: 2\na: 1\n", &[]);
     check("a.toml", "[a]\nx = 1\n[b]\ny = 2\n", "[b]\ny = 2\n[a]\nx = 1\n", &[]);
     check("a.xml", "<a x=\"1\" y=\"2\"/>\n", "<a y=\"2\" x=\"1\"/>\n", &[]);

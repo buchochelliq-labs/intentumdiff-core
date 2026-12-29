@@ -2,6 +2,10 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- **Changes are described in plain words, with their place.** `Update integer_scalar('3') -> integer_scalar('5') in
+  block_mapping_pair('retries')` is now `Change server.retries from 3 to 5`, and an edit in code names its function and class:
+  `Change operator '>' to '>=' in function 'Cart.total'`. Long texts are cut to the part that differs. Only the `description`
+  field changes, which is for people and [not for parsing](docs/CLI_JSON_SCHEMA.md); what is reported is the same.
 - **Coding agents can ask IntentumDiff about a change (#86).** `intentumdiff mcp` is a Model Context Protocol server with four
   tools that only read: `review_changes`, `review_edit`, `find_broken_uses` and `find_uses`. It speaks protocol 2026-07-28 and the
   earlier ones that open with `initialize`. `mcp_answer` serves the same to a binding. See [MCP.md](docs/MCP.md).

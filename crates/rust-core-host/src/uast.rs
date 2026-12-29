@@ -594,7 +594,7 @@ fn plain_description(description: &str, language: &str) -> String {
 /// the description or before one of the connectors the engine writes between parts. A label
 /// written as `type('label')` must also be followed by its `)`. Text this does not recognise
 /// stays inside the label, which costs a rewording and never changes quoted source.
-fn label_ends(rest: &str, after_paren: bool) -> bool {
+pub(crate) fn label_ends(rest: &str, after_paren: bool) -> bool {
     let rest = if after_paren {
         match rest.strip_prefix(')') {
             Some(rest) => rest,
@@ -609,7 +609,7 @@ fn label_ends(rest: &str, after_paren: bool) -> bool {
             .any(|connector| rest.starts_with(connector))
 }
 
-fn is_ident_byte(b: u8) -> bool {
+pub(crate) fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 

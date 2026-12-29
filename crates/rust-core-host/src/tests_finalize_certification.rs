@@ -263,7 +263,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Move function('discount') -> function('discount')"
+                "description": "Move function 'discount'"
             },
             {
                 // #297: `discount` gained an optional parameter (`vip=False`), so the moved
@@ -284,7 +284,7 @@ use crate::*;
                     "position": {"start_line": 0, "start_col": 0, "end_line": 5, "end_col": 12}
                 },
                 "refactoring_kind": "CHANGE_SIGNATURE",
-                "description": "Change signature function('discount'): 'def discount(subtotal)' -> 'def discount(subtotal, vip=False)'"
+                "description": "Change signature of function 'discount' from 'def discount(subtotal)' to 'def discount(subtotal, vip=False)'"
             },
             {
                 "old_filename": "billing.py",
@@ -313,7 +313,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Update integer('100') -> integer('150')"
+                "description": "Change 100 to 150 in function 'discount'"
             },
             {
                 // #253: the new `if vip: return subtotal * 0.2` branch is matched to the old
@@ -346,7 +346,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Update return('return 0') -> return('return subtotal * 0.2')"
+                "description": "Change 'return 0' to 'return subtotal * 0.2' in function 'discount'"
             },
             {
                 // The call site gained a new argument (`order.get("vip", False)`). Before the
@@ -368,7 +368,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Insert -> call('order.get(\"vip\", False)') in call('discount(subtotal, order.get(\"vip\", False))')"
+                "description": "Add call 'order.get(\"vip\", False)' to call 'discount(subtotal, order.get(\"vip\", False))'"
             }
         ]);
 
@@ -456,7 +456,7 @@ use crate::*;
                 },
                 "new": null,
                 "refactoring_kind": "",
-                "description": "Delete function('calculate_discount')"
+                "description": "Remove function 'calculate_discount'"
             },
             {
                 "old_filename": "src/billing.py",
@@ -475,7 +475,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Insert -> import('from src.pricing import calculate_discount_for_customer')"
+                "description": "Add import 'from src.pricing import calculate_discount_for_customer'"
             },
             {
                 "old_filename": "src/billing.py",
@@ -504,7 +504,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "RENAME_VARIABLE",
-                "description": "Rename variable 'customer' -> 'calculate_discount_for_customer'"
+                "description": "Rename variable 'customer' to 'calculate_discount_for_customer'"
             },
             {
                 "old_filename": "src/billing.py",
@@ -533,7 +533,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "RENAME_VARIABLE",
-                "description": "Rename variable 'calculate_discount' -> 'calculate_discount_for_customer'"
+                "description": "Rename variable 'calculate_discount' to 'calculate_discount_for_customer' in function 'invoice_total'"
             },
             {
                 "old_filename": "src/pricing.py",
@@ -552,7 +552,7 @@ use crate::*;
                     }
                 },
                 "refactoring_kind": "",
-                "description": "Insert -> function('calculate_discount_for_customer')"
+                "description": "Add function 'calculate_discount_for_customer'"
             }
         ]);
 
