@@ -1444,20 +1444,37 @@ pub(crate) fn rust_unique_strings(values: Vec<String>) -> Vec<String> {
 }
 
 pub(crate) fn rust_source_span_offsets(source: &str, position: &NodePosition) -> Option<(usize, usize)> {
-    let offsets = rust_line_offsets(source);
+    let offsets = recent_line_offsets(source);
     let start = rust_offset_from_line_col(source, &offsets, position.start_line, position.start_col)?;
     let end = rust_offset_from_line_col(source, &offsets, position.end_line, position.end_col)?;
     (start <= end).then_some((start, end))
 }
 
-pub(crate) fn rust_line_offsets(source: &str) -> Vec<usize> {
-    let mut offsets = vec![0usize];
-    for (idx, ch) in source.char_indices() {
-        if ch == '\n' {
-            offsets.push(idx + ch.len_utf8());
-        }
+/// `rust_line_offsets` of the last few sources. Many passes ask for one node after another, and
+/// for a file of 280 KB that read the file again for each of its ninety thousand nodes. A source is
+/// recognised by its text, so another one is never given the lines of this one.
+pub(crate) fn recent_line_offsets(source: &str) -> std::rc::Rc<Vec<usize>> {
+    type Recent = std::cell::RefCell<std::collections::VecDeque<(String, std::rc::Rc<Vec<usize>>)>>;
+    thread_local!(static RECENT: Recent = const { std::cell::RefCell::new(std::collections::VecDeque::new()) });
+    /// The old and the new side.
+    const KEPT: usize = 2;
+    if source.len() < 1024 {
+        return std::rc::Rc::new(rust_line_offsets(source));
     }
-    offsets
+    RECENT.with(|recent| {
+        let mut recent = recent.borrow_mut();
+        if let Some((_, offsets)) = recent.iter().find(|(known, _)| known == source) {
+            return offsets.clone();
+        }
+        let offsets = std::rc::Rc::new(rust_line_offsets(source));
+        recent.push_front((source.to_owned(), offsets.clone()));
+        recent.truncate(KEPT);
+        offsets
+    })
+}
+
+pub(crate) fn rust_line_offsets(source: &str) -> Vec<usize> {
+    std::iter::once(0).chain(source.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(at, _)| at + 1)).collect()
 }
 
 pub(crate) fn rust_offset_from_line_col(source: &str, offsets: &[usize], line: u32, col: u32) -> Option<usize> {

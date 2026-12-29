@@ -21,7 +21,7 @@ use crate::{unparsed_text, SemanticNode};
 /// PO file it is how a message is split into strings: `"a" "b"` is `"ab"`.
 fn hash_is_complete(language: &str) -> bool {
     crate::sql_spelling::applies(language)
-        || matches!(language, "tsql" | "html" | "xml" | "po")
+        || matches!(language, "tsql" | "dbt-sql" | "html" | "xml" | "po")
         || (unparsed_text::covers_own_text(language) && !unparsed_text::hash_leaves_out_text(language))
 }
 

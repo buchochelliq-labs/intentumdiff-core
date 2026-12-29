@@ -335,7 +335,7 @@ impl Spacing<'_> {
 }
 
 /// The hash that the plugin SDK gives a node when its parser sets none.
-fn label_hash(node: &SemanticNode) -> String {
+pub(crate) fn label_hash(node: &SemanticNode) -> String {
     let mut hasher = Sha256::new();
     hasher.update(format!("{}:{}", node.node_type, node.label));
     for child in &node.children {

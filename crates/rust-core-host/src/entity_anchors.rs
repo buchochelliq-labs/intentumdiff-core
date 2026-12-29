@@ -124,7 +124,20 @@ pub(crate) fn anchor_entity_key(
         current = parents.get(ancestor.id.as_str()).copied();
     }
     path.reverse();
-    Some((node.node_type.clone(), path, node.label.clone()))
+    Some((entity_kind(&node.node_type).to_owned(), path, node.label.clone()))
+}
+
+/// Whether one of the two functions is the `async` form of the other.
+pub(crate) fn async_differs(old: &SemanticNode, new: &SemanticNode) -> bool {
+    old.node_type != new.node_type && entity_kind(&old.node_type) == entity_kind(&new.node_type)
+}
+
+/// A function that becomes `async` is still the same function, although its node has another type.
+fn entity_kind(node_type: &str) -> &str {
+    match node_type {
+        "async_function_def" => "function_definition",
+        _ => node_type.strip_prefix("async_").unwrap_or(node_type),
+    }
 }
 
 pub(crate) fn anchor_pos_key(node: &SemanticNode) -> (u32, u32, &str) {
@@ -271,12 +284,14 @@ pub(crate) fn augment_entity_matching<'a>(
     if !anchor_language(language) {
         return matching;
     }
+    let entity_pairs = recover_entity_pairs(old_root, new_root, &matching);
+    let mut owners = entity_pairs.clone();
+    owners.extend(own_parts::definitions(old_root, new_root, &matching, language));
+    matching = own_parts::prefer(matching, &owners);
     let mut matched_old: HashSet<String> =
         matching.iter().map(|m| m.old_node.id.clone()).collect();
     let mut matched_new: HashSet<String> =
         matching.iter().map(|m| m.new_node.id.clone()).collect();
-
-    let entity_pairs = recover_entity_pairs(old_root, new_root, &matching);
     let add =
         |matching: &mut Vec<MatchPair<'a>>,
          matched_old: &mut HashSet<String>,
@@ -303,6 +318,20 @@ pub(crate) fn augment_entity_matching<'a>(
     }
 
     for (old_entity, new_entity) in &entity_pairs {
+        if !anchor_is_function(old_entity) && !anchor_is_function(new_entity) {
+            // The body of a class is the body of the same class. Otherwise all that stayed in it
+            // was reported as moved.
+            let only = |node: &'a SemanticNode, kind: &str| {
+                let mut same = node.children.iter().filter(|child| child.node_type == kind);
+                same.next().filter(|child| same.next().is_none() && !child.is_leaf())
+            };
+            for old_child in &old_entity.children {
+                let kind = old_child.node_type.as_str();
+                if let Some((old_body, new_body)) = only(old_entity, kind).zip(only(new_entity, kind)) {
+                    add(&mut matching, &mut matched_old, &mut matched_new, old_body, new_body, false);
+                }
+            }
+        }
         if anchor_is_function(old_entity) && anchor_is_function(new_entity) {
             // Direct children by type, nearest to the old child's position. Scaffold alignment
             // only: NAME nodes are excluded — pairing identifiers positionally across a signature

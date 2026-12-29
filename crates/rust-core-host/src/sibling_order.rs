@@ -16,13 +16,14 @@ const MAX_MOVES: usize = 10;
 const MAX_NAME_CHARS: usize = 60;
 
 /// Documents, data and declarations. The statements of a program are not covered here.
-fn applies(language: &str) -> bool {
-    // These have rules of their own for the order of a list.
-    !matches!(language, "json" | "yaml" | "toml" | "xml") && (content_class::content_class(language) != "code"
+pub(crate) fn applies(language: &str) -> bool {
+    // JSON, YAML and TOML have rules of their own for the order of a list, which come first. In XML
+    // it depends on the schema: the order of the packages of a project says nothing.
+    language != "xml" && (content_class::content_class(language) != "code"
         || matches!(
             language,
             "html" | "vue" | "svelte" | "astro" | "css" | "scss" | "make" | "mfl" | "proto" | "graphql" | "sas" | "dax" | "m"
-                | "tsql" | "plsql" | "sql"
+                | "tsql" | "plsql" | "sql" | "dbt-sql"
         ))
 }
 

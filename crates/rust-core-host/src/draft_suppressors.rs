@@ -1097,6 +1097,10 @@ pub(crate) fn suppress_parent_modifications_drafts(
         if crate::retitled_sections::is_retitled(parent_old, parent_new) {
             continue;
         }
+        // Neither does an added `async`.
+        if entity_anchors::async_differs(parent_old, parent_new) {
+            continue;
+        }
         for child_index in 0..changes.len() {
             if child_index == parent_index {
                 continue;
@@ -1153,6 +1157,9 @@ pub(crate) fn suppress_parent_modifications_drafts(
                 .old_node
                 .is_some_and(|node| is_statement_review_container(node, language))
         {
+            return true;
+        }
+        if change.old_node.zip(change.new_node).is_some_and(|(old, new)| entity_anchors::async_differs(old, new)) {
             return true;
         }
         if let (Some((old_source,new_source)),Some(old),Some(new)) =
@@ -1397,7 +1404,22 @@ fn expression_path_within(root: &SemanticNode, target_id: &str, keyed: &HashSet<
     target_id.starts_with(&format!("{}.", root.id)) && walk(root, target_id, keyed) == Some(true)
 }
 
-pub(crate) fn suppress_child_modifications_under_preferred_parent_drafts(changes: &mut Vec<ChangeDraft<'_>>) {
+pub(crate) fn suppress_child_modifications_under_preferred_parent_drafts(
+    changes: &mut Vec<ChangeDraft<'_>>, sources: Option<(&str, &str, &str)>,
+) {
+    // A child whose own text changed (`final int x` -> `int x`) is the edit itself when nothing
+    // else below the parent says so: the parent alone has no difference to show, and a later pass
+    // removes it.
+    let is_the_edit = |change: &ChangeDraft<'_>, parent: (Option<&SemanticNode>, Option<&SemanticNode>)| {
+        let (Some(old), Some(new), (Some(old_parent), Some(new_parent)), Some((a, b, language))) =
+            (change.old_node, change.new_node, parent, sources)
+        else {
+            return false;
+        };
+        opaque_payload::changed(old, new, a, b, language)
+            && !leaf_label_delta(old_parent, new_parent, true)
+            && !opaque_payload::changed(old_parent, new_parent, a, b, language)
+    };
     // #253: the child is folded into a preferred parent only when every side it has lies inside
     // THAT parent's corresponding side (not old under one parent and new elsewhere).
     let parents: Vec<(Option<&SemanticNode>, Option<&SemanticNode>)> = changes
@@ -1422,7 +1444,7 @@ pub(crate) fn suppress_child_modifications_under_preferred_parent_drafts(changes
         if node.is_some_and(|node| is_preferred_modification_parent_type(node.node_type.as_str())) {
             return true;
         }
-        !parents.iter().any(|(old, new)| draft_inside_container(change, *old, *new))
+        !parents.iter().any(|(old, new)| draft_inside_container(change, *old, *new) && !is_the_edit(change, (*old, *new)))
     });
 }
 
