@@ -294,7 +294,8 @@ fn is_optional(word: &str, language: &str) -> bool {
         // `a[1, ]` is a row in R, and `a[1]` is an element.
         "," => language != "r",
         "=" => language == "dockerfile", // `ENV A b` and `ENV A=b`
-        "(" | ")" => language == "elixir", // `f a` and `f(a)`
+        // `f a` and `f(a)`; `require a v1` and `require ( a v1 )`
+        "(" | ")" => matches!(language, "elixir" | "gomod"),
         "query" => language == "graphql", // `{ a }` and `query { a }`
         _ => false,
     }

@@ -153,6 +153,12 @@ fn drop_insignificant_punctuation(gaps: &mut [Vec<String>], node: &SemanticNode,
     if python || (matches!(language, "javascript" | "typescript" | "tsx" | "go" | "scala") && !has_head) {
         gaps.iter_mut().for_each(|gap| gap.retain(|t| t != "token:;"));
     }
+    // Puppet separates the bodies of a resource with `;`, and allows one after the last.
+    if language == "puppet" {
+        if let Some(last) = gaps.last_mut().filter(|last| last.ends_with(&["token:;".to_owned(), "token:}".to_owned()])) {
+            last.remove(last.len() - 2);
+        }
+    }
     // `interface A { a: X, b: Y }` separates its members by either sign or by a line break.
     if script && matches!(kind, "interface_body" | "object_type") {
         gaps.iter_mut().for_each(|gap| gap.retain(|t| t != "token:,"));

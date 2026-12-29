@@ -17,10 +17,11 @@ use crate::{unparsed_text, SemanticNode};
 
 /// Whether the hashes of this language (for SQL, core's own) already cover the text that no node
 /// holds, or its nodes hold every value, so that what is left between them is spelling. In markup
-/// that is the closing tag, which may be left out (`<li>`), and the quotes of an attribute.
+/// that is the closing tag, which may be left out (`<li>`), and the quotes of an attribute. In a
+/// PO file it is how a message is split into strings: `"a" "b"` is `"ab"`.
 fn hash_is_complete(language: &str) -> bool {
     crate::sql_spelling::applies(language)
-        || matches!(language, "tsql" | "html" | "xml")
+        || matches!(language, "tsql" | "html" | "xml" | "po")
         || unparsed_text::covers_own_text(language)
 }
 

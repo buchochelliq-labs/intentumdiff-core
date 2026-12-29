@@ -133,6 +133,9 @@ fn a_token_without_a_name_is_a_change_in_other_languages() {
         (RUST, "fn f<T>() where T: A { match a { b => c, d => e } }\n",
             "fn f<T>()\nwhere\n    T: A,\n{\n    match a {\n        b => c,\n        d => e,\n    }\n}\n"),
         (PHP, "<?php\nf($a, $b);\n", "<?php\nf(\n  $a,\n  $b,\n);\n"),
+        (("go.mod", "gomod", "gomod_parser.wasm"), "module a\n\nrequire b/c v1.0.0\n", "module a\n\nrequire (\n\tb/c v1.0.0\n)\n"),
+        (("a.pp", "puppet", "puppet_parser.wasm"), "notify { 'a': }\n", "notify { 'a':; }\n"),
+        (("a.po", "po", "po_parser.wasm"), "msgid \"ab\"\nmsgstr \"cd\"\n", "msgid \"\"\n\"ab\"\nmsgstr \"\"\n\"cd\"\n"),
     ] {
         let diff = component_review(file, old, new);
         assert_eq!(diff["completeness"], "equivalent", "{old}{new}{diff:#}");
