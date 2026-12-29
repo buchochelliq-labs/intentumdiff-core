@@ -788,6 +788,25 @@ pub(crate) fn name_body_form_changes<'a>(
     let parent = |id: &str| id.rsplit_once('.').map(|(p, _)| p.to_owned());
     let is_block = |n: &SemanticNode| BLOCK_BODY_TYPES.contains(&n.node_type.as_str());
 
+    // The expression moved from `{ return a + b }` to `= x + y`: its frames stand at one place.
+    for change in changes.iter_mut().filter(|c| c.change_type == "MOVE") {
+        let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
+        let frame = |tree: &'a SemanticNode, id: &str| parent(id).and_then(|p| node_with_id(tree, &p));
+        let (Some(old), Some(new)) = (frame(old_tree, &old.id), frame(new_tree, &new.id)) else { continue };
+        let shape = body_shape(&old_text(old));
+        if old.id == new.id
+            && old.node_type == "return_statement"
+            && new.node_type == "expression_statement"
+            && !shape.is_empty()
+            && shape == body_shape(&new_text(new))
+        {
+            change.change_type = "MODIFICATION";
+            change.old_node = Some(old);
+            change.new_node = Some(new);
+            change.description = format!("{PREFIX}{} -> {}", shown(old, old_text(old)), shown(new, new_text(new)));
+        }
+    }
+
     // `return a + b` -> `x + y` in place.
     for change in changes.iter_mut() {
         let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
@@ -795,9 +814,12 @@ pub(crate) fn name_body_form_changes<'a>(
             && old.node_type == "return_statement"
             && new.node_type != "return_statement"
             && !change.description.starts_with(PREFIX)
-            // Line-granular parsers (Kotlin) give the statement's text as its label.
-            && !body_shape(&old.label).is_empty()
-            && (body_shape(&old_text(old)) == body_shape(&new_text(new)) || body_shape(&old.label) == body_shape(&new.label))
+            && !body_shape(&old_text(old)).is_empty()
+            && (body_shape(&old_text(old)) == body_shape(&new_text(new))
+                // A parser that keeps a statement as one leaf (Kotlin until 0.0.3) gives its text as the
+                // label. The label of a node with children says nothing about them.
+                || (old.children.is_empty() && new.children.is_empty()
+                    && body_shape(&old.label) == body_shape(&new.label)))
         {
             change.description = format!("{PREFIX}{}", change.description.trim_start_matches("Update "));
         }
@@ -1618,5 +1640,62 @@ mod place_tests {
         ];
         unmove_same_place_updates(&mut changes);
         assert!(changes[1].description.starts_with("Update moved "));
+    }
+}
+
+#[cfg(test)]
+mod body_form_tests {
+    use super::*;
+
+    fn node(id: &str, node_type: &str, label: &str, span: (u32, u32, u32), children: Vec<SemanticNode>) -> SemanticNode {
+        SemanticNode {
+            id: id.into(), node_type: node_type.into(), label: label.into(),
+            position: crate::NodePosition { start_line: span.0, start_col: span.1, end_line: span.0, end_col: span.2 },
+            structural_hash: String::new(), children, parent_type: None, type_info: None, facts: None,
+        }
+    }
+
+    /// `fun f() {\n  return a + b\n}` and `fun f() = a + b`, as Kotlin's grammar gives them.
+    fn trees(operator: &str) -> (String, SemanticNode, String, SemanticNode) {
+        let tree = |statement: &str, body: (u32, u32, u32), sum: (u32, u32, u32), operator: &str| {
+            let sum = node("0.0.0.0", "binary_expression", operator, sum, vec![]);
+            let statement = node("0.0.0", statement, statement, body, vec![sum]);
+            node("0", "function_declaration", "f", (0, 0, 1), vec![node("0.0", "function_body", "function_body", body, vec![statement])])
+        };
+        (
+            "fun f() {\n  return a + b\n}\n".into(),
+            tree("return_statement", (1, 2, 14), (1, 9, 14), "+"),
+            format!("fun f() = a {operator} b\n"),
+            tree("expression_statement", (0, 10, 15), (0, 10, 15), operator),
+        )
+    }
+
+    fn describe(change_type: &'static str, depth: usize, operator: &str) -> (&'static str, String) {
+        let (old_source, old_tree, new_source, new_tree) = trees(operator);
+        fn at(tree: &SemanticNode, depth: usize) -> &SemanticNode {
+            (0..depth).fold(tree, |node, _| &node.children[0])
+        }
+        let mut changes = vec![ChangeDraft {
+            change_type, old_node: Some(at(&old_tree, depth)), new_node: Some(at(&new_tree, depth)),
+            old_index: None, new_index: None, confidence: 1.0, description: "Update x".into(),
+            refactoring_kind: None, text_diff: None,
+        }];
+        name_body_form_changes(&mut changes, &old_tree, &new_tree, &old_source, &new_source);
+        (changes[0].change_type, changes[0].description.clone())
+    }
+
+    #[test]
+    fn an_expression_that_moves_out_of_its_return_is_a_change_of_form() {
+        let converted = "Convert block body to expression body: return_statement('return a + b') -> expression_statement('a + b')";
+        assert_eq!(describe("MOVE", 3, "+"), ("MODIFICATION", converted.into()));
+    }
+
+    /// The statements are called `return_statement` and `expression_statement`. That says nothing
+    /// about the `+` and the `-` in them.
+    #[test]
+    fn another_operator_is_not_only_a_change_of_form() {
+        assert_eq!(describe("MODIFICATION", 2, "-").1, "Update x");
+        assert!(describe("MODIFICATION", 2, "+").1.starts_with("Convert block body"));
+        assert_eq!(describe("MOVE", 3, "-"), ("MOVE", "Update x".into()));
     }
 }
