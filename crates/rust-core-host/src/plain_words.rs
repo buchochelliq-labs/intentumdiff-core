@@ -168,11 +168,16 @@ fn quoted_as(word: &str, label: &str) -> String {
 }
 
 /// The part of two long texts that differs, with some words around it, and on one line. Short
-/// texts are kept whole.
-fn excerpts(old: &str, new: &str) -> (String, String) {
-    let one_line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+/// texts are kept whole. Every space is kept: in a string (`exact`) a line break and a tab show as
+/// `\n` and `\t`, and in code only the indentation of the next line is left out.
+fn excerpts(old: &str, new: &str, exact: bool) -> (String, String) {
+    let visible = |s: &str| s.replace("\r\n", "\n").replace('\n', "\\n").replace('\t', "\\t");
+    let one_line = |s: &str| if exact { visible(s) } else {
+        visible(&s.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" "))
+    };
     let (a, b) = (one_line(old), one_line(new));
-    // Only the spacing differs: joining the lines would hide the whole change.
+    // Only the lines differ: joining them would hide the whole change.
+    let (a, b) = if a == b { (visible(old), visible(new)) } else { (a, b) };
     let (a, b) = if a == b { (old.to_owned(), new.to_owned()) } else { (a, b) };
     if a.chars().count().max(b.chars().count()) <= MAX_TEXT {
         return (a, b);
@@ -255,7 +260,7 @@ fn both(old: (&str, &str), new: (&str, &str), types: &[&str], from: bool) -> Opt
         };
         return Some(format!("{lead}{} to {}", side(old, no_old && !old.1.is_empty()), side(new, no_new)));
     }
-    let (a, b) = excerpts(&unescaped(old.1), &unescaped(new.1));
+    let (a, b) = excerpts(&unescaped(old.1), &unescaped(new.1), is_text(old.0) || is_text(new.0));
     let (qa, qb) = (quoted_as(old.0, &a), quoted_as(new.0, &b));
     let shown = |word: &str| is_value(word) || is_code(word);
     let look_alike = a.trim_matches(['"', '\'']) == b.trim_matches(['"', '\'']);
@@ -718,7 +723,15 @@ mod tests {
         assert!(said.chars().count() < 300 && said.matches('…').count() == 4, "{said}");
         // A change of the spacing alone is not joined away.
         assert_eq!(say("Update paragraph('a\nb') -> paragraph('a b')", Some(&x), Some(&x), &tree, "markdown"),
-            "Change paragraph 'a\nb' to 'a b'");
+            "Change paragraph 'a\\nb' to 'a b'");
+        // Beside another edit, the spacing is still quoted as it is.
+        let y = n("0.0", "string", "s", vec![]);
+        let tree = n("0", "module", "module", vec![y.clone()]);
+        assert_eq!(say("Update string('a  b') -> string('c\td\n e')", Some(&y), Some(&y), &tree, "python"),
+            "Change 'a  b' to 'c\\td\\n e'");
+        // Code is shown on one line without its indentation.
+        assert_eq!(say("Update return('return f(\n        a)') -> return('return f(\n        b)')", Some(&y), Some(&y), &tree, "python"),
+            "Change 'return f( a)' to 'return f( b)'");
     }
 
     #[test]
