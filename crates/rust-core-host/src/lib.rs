@@ -15,6 +15,7 @@ mod opaque_payload;
 mod plain_words;
 mod dropped_tokens;
 mod unparsed_text;
+mod unread_marks;
 mod python_literals;
 #[cfg(all(test, feature = "tier-c-wasm"))]
 mod semantic_payload_tests;
@@ -1578,6 +1579,8 @@ mod tsql_spelling;
 mod directives;
 mod language_support;
 mod list_order;
+mod sibling_order;
+mod tag_nesting;
 
 /// Per-stage finalize routing (issue #57): run the SAME refine + finalize pipeline the
 /// certified batch uses, from caller-provided semantic trees. This is the retirement path
@@ -1785,6 +1788,7 @@ fn finalize_review_impl(
     // An order of attributes that can matter is reported, whatever else changed.
     attribute_order::report_reorders(&mut drafts, &old_tree, &new_tree, (old_source, new_source, language), &matching);
     significant_space::report(&mut drafts, &old_tree, &new_tree, (old_source, new_source, language));
+    tag_nesting::report(&mut drafts, &old_tree, &new_tree, (old_source, new_source, language));
 
     // Language-gated presentation passes, mirroring python `presentation.py`'s
     // per-language dispatch (`elif language == "haskell"`). Kept at the finalize-review
@@ -1904,8 +1908,33 @@ fn finalize_review_impl(
             }));
         } else {
             finalization.is_style_only = false;
-            finalization.no_surviving_changes = true;
+            // Before the review is called incomplete: did something only change places?
+            if sibling_order::report(&mut drafts, &old_tree, &new_tree, (old_source, language)) {
+                finalization.equivalence_proof = Some(UNORDERED_MAPPING_RULE);
+                finalization.change_groups.push(json!({
+                    "kind": "NOISE_SUPPRESSED", "raw_change_indices": [], "confidence": 1.0,
+                    "rule_id": UNORDERED_MAPPING_RULE,
+                    "metadata": {"index_space": "equivalence_proof", "reason":
+                        "Only the order of members that are looked up by name changed; names and values are identical."},
+                }));
+            } else {
+                finalize_debug_probe("review:sibling_order", &drafts);
+                finalization.no_surviving_changes = drafts.is_empty();
+            }
         }
+    }
+
+    // Equal trees are no proof for text that is in no node.
+    if drafts.is_empty()
+        && old_source != new_source
+        && unread_marks::report(&mut drafts, (&old_tree, &new_tree), (old_source, new_source, language))
+    {
+        finalization.is_style_only = false;
+        finalization.equivalence_proof = None;
+        finalization.no_surviving_changes = false;
+        finalization.ignored_style_changes.clear();
+        finalization.change_groups.retain(|group| group["metadata"]["index_space"] != "equivalence_proof");
+        finalize_debug_probe("review:unread_marks", &drafts);
     }
 
     value_context::name_value_update_keys(&mut drafts, &old_tree, &new_tree, language);

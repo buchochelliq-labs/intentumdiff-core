@@ -245,12 +245,81 @@ pub(crate) fn resolve_parser_for_sources(path: &str, old_content: &str, content:
                 let wasm_path = if language == "python" && crate::is_supported_python_plugin_id(&plugin_id) {
                     String::new()
                 } else { Path::new(wasm_dir).join(&catalog[index].1).to_string_lossy().into_owned() };
-                return Ok(Some(ResolvedParser { language, plugin_id, wasm_path }));
+                let selected = ResolvedParser { language, plugin_id, wasm_path };
+                return dialect_parser(selected, path, [old_content, content], config, wasm_dir, &catalog).map(Some);
             }
             Action::NotFound { .. } => return Ok(None),
             Action::Failure { event } => return Err(errors.remove(&event).expect("recorded host error")),
         }
     }
+}
+
+/// Languages that share a file name with *language* and differ in their syntax: nothing in the
+/// name of a `.sql` file says which database it is for. In the order in which they are asked.
+fn dialects(language: &str) -> &'static [&'static str] {
+    match language {
+        "sql" => &["tsql", "plsql"],
+        _ => &[],
+    }
+}
+
+/// Whether the parser reads both files in full. An error of the sandbox is not an answer.
+fn reads(parser: &ResolvedParser, path: &str, sources: [&str; 2], config: &crate::RustCoreConfig) -> Result<bool, String> {
+    let fuel = crate::content_fuel_budget(config.plugin_fuel, sources.iter().map(|source| source.len() as u64).sum());
+    let [old, new] = if sources[0].is_empty() { [sources[1]; 2] } else if sources[1].is_empty() { [sources[0]; 2] } else { sources };
+    let (old_tree, new_tree) = crate::run_python_wasm_process_pair(&parser.wasm_path, old, "", path, new, "", path,
+        fuel, config.max_plugin_output_bytes, &parser.language)?;
+    for (source, tree) in [(old, &old_tree), (new, &new_tree)] {
+        if crate::reject_plugin_error_envelope(tree, "").is_err()
+            || crate::source_fallback::parse_errors_present_impl(source, tree, &parser.language)? == "true" {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The parser of the dialect that a file is written in, when *selected* cannot read it. A dialect
+/// is taken only if its parser says so of the whole text of both versions and then reads them, so
+/// a file that *selected* reads is never given to another parser.
+fn dialect_parser(selected: ResolvedParser, path: &str, sources: [&str; 2], config: &Value, wasm_dir: &str,
+    catalog: &[(Candidate, String)]) -> Result<ResolvedParser, String>
+{
+    let others = dialects(&selected.language);
+    let chosen_by_caller = ["language_hint", "plugin_id"].iter().any(|key| config.get(*key).is_some_and(|v| !v.is_null()));
+    if others.is_empty() || chosen_by_caller || sources == [""; 2] {
+        return Ok(selected);
+    }
+    let limits = crate::RustCoreConfig::from_json(&config.to_string())?;
+    if sources.iter().any(|source| source.len() > limits.max_cst_bytes) || !matches!(reads(&selected, path, sources, &limits), Ok(false)) {
+        return Ok(selected);
+    }
+    let allowed: Option<Vec<String>> = config.get("allowed_plugins").and_then(|v| serde_json::from_value(v.clone()).ok());
+    for language in others {
+        let Some((candidate, wasm)) = catalog.iter().find(|(candidate, _)| candidate.languages.iter().any(|l| l == language)) else {
+            continue;
+        };
+        let identity = crate::filename_selection::ParserIdentity { plugin_id: candidate.id.clone(), grammar_id: String::new(),
+            languages: candidate.languages.clone(), aliases: candidate.aliases.clone() };
+        if crate::filename_selection::parser_allowlist_match(allowed.as_deref(), &identity).is_none() {
+            continue;
+        }
+        let wasm_path = Path::new(wasm_dir).join(wasm).to_string_lossy().into_owned();
+        // Without this parser the file is unread, as it is now.
+        let Ok(mut probe) = ComponentProbe::load(&wasm_path, limits.plugin_fuel) else { continue };
+        let mut claims = true;
+        for source in sources.iter().filter(|source| !source.is_empty()) {
+            // Reading the whole text takes more than the budget for a short sample.
+            if limits.plugin_fuel != u64::MAX {
+                probe.fuel = crate::content_fuel_budget(limits.plugin_fuel, source.len() as u64);
+            }
+            claims &= probe.detect(path, source).is_ok_and(|answer| answer == *language);
+        }
+        let parser = ResolvedParser { language: (*language).to_owned(), plugin_id: candidate.id.clone(), wasm_path };
+        if claims && matches!(reads(&parser, path, sources, &limits), Ok(true)) {
+            return Ok(parser);
+        }
+    }
+    Ok(selected)
 }
 
 #[cfg(test)]
@@ -466,3 +535,7 @@ mod tests {
     }
 
 }
+
+#[cfg(all(test, feature = "tier-c-wasm"))]
+#[path = "sql_dialect_source_tests.rs"]
+mod sql_dialect_source_tests;

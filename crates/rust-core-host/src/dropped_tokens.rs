@@ -22,7 +22,7 @@ use crate::{unparsed_text, SemanticNode};
 fn hash_is_complete(language: &str) -> bool {
     crate::sql_spelling::applies(language)
         || matches!(language, "tsql" | "html" | "xml" | "po")
-        || unparsed_text::covers_own_text(language)
+        || (unparsed_text::covers_own_text(language) && !unparsed_text::hash_leaves_out_text(language))
 }
 
 /// The text that a node owns itself, and whether two such texts mean the same.

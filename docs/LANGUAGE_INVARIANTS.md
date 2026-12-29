@@ -54,6 +54,54 @@ title of a link, and for two spaces at the end of a line, which are a line break
 alignment of a table column. Where the parser joins such spaces, a review that would have no
 change looks at the source again (`significant_space.rs`).
 
+## The spelling of Markdown
+
+These say the same, and are equivalent: `*`, `-` and `+` before a list item, the numbers after the
+first item, the outer pipes and the padding of a table, the length of a rule or an underline, the
+`#`s that close a heading, and HTML comments beside other HTML. All other text counts, also where
+the parser gives it no label: a table cell, the order of rows, `[ ]` and `[x]`, the address of a
+reference link, and an HTML block. Rules: `prose` in `crates/rust-core-host/src/unparsed_text.rs`.
+
+## Things that changed places
+
+When a review would have no change, and two neighbours traded places or one went to another parent,
+that is the change: "Reorder element('b') from sibling 2 to 1", "Move assignment('x') to
+block('D')". This covers documents, data, declarations and SQL, not the statements of a program
+(`sibling_order.rs`). The attributes of an HCL block and the assignments of a Metaforge block are
+looked up by name, so their order is equivalent unless a name is there twice.
+
+In Vue, Svelte and Astro, an element that ends elsewhere holds other content, and that is reported
+too: "Move the end of 'div'" (`tag_nesting.rs`).
+
+## Files that a parser cannot read
+
+A parser may answer a file that is not in its language with an empty tree, such as an nginx
+`.conf` file in the INI parser. Such a file is compared by its text, without layout and comments.
+
+Nothing in the name of a `.sql` file says which database it is for. When the SQL parser cannot read
+it, the T-SQL and PL/SQL parsers are asked, with the whole text of both versions. One that knows
+both versions as its own, and reads them, does the review. This is done for a live review and a Git
+review, and not when the caller names a language or a parser.
+
+## Text that is in no node
+
+Equal trees do not prove that two files mean the same. Some text is in no node, such as a closing
+tag, and in a label a run of spaces counts as one space, also inside a string. So before a review
+says "equivalent", `unread_marks.rs` reads some marks from both sources, without a parser. When one
+differs, the review reports it. The check never turns a change into "equivalent".
+
+| Language | What both files have to share |
+|---|---|
+| XML | end tags, whole tags, no attribute twice, namespaces, one declaration |
+| HTML | end tags, except those that HTML makes optional (`</li>`, `</body>`); whole tags; the strings and brackets of a script |
+| CSS, SCSS | the `;` between two declarations, the block that each declaration is in, strings |
+| Makefile, Dockerfile | strings; in a Dockerfile also every `=` outside `ENV` and `LABEL` |
+| PL/SQL | strings, with `q'[...]'` |
+| MDX, Vue, Svelte, Astro | the quotes of an import, and what is inside which element |
+
+A `;` before a `}`, an order of attributes that cannot matter, and the indent of a `}` stay
+equivalent.
+
 ## Comments that are not trivia
 
 Comments are syntactic trivia, so an edit to one is style-only. Some comments are instructions to a
