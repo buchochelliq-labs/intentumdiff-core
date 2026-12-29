@@ -71,7 +71,7 @@ fn a_file_that_the_parser_cannot_read_is_compared_by_its_text() {
     let tree: Value = serde_json::from_str(&tree).unwrap();
     assert_eq!((&tree["children"], &tree["position"]["end_line"]), (&json!([]), &json!(0)), "{tree}");
 
-    reported("ini", "default.conf", nginx, &nginx.replace("80", "81"), &["Change '80' to '81'"]);
+    reported("ini", "default.conf", nginx, &nginx.replace("80", "81"), &["Change 80 to 81"]);
     reported("ini", "default.conf", nginx, &nginx.replace("64M", "65M"), &["Change '64M' to '65M'"]);
     reported("ini", "default.conf", nginx, &nginx.replace("        deny all;\n", ""), &["Remove 'deny all"]);
     equivalent("ini", "ini", "default.conf", nginx, &nginx.replace("    ", "\t"));
@@ -97,14 +97,14 @@ fn neighbours_that_changed_places_are_a_change_of_the_order() {
     let list = |a: &str, b: &str| format!("<div>\n{a}\n{b}\n</div>\n");
     let (p, b) = ("<p>one</p>", "<b>two</b>");
     for (language, file, old, new, what) in [
-        ("html", "a.html", list(p, b), list(b, p), "Reorder element('b')"),
+        ("html", "a.html", list(p, b), list(b, p), "Reorder element 'b'"),
         ("svelte", "a.svelte", list(p, b), list(b, p), "Reorder"),
         ("astro", "a.astro", list(p, b), list(b, p), "Reorder"),
-        ("mdx", "a.mdx", "- one\n- two\n".into(), "- two\n- one\n".into(), "Reorder paragraph('- two')"),
-        ("gitignore", ".gitignore", "a\n!b\nc\n".into(), "!b\na\nc\n".into(), "Reorder negated_pattern('!b')"),
-        ("css", "a.css", "a { color: red; top: 1px }\n".into(), "a { top: 1px; color: red }\n".into(), "Reorder declaration('top')"),
-        ("dockerfile", "Dockerfile", "FROM a\nRUN x\nRUN y\n".into(), "FROM a\nRUN y\nRUN x\n".into(), "Reorder run_instruction"),
-        ("latex", "a.tex", "\\a{x}\n\\b{y}\n".into(), "\\b{y}\n\\a{x}\n".into(), "Reorder text("),
+        ("mdx", "a.mdx", "- one\n- two\n".into(), "- two\n- one\n".into(), "Reorder paragraph '- two'"),
+        ("gitignore", ".gitignore", "a\n!b\nc\n".into(), "!b\na\nc\n".into(), "Reorder negated pattern '!b'"),
+        ("css", "a.css", "a { color: red; top: 1px }\n".into(), "a { top: 1px; color: red }\n".into(), "Reorder declaration 'top'"),
+        ("dockerfile", "Dockerfile", "FROM a\nRUN x\nRUN y\n".into(), "FROM a\nRUN y\nRUN x\n".into(), "Reorder run instruction"),
+        ("latex", "a.tex", "\\a{x}\n\\b{y}\n".into(), "\\b{y}\n\\a{x}\n".into(), "Reorder text '"),
     ] {
         reported(language, file, &old, &new, &[what]);
     }
@@ -115,7 +115,7 @@ fn neighbours_that_changed_places_are_a_change_of_the_order() {
 fn a_member_that_went_to_another_parent_is_a_move() {
     let old = "domain \"D\" {\n  entity \"A\" {\n    tier = logical\n    x = 1\n  }\n}\n";
     let new = "domain \"D\" {\n  entity \"A\" {\n    tier = logical\n  }\n    x = 1\n}\n";
-    for (old, new, what) in [(old, new, "Move assignment('x') to block('D')"), (new, old, "Move assignment('x') to block('D.A')")] {
+    for (old, new, what) in [(old, new, "Move assignment 'x' to block 'D'"), (new, old, "Move assignment 'x' to block 'D.A'")] {
         let diff = diff("mfl", "metaforge", "a.mfl", old, new);
         assert_eq!(descriptions(&diff), [what], "{diff}");
     }
