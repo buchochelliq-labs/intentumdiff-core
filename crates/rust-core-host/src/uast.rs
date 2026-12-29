@@ -604,7 +604,7 @@ pub(crate) fn label_ends(rest: &str, after_paren: bool) -> bool {
         rest
     };
     rest.is_empty()
-        || [" -> ", " in ", " to ", " by ", " from ", ": ", ", ", "; "]
+        || [" -> ", " in ", " to ", " by ", " from ", " relative to ", ": ", ", ", "; "]
             .iter()
             .any(|connector| rest.starts_with(connector))
 }

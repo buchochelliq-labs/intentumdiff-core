@@ -5,7 +5,8 @@ use serde_json::Value;
 
 fn diff(language: &str, file: &str, old: &str, new: &str) -> Value {
     let wasm = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("staged parser components");
-    let parser = std::path::Path::new(&wasm).join(format!("{language}_parser.wasm"));
+    let component = if language == "hcl" { "terraform" } else { language };
+    let parser = std::path::Path::new(&wasm).join(format!("{component}_parser.wasm"));
     assert!(parser.is_file(), "parser missing: {}", parser.display());
     native_wasm_single_diff(language, parser.to_str().unwrap(), old, new, file, file, "{}", None)
         .unwrap_or_else(|error| panic!("{file}: {error}"))
@@ -46,6 +47,7 @@ fn a_broken_xml_document_is_not_the_whole_one() {
         ("</a>", "</a", "Change '</a>' to '</a'"),
         ("version=", "version", "<?xml"),
         ("http://x/1", "http://x/2", "http://x/2"),
+        ("<a xmlns:x=\"http://x/1\">\n  <b", "<a>\n  <b xmlns:x=\"http://x/1\"", "xmlns:x"),
         ("?>\n", "?>\n<?xml version=\"1.0\"?>\n", "xml"),
     ] {
         reported("xml", "a.xml", xml, from, to, what);
@@ -124,4 +126,98 @@ fn a_semicolon_that_ends_a_statement_is_text() {
     reported("ini", "a.conf", conf, "80;", "80", "");
     reported("ini", "a.conf", conf, "/a;", "/b;", "to 'b'");
     reported("sas", "a.sas", "data a;\n  set b;\nrun;\n", "run;", "run", "run;");
+}
+
+/// `<a/>` and the other kind of quotes say the same in XML, and an edit beside them is still seen.
+#[test]
+fn two_spellings_of_an_xml_element_are_one() {
+    let xml = "<a x='1'>\n  <d/>\n  <e y=\"2\"/>\n  <f>t</f>\n</a>\n";
+    for (from, to) in [("<d/>", "<d></d>"), ("'1'", "\"1\""), ("x='1'", "x = \"1\""), ("<e y=\"2\"/>", "<e y='2'></e>")] {
+        equivalent("xml", "a.xml", xml, from, to);
+    }
+    for (from, to) in [("<d/>", "<d> </d>"), ("'1'", "\"2\""), ("'1'", "\"1'\""), ("<d/>", "<d></d><g/>")] {
+        reported("xml", "a.xml", xml, from, to, "");
+    }
+    let both = xml.replace("<d/>", "<d></d>").replace(">t<", ">u<");
+    let found = diff("xml", "a.xml", xml, &both);
+    assert_eq!(descriptions(&found), ["Change text 't' to 'u' in element 'f'"]);
+}
+
+/// Where a line is a statement, a line break or the lack of one is an edit.
+#[test]
+fn a_line_break_that_ends_a_statement_is_not_layout() {
+    let docker = "FROM a\nARG USER\nRUN x y\n";
+    reported("dockerfile", "Dockerfile", docker, "ARG USER", "ARGUSER", "");
+    reported("dockerfile", "Dockerfile", docker, "RUN x", "RUN\nx", "");
+    reported("dockerfile", "Dockerfile", "FROM a AS b\n", "AS b", "ASb", "");
+    equivalent("dockerfile", "Dockerfile", docker, "RUN x", "RUN \\\n  x");
+    let hcl = "a \"b\" \"c\" {\n  d = 1\n  e = [\n    1,\n    2,\n  ]\n  f = {\n    # one\n    g = 1\n  }\n}\n";
+    for (from, to) in [("d = 1\n", "d = 1"), ("d = 1", "d\n= 1"), ("{\n  d", "{ d"), ("  }\n}", "  } }")] {
+        reported("hcl", "a.tf", hcl, from, to, "");
+    }
+    for (from, to) in [("d = 1", "d   = 1"), ("    1,\n    2,\n", " 1, 2,"), ("# one", "# two"), ("d = 1\n", "d = 1\n\n")] {
+        equivalent("hcl", "a.tf", hcl, from, to);
+    }
+    let make = "V = x\n\na:\n\tcc b \\\n\t  c\n";
+    reported("make", "Makefile", make, "\tcc", "  \tcc", "");
+    reported("make", "Makefile", make, "V = x", "V\n= x", "");
+    equivalent("make", "Makefile", make, "\t  c", "\t\tc");
+}
+
+/// The indent of these lines says what they are.
+#[test]
+fn an_indent_that_makes_a_block_of_code_is_not_layout() {
+    let adoc = "= T\n\nText a\nb\n\n* c\n\n.D\n----\ne\n----\n";
+    reported("asciidoc", "a.adoc", adoc, "Text a", "  Text a", "Text a");
+    equivalent("asciidoc", "a.adoc", adoc, "\nb", "\n  b");
+    equivalent("asciidoc", "a.adoc", adoc, "* c", "  * c");
+    let tex = "\\begin{verbatim}\na  b\n\\end{verbatim}\n\\section{c}\nText\n";
+    reported("latex", "a.tex", tex, "a  b", "  a  b", "");
+    equivalent("latex", "a.tex", tex, "\nText", "\n  Text");
+    let ini = "[a]\nb = c\nd = e\n";
+    reported("ini", "a.ini", ini, "\nd", "\n  d", "d");
+    equivalent("ini", "a.ini", "[a]\nb = c\n  d = e\n", "d = e", "d=e");
+    equivalent("ini", "a.ini", "[a]\n\tb = c\n\td = e\n", "\tb = c\n\td", "  b = c\n  d");
+}
+
+#[test]
+fn a_sign_too_many_is_not_layout() {
+    let sql = "SELECT a, b FROM t WHERE c = 'x,,y';\n";
+    reported("tsql", "a.tsql", sql, "a, b", "a,, b", "','");
+    reported("xml", "a.xml", "<a>\n  <b/>\n</a>\n", "<b/>", "<<b/>", "");
+    reported("po", "a.po", "msgid \"a\"\nmsgstr \"\"\n", "msgstr \"\"", "msgstr '\"", "msgstr");
+}
+
+/// The order of keys says nothing, whatever else is in the file.
+#[test]
+fn swapped_keys_are_equivalent_beside_signs_that_look_like_an_anchor() {
+    let yaml = "on:\n  a: 1\n  b: '*'\nrun: |\n  x && y\n  && z\nif: a != b\n";
+    equivalent("yaml", "a.yml", yaml, "  a: 1\n  b: '*'\n", "  b: '*'\n  a: 1\n");
+    reported("yaml", "a.yml", "a: &q 1\nb: *q\n", "a: &q 1\nb: *q\n", "b: *q\na: &q 1\n", "");
+    equivalent("json", "a.json", "{\"a\": \"x\\\\y\", \"b\": 2}\n", "\"a\": \"x\\\\y\", \"b\": 2", "\"b\": 2, \"a\": \"x\\\\y\"");
+    reported("json", "a.json", "{\"a\": 1, \"\\u0061\": 2}\n", "\"a\": 1, \"\\u0061\": 2", "\"\\u0061\": 2, \"a\": 1", "");
+    let toml = "[a.b]\nx = 1\ny = 2\n\n[a.c]\nx = 3\n\n[[d]]\nn = 1\n\n[[d]]\nn = 2\n";
+    equivalent("toml", "a.toml", toml, "x = 1\ny = 2", "y = 2\nx = 1");
+    reported("toml", "a.toml", toml, "n = 1\n\n[[d]]\nn = 2", "n = 2\n\n[[d]]\nn = 1", "");
+}
+
+/// These gave an "incomplete" review with nothing in it.
+#[test]
+fn an_edit_that_no_pass_describes_is_told_by_its_words() {
+    let puppet = "if ($a == 'b') and (versioncmp($c, '8') >= 0) {\n  include a::b\n}\n";
+    // Which pass says it, and whether it quotes the number or the condition, does not matter here.
+    let found = diff("puppet", "a.pp", puppet, &puppet.replace(">= 0", ">= 1"));
+    let found = descriptions(&found);
+    assert!(found.len() == 1 && found[0].starts_with("Change ") && found[0].contains('0') && found[0].contains('1'), "{found:?}");
+    reported("puppet", "a.pp", puppet, ">= 0", ">= 1", "");
+    reported("puppet", "a.pp", puppet, "a::b", "c::b", "");
+    let joined = "if $a == 'b' and versioncmp($c, '8') >= 0 {\n  include a::b\n}\n";
+    reported("puppet", "a.pp", joined, "and v", "andv", "'and'");
+}
+
+#[test]
+fn a_comment_between_two_selectors_is_no_edit() {
+    let css = "a,\nb {\n  c: d;\n}\n";
+    equivalent("css", "a.css", css, "a,\nb", "a,\n/* n { */\nb");
+    reported("css", "a.css", css, "a,\nb", "a,\n/* n */\ne", "");
 }

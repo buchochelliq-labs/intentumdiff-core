@@ -1952,6 +1952,13 @@ fn finalize_review_impl(
         finalization.change_groups.retain(|group| group["metadata"]["index_space"] != "equivalence_proof");
         finalize_debug_probe("review:unread_marks", &drafts);
     }
+    if drafts.is_empty()
+        && finalization.no_surviving_changes
+        && unread_marks::report_words(&mut drafts, (&old_tree, &new_tree), (old_source, new_source, language))
+    {
+        finalization.no_surviving_changes = false;
+        finalize_debug_probe("review:unread_words", &drafts);
+    }
 
     value_context::name_value_update_keys(&mut drafts, &old_tree, &new_tree, language);
     let serialized = serialize_change_drafts(&drafts);
