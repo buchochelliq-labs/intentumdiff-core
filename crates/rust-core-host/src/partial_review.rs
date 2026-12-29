@@ -424,7 +424,9 @@ struct Lost {
     differs: bool,
     /// Words differ by a reported change of a name.
     uses: bool,
-    /// The lines on which a name, a number or a string differs and to which no change points.
+    /// No change points at a line on which only a bracket, a comma or a semicolon differs.
+    marks: bool,
+    /// The lines on which any other word or operator differs and to which no change points.
     old: Option<Range<usize>>,
     new: Option<Range<usize>>,
 }
@@ -433,10 +435,14 @@ fn lost_lines(a: &Text, b: &Text, hunk: &Hunk, reported: &Reported) -> Lost {
     let (old, new) = (a.words_in(&hunk.old), b.words_in(&hunk.new));
     let text = |words: &[(usize, &str)]| words.iter().map(|word| word.1.to_owned()).collect::<Vec<_>>();
     let mut lost = Lost::default();
-    let lose = |text: &Text, words: &[(usize, &str)], covered: &[Range<usize>], out: &mut Option<Range<usize>>| {
-        for (offset, _) in words.iter().filter(|word| word.1.contains(char::is_alphanumeric)) {
+    let lose = |text: &Text, words: &[(usize, &str)], covered: &[Range<usize>], out: &mut Option<Range<usize>>, marks: &mut bool| {
+        for (offset, word) in words {
             let line = text.point(*offset).0;
             if covered.iter().any(|lines| lines.contains(&line)) { continue; }
+            if matches!(*word, "(" | ")" | "[" | "]" | "{" | "}" | "," | ";") {
+                *marks = true;
+                continue;
+            }
             *out = Some(out.take().map_or(line..line + 1, |lines| lines.start..line + 1));
         }
     };
@@ -447,8 +453,8 @@ fn lost_lines(a: &Text, b: &Text, hunk: &Hunk, reported: &Reported) -> Lost {
             && rename.within.as_ref().is_none_or(|lines| lines.contains(&b.point(y.0).0)));
         if gone.len() != added.len() || !gone.iter().zip(added).all(|(x, y)| is_use(x, y)) {
             lost.differs = true;
-            lose(a, gone, &reported.old, &mut lost.old);
-            lose(b, added, &reported.new, &mut lost.new);
+            lose(a, gone, &reported.old, &mut lost.old, &mut lost.marks);
+            lose(b, added, &reported.new, &mut lost.new, &mut lost.marks);
         } else if !gone.is_empty() {
             lost.uses = true;
         }
@@ -552,7 +558,7 @@ pub(crate) fn finish(diff: &mut Value, old: &str, new: &str, sides: &(Side, Side
             }
             for (old_span, new_span) in places { report(old_span, new_span, true); }
             report(lost.old.and_then(|lines| span(&a, &lines)), lost.new.and_then(|lines| span(&b, &lines)), false);
-            if !explained && !lost.uses && gone.is_empty() && added.is_empty() { unexplained.push(hunk); }
+            if lost.marks || !explained && !lost.uses && gone.is_empty() && added.is_empty() { unexplained.push(hunk); }
         }
     }
     for (at, change) in changes.iter().enumerate().skip(reported) {

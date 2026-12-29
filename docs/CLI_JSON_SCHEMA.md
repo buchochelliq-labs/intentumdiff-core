@@ -108,8 +108,9 @@ does not know. The rest is reviewed all the same, and the file says so:
   could not be read.
 - An edit in an unread part is a change whose nodes have the `node_type` `unparsed_source`. Its text is
   known, its meaning is not. An edit elsewhere that no node of the parser shows is listed the same way.
-- `incomplete.source_ranges` lists the places that differ without a change. They look like layout or
-  comments, but in such a file that is not proven.
+- `incomplete.source_ranges` lists the places that differ in a way that no change covers. They look like
+  layout or comments, or only a bracket, comma or semicolon differs, but in such a file that is not
+  proven to be harmless.
 - The file is never `equivalent` and `is_style_only` is never `true`, even when `changes` is empty.
   When both versions are the same text, `completeness` is `complete` and `incomplete` is `null`.
 

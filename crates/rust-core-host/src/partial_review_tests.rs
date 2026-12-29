@@ -143,17 +143,21 @@ fn a_lost_edit_is_reported_as_text() {
 /// Two edited lines side by side, of which the review found one.
 #[test]
 fn a_lost_line_beside_a_found_one_is_reported() {
-    let old = PYTHON.replace("    return x + 1\n", "    y = x + 1\n    return y\n");
-    let new = old.replace("x + 1", "x + 2").replace("return y\n\ndef b", "return z\n\ndef b");
-    let sides = (split(&tree(&old), &old, "python").unwrap(), split(&tree(&new), &new, "python").unwrap());
+    let old = PYTHON.replace("    return x + 1\n", "    y = x + 1\n    return y + x\n");
     let node = |id: &str| json!({"id":id,"node_type":"integer","label":id,
         "position":{"start_line":3,"start_col":12,"end_line":3,"end_col":13}});
-    let mut diff = json!({"language":"python","is_fallback":false,"change_groups":[],"metadata":{},
-        "changes":[{"change_type":"MODIFICATION","old_node":node("1"),"new_node":node("2")}]});
-    finish(&mut diff, &old, &new, &sides, "python");
-    assert_partial(&diff);
-    assert_eq!(diff["changes"].as_array().map(Vec::len), Some(2), "{diff:#}");
-    assert_eq!(diff["changes"][1]["description"], "Line 5 changed, and only the text could be compared");
+    // A word, an operator, and a mark that is too little to call it a change of its own.
+    for (edit, changes, places) in [("return z + x", 2, 0), ("return y - x", 2, 0), ("return y + x,", 1, 1)] {
+        let new = old.replace("x + 1", "x + 2").replace("return y + x", edit);
+        let sides = (split(&tree(&old), &old, "python").unwrap(), split(&tree(&new), &new, "python").unwrap());
+        let mut diff = json!({"language":"python","is_fallback":false,"change_groups":[],"metadata":{},
+            "changes":[{"change_type":"MODIFICATION","old_node":node("1"),"new_node":node("2")}]});
+        finish(&mut diff, &old, &new, &sides, "python");
+        assert_partial(&diff);
+        assert_eq!(diff["changes"].as_array().map(Vec::len), Some(changes), "{edit}: {diff:#}");
+        if changes == 2 { assert_eq!(diff["changes"][1]["description"], "Line 5 changed, and only the text could be compared"); }
+        assert_eq!(diff["incomplete"]["source_ranges"].as_array().map(Vec::len), Some(places), "{edit}: {diff:#}");
+    }
 }
 
 /// A new name is reported once. Its uses are no lost edits, but the same words elsewhere are.
