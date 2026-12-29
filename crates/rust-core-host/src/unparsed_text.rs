@@ -114,6 +114,12 @@ fn prose(source: &str) -> String {
         while let Some(quoted) = line.strip_prefix('>') {
             line = quoted.trim_start();
         }
+        // A line across the page: `***`, `_ _ _`, `-----`
+        let rule: Vec<char> = line.chars().filter(|c| !c.is_whitespace()).collect();
+        if rule.len() >= 3 && matches!(rule[0], '-' | '*' | '_') && rule.iter().all(|c| *c == rule[0]) {
+            out.push("-".to_owned());
+            continue;
+        }
         let digits = line.bytes().take_while(u8::is_ascii_digit).count();
         let numbered = (1..=9).contains(&digits) && line[digits..].starts_with(['.', ')']);
         let marker = if numbered { digits + 1 } else { usize::from(line.starts_with(['-', '*', '+'])) };
@@ -572,6 +578,8 @@ mod tests {
             ("markdown", "- [X] a\n  b", "* [x] a b"),
             ("markdown", "<p>a</p><!-- b -->", "<p>a</p>"),
             ("markdown", "A\n===", "A\n="),
+            ("markdown", "a\n\n***\n", "a\n\n*****\n"),
+            ("markdown", "a\n\n* * *\n", "a\n\n___\n"),
             ("markdown", "## A ##\n#", "## A\n# #"),
         ] {
             assert!(same(old, new, language), "{language}: {old}");
@@ -606,6 +614,7 @@ mod tests {
             ("markdown", "[a]: http://b/c", "[a]: http://b/d"),
             ("markdown", "<img src=\"a\">", "<img src=\"b\">"),
             ("markdown", "-a", "a"),
+            ("markdown", "** a", "*** a"),
             ("markdown", "# C#", "# C"),
             ("markdown", "a #", "a"),
         ] {

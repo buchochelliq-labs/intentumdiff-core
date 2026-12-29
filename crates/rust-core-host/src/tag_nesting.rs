@@ -72,8 +72,8 @@ fn tags(source: &str, language: &str) -> Option<Tags> {
             in_text = false;
             let length = tag_length(rest)?;
             let name = after[..name_length(after)].to_owned();
-            let lower = name.to_ascii_lowercase();
-            let is_void = VOID.contains(&lower.as_str());
+            // `<Input>` is a component, whatever `<input>` is.
+            let is_void = VOID.contains(&name.as_str());
             if is_end {
                 let start = open.iter().rposition(|(open, _)| *open == name).map(|found| {
                     let start = open[found].1;
@@ -88,11 +88,11 @@ fn tags(source: &str, language: &str) -> Option<Tags> {
             let is_whole = rest[..length].ends_with("/>");
             if is_whole && !is_void {
                 out.ends.push((name, out.content.len(), Some(at)));
-            } else if !is_void && matches!(lower.as_str(), "script" | "style") {
+            } else if !is_void && matches!(name.as_str(), "script" | "style") {
                 // Its text is not markup.
-                let closing = format!("</{lower}");
+                let closing = format!("</{name}");
                 let body = &rest[length..];
-                let end = body.to_ascii_lowercase().find(&closing)?;
+                let end = body.find(&closing)?;
                 out.ends.push((name, out.content.len(), Some(at)));
                 at += length + end + tag_length(&body[end..])?;
                 continue;
@@ -203,6 +203,7 @@ mod tests {
             ("svelte", "<a b={x > 1} c=\">\">t</a>", "<a\n b={x > 1}\n c=\">\"\n>\nt</a>"),
             ("astro", "---\nconst a = '</p>';\n---\n<p>a</p>", "---\nconst a = 1;\n---\n<p>a</p>"),
             ("astro", "<p>a</p>{/* </b> */}", "<p>a</p>"),
+            ("svelte", "<Input /><Link/>", "<Input></Input><Link></Link>"),
             ("astro", "é—<p>’a</p>é", "é—\n<p>’a</p>\né"),
             ("vue", "<script>\nif (a < b) '</div>'\n</script><p>x</p>", "<script>\nb\n</script>\n<p>x</p>"),
         ] {
