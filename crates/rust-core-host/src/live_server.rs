@@ -760,14 +760,27 @@ pub(crate) fn python_significant_tokens(source: &str) -> Result<Vec<(String, Str
             out.push((node.kind().to_owned(), token.to_owned()));
             return Ok(());
         }
-        // `[1, 2,]` is `[1, 2]`. A comma in a subscript or after the only item of a tuple counts.
-        let trailing_comma = matches!(node.kind(), "list" | "set" | "dictionary" | "argument_list" | "parameters")
-            || (node.kind() == "tuple" && node.named_child_count() > 1);
-        let last = node.child_count().saturating_sub(1);
+        // The same rules as `opaque_payload::normalized_tokens`: `[1, 2,]` is `[1, 2]`, but the
+        // only comma of a tuple or a subscript counts; `from m import (a)` is `import a`.
         let mut cursor = node.walk();
-        for (index, child) in node.children(&mut cursor).enumerate() {
-            if trailing_comma && child.kind() == "," && index + 1 == last { continue; }
-            collect(child, bytes, out)?;
+        let children: Vec<_> = node.children(&mut cursor).filter(|child| child.kind() != "comment").collect();
+        // `{a=}` prints the expression as it is typed, spaces included.
+        if node.kind() == "interpolation" && children.iter().any(|child| child.kind() == "=") {
+            out.push(("self-documenting".to_owned(), node.utf8_text(bytes).unwrap_or_default().to_owned()));
+        }
+        let count = |kind: &str| children.iter().filter(|child| child.kind() == kind).count();
+        let (commas, colons) = (count(","), count(":"));
+        let bare = crate::opaque_payload::optional_parentheses(node.kind());
+        for (index, child) in children.iter().enumerate() {
+            let next = children.get(index + 1).map(|child| child.kind());
+            let skipped = match child.kind() {
+                "," => crate::opaque_payload::trailing_comma_is_layout(node.kind(), commas, next, "python"),
+                "(" | ")" => bare,
+                ":" => node.kind() == "slice" && colons == 2 && next.is_none(),
+                ";" | "line_continuation" => true,
+                _ => false,
+            };
+            if !skipped { collect(*child, bytes, out)?; }
         }
         Ok(())
     }
@@ -779,6 +792,11 @@ pub(crate) fn python_significant_tokens(source: &str) -> Result<Vec<(String, Str
     let mut tokens = Vec::new();
     collect(tree.root_node(), source.as_bytes(), &mut tokens)?;
     Ok(tokens)
+}
+
+/// Whether both sources parse and have the same tokens, so an equal hash is a proof.
+pub(crate) fn python_same_tokens(old_source: &str, new_source: &str) -> bool {
+    matches!((python_significant_tokens(old_source), python_significant_tokens(new_source)), (Ok(a), Ok(b)) if a == b)
 }
 
 /// A style-only Python diff assembled by the routed review (`routed_review::complete`), so the

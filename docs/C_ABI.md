@@ -22,7 +22,7 @@ Additional semantic helpers:
 | `live_negotiate_protocol` | hello request JSON string | hello success (`protocol_version`, `supported_protocol_versions`) or a protocol error: absent/null version = current (2); a supported integer is accepted; another integer → `unsupported_protocol_version`; a non-integer → `invalid_protocol_version` |
 | `guardrail_check_result` | request JSON string: `diffs` XOR `violations`, required `strict`, optional `checked_files`, `metadata` | complete guardrail check verdict (see below) |
 | `enrich_literal_labels` | tree JSON string, source string | enriched tree |
-| `review_trees_equivalent` | old tree JSON string, new tree JSON string | boolean |
+| `review_trees_equivalent` | old tree JSON string, new tree JSON string | boolean; about the trees only. They leave out the tokens that a grammar does not name, so `true` does not prove that two sources mean the same: use `complete_routed_review` for that |
 
 These share the engine implementations used by native routes. Malformed trees return the
 normal error envelope. Equivalence preserves whitespace in string and character values.

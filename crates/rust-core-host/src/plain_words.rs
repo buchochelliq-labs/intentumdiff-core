@@ -88,6 +88,7 @@ fn noun(word: &str) -> String {
         _ if is_text(word) => "text",
         _ if is_number(word) => "number",
         "relation" => "table",
+        "jsx_text" => "text",
         "order_target" => "sort order",
         "order_by" => "ORDER BY clause",
         "from_clause" => "FROM clause",
@@ -159,7 +160,7 @@ fn quoted(label: &str) -> String {
 fn quoted_as(word: &str, label: &str) -> String {
     let text = quoted(label);
     // YAML's unquoted `2` is a plain scalar, and not text.
-    if ((is_text(word) && word != "plain_scalar") || matches!(word, "text" | "paragraph")) && !text.starts_with(['"', '\'', '`']) {
+    if ((is_text(word) && word != "plain_scalar") || matches!(word, "text" | "jsx_text" | "paragraph")) && !text.starts_with(['"', '\'', '`']) {
         format!("'{text}'")
     } else {
         text

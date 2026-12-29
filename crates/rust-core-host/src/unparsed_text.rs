@@ -97,6 +97,12 @@ fn hash_holds_labels_only(language: &str) -> bool {
     )
 }
 
+/// Whether the hashes of these languages say everything about the text that no node holds: it is
+/// only spelling, or [`add_to_hashes`] has added it.
+pub(crate) fn covers_own_text(language: &str) -> bool {
+    nodes_hold_every_value(language) || hash_holds_labels_only(language)
+}
+
 /// A DAX expression is one leaf whose label is its text, layout and comments
 /// included. A leaf of the new tree that differs from one of the old tree only in those takes its
 /// label, so that layout is not a change and a real edit is still quoted as it was typed.
@@ -200,6 +206,34 @@ pub(crate) fn add_to_hashes(tree: &mut SemanticNode, source: &str, language: &st
 /// The words of the text, without its layout and comments. A string that closes on its line is
 /// one word, and so is a character that is not part of a name.
 fn words<'a>(source: &'a str, language: &str) -> Vec<&'a str> {
+    split(source, language, |word| is_optional(word, language))
+}
+
+/// Whether two texts agree in their commas, apart from one after a last item. [`words`] passes over
+/// all of them, but `list(, $a)` is not `list($a)`, and `|a; b|` is not `|a, b|`.
+fn same_commas(old: &[String], new: &[String], language: &str) -> bool {
+    // Per comma, the text it is in and whether nothing stands before it.
+    let commas = |gaps: &[String]| -> Vec<(usize, bool)> {
+        let mut found = Vec::new();
+        for (at, gap) in gaps.iter().enumerate() {
+            let words = split(gap, language, |word| word == ";");
+            for (i, _) in words.iter().enumerate().filter(|(_, word)| **word == ",") {
+                let ends = match words.get(i + 1) {
+                    Some(next) => matches!(*next, ")" | "]" | "}" | ">"),
+                    None => at + 1 == gaps.len(),
+                };
+                let hole = i.checked_sub(1).is_some_and(|before| matches!(words[before], "," | "(" | "[" | "{"));
+                if !ends || hole {
+                    found.push((at, hole));
+                }
+            }
+        }
+        found
+    };
+    commas(old) == commas(new)
+}
+
+fn split<'a>(source: &'a str, language: &str, is_optional: impl Fn(&str) -> bool) -> Vec<&'a str> {
     let (line, block) = comments(language);
     let mut out = Vec::new();
     let mut rest = source;
@@ -229,7 +263,7 @@ fn words<'a>(source: &'a str, language: &str) -> Vec<&'a str> {
             let name = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_');
             name.map(char::len_utf8).sum::<usize>().max(first.len_utf8())
         };
-        if first.is_whitespace() || is_optional(&rest[..len], language) {
+        if first.is_whitespace() || is_optional(&rest[..len]) {
             after_text = false;
         } else {
             out.push(&rest[..len]);
@@ -260,7 +294,8 @@ fn is_optional(word: &str, language: &str) -> bool {
         // `a[1, ]` is a row in R, and `a[1]` is an element.
         "," => language != "r",
         "=" => language == "dockerfile", // `ENV A b` and `ENV A=b`
-        "(" | ")" => language == "elixir", // `f a` and `f(a)`
+        // `f a` and `f(a)`; `require a v1` and `require ( a v1 )`
+        "(" | ")" => matches!(language, "elixir" | "gomod"),
         "query" => language == "graphql", // `{ a }` and `query { a }`
         _ => false,
     }
@@ -292,14 +327,15 @@ pub(crate) fn same(old: &str, new: &str, language: &str) -> bool {
 
 /// As `same`, for a whole file, in which no closing tag is passed over.
 pub(crate) fn same_file(old: &str, new: &str, language: &str) -> bool {
-    if has_tags(language) {
-        return same(&old.replace("</", "< /"), &new.replace("</", "< /"), language);
-    }
-    same(old, new, language)
+    let mark = |text: &str| if has_tags(language) { text.replace("</", "< /") } else { text.to_owned() };
+    same_gaps(&[mark(old)], &[mark(new)], language)
 }
 
 pub(crate) fn same_gaps(old: &[String], new: &[String], language: &str) -> bool {
-    old.len() == new.len() && old.iter().zip(new).all(|(old, new)| same(old, new, language))
+    old == new
+        || old.len() == new.len()
+            && old.iter().zip(new).all(|(old, new)| same(old, new, language))
+            && (covers_own_text(language) || same_commas(old, new, language))
 }
 
 /// Gives a word one spelling where the language does not tell two apart: `'a'` and `"a"` in the
@@ -329,6 +365,16 @@ const DOCKER_WORDS: &[&str] = &[
     "LABEL", "MAINTAINER", "NONE", "ONBUILD", "RUN", "SHELL", "STOPSIGNAL", "USER", "VOLUME",
     "WORKDIR",
 ];
+
+/// Whether a name, a number or a string changed, which says what the edit is by itself, or only
+/// punctuation, which does not.
+pub(crate) fn names_differ(old: &[String], new: &[String], language: &str) -> bool {
+    let names = |gaps: &[String]| {
+        let words = gaps.iter().flat_map(|gap| words(gap, language));
+        words.filter(|word| word.contains(char::is_alphanumeric)).map(str::to_owned).collect::<Vec<_>>()
+    };
+    names(old) != names(new)
+}
 
 /// What an edit of the text that *node* owns says: "Change 'a' to 'b' in type('c')".
 pub(crate) fn describe_gaps(

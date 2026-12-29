@@ -92,6 +92,15 @@ remains separate work. Source enrichment uses zero-based UTF-8 byte columns. Str
 character whitespace is data. CSS color equivalence only interprets complete values of known
 color properties; selectors, strings, custom properties and complex value blocks remain data.
 
+## Spaces in labels
+
+Some parsers copy source text into a label. Before matching, `code_spacing.rs` turns each run of
+blanks between two words into one space in those labels, only where the file, read from its start
+with the string and comment rules of its language, shows that the run is code. A language needs an
+entry in its table; without one, or after text the reader does not know, labels are compared as they
+stand. `tests_extra_space.rs` puts one more space at every place of every corpus file and pins which
+places are reported.
+
 ## Crate topology
 
 | Crate | Role |

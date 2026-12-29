@@ -173,7 +173,7 @@ fn punctuation_normalisation_keeps_semantic_commas() {
     };
     let last = |gap: &str, node: &SemanticNode, language: &str| {
         let mut tokens = super::tokens(gap, language).unwrap();
-        super::drop_insignificant_punctuation(&mut tokens, node, language);
+        super::drop_insignificant_punctuation(std::slice::from_mut(&mut tokens), node, language);
         tokens.join(" ")
     };
     // Trailing separators after the elements are layout.

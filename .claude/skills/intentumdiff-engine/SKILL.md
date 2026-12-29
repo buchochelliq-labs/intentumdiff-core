@@ -41,6 +41,10 @@ Source → [Preprocess] → Parse → Normalize → Diff → Analyze → [Enrich
 - **Normalize** filters trivia and computes bottom-up `structural_hash`. **Style-only
   shortcut:** if the filtered old/new roots hash equal → `SemanticDiff(is_style_only=True,
   changes=[])`.
+  **An equal hash alone proves nothing**: parsers hash named nodes, so the `from` of `yield from`
+  or the second `:` of `a[1::2]` is in no hash. `dropped_tokens.rs` compares those tokens from the
+  source: `separate` splits the hashes before matching, and `same` guards every claim. A formatter's
+  tokens (a trailing comma) are listed once, in `opaque_payload::drop_insignificant_punctuation`.
 - **Diff** is GumTree two-phase (below).
 - **Analyze**: move consolidation (`moves.py`), refactoring detection (`refactoring.py`),
   classification (`classifier.py`), diff-analyzer plugins (stage 13.5), guardrails

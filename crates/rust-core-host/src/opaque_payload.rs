@@ -13,6 +13,15 @@ fn local_hash_delta(old: &SemanticNode, new: &SemanticNode) -> bool {
             .all(|(a, b)| a.node_type == b.node_type)
 }
 
+/// `a++` and `++a`: an operator on the other side of the same operand is an edit of the node.
+fn operator_moved(old: &SemanticNode, new: &SemanticNode) -> bool {
+    let is_operator = |node: &SemanticNode| node.node_type == operator_tokens::OPERATOR_NODE_TYPE;
+    let mut hashes = [old, new].map(|node| node.children.iter().map(|c| c.structural_hash.as_str()).collect::<Vec<_>>());
+    let places = [old, new].map(|node| node.children.iter().map(is_operator).collect::<Vec<_>>());
+    hashes.iter_mut().for_each(|side| side.sort_unstable());
+    old.node_type == new.node_type && places[0] != places[1] && hashes[0] == hashes[1]
+}
+
 /// Compare only source owned by this node; projected children cannot
 /// supply a false payload delta or mask a missing type/table-header/value token.
 pub(crate) fn gaps(node: &SemanticNode, source: &str) -> Option<Vec<String>> {
@@ -87,42 +96,123 @@ fn reach(node: &SemanticNode, source: &str, lines: &[usize]) -> Option<(usize, u
     })
 }
 
+/// The text that a node owns, as every comparison here reads it.
+pub(crate) fn own_gaps(node: &SemanticNode, source: &str, lines: &[usize], language: &str) -> Option<Vec<String>> {
+    let gaps = gaps_at(node, source, lines, &[])?;
+    // `f"{a=}"` prints the expression as it is typed, so there its spaces are text as well.
+    if language == "python" && self_documenting(node, &gaps) {
+        let (start, end) = span_at(node, source, lines)?;
+        return Some(vec![source[start..end].to_owned()]);
+    }
+    Some(unparsed_text::with_unpaired_tags(one_quote(gaps), node, language))
+}
+
+/// What stands between the quotes of a string is a node, and a parser gives strings that read their
+/// text differently another kind. So which quote delimits this one says nothing.
+fn one_quote(mut gaps: Vec<String>) -> Vec<String> {
+    let last = gaps.len().saturating_sub(1);
+    if last > 0 && gaps[0].starts_with('\'') && gaps[last].ends_with('\'') {
+        gaps[0].replace_range(..1, "\"");
+        let end = gaps[last].len() - 1;
+        gaps[last].replace_range(end.., "\"");
+    }
+    gaps
+}
+
+fn self_documenting(node: &SemanticNode, gaps: &[String]) -> bool {
+    node.node_type == "interpolation" && gaps.get(1).is_some_and(|gap| gap.trim_start().starts_with('='))
+}
+
 fn gap_tokens(node: &SemanticNode, source: &str, language: &str) -> Option<Vec<Vec<String>>> {
-    let mut result = gaps(node, source)?
+    normalized_tokens(&own_gaps(node, source, &rust_line_offsets(source), language)?, node, language)
+}
+
+/// The tokens that a node owns, without those that a formatter adds or removes.
+pub(crate) fn normalized_tokens(gaps: &[String], node: &SemanticNode, language: &str) -> Option<Vec<Vec<String>>> {
+    // One text for a node with children is the whole of it, as it is typed: see `own_gaps`.
+    if gaps.len() == 1 && !node.children.is_empty() {
+        return Some(vec![vec![format!("typed:{}", gaps[0])]]);
+    }
+    let mut result = gaps
         .iter()
         .map(|gap| tokens(gap, language))
         .collect::<Option<Vec<_>>>()?;
-    if let Some(last) = result.last_mut() {
-        drop_insignificant_punctuation(last, node, language);
-    }
+    drop_insignificant_punctuation(&mut result, node, language);
     Some(result)
 }
 
-/// The grammar's own hash already ignores a JS/TS statement-final `;` and a
-/// trailing separator comma; a child edit moves the parent's hash, so without
-/// this its own-source gaps would report that punctuation as parser payload.
-/// Only the last gap (directly after the last exported child) is normalised.
-fn drop_insignificant_punctuation(last: &mut Vec<String>, node: &SemanticNode, language: &str) {
-    const CLOSERS: [&str; 3] = ["token:)", "token:]", "token:}"];
-    let children = node.children.len();
-    // `a, b,)` == `a, b)`. One element before `)` keeps its comma: Python's
-    // `(x,)` is a tuple, not a parenthesised `x`. Python's `x[1,]` indexes by
-    // the tuple `(1,)`, so a subscript keeps its comma too. A hole (`[1,,]`)
-    // is never dropped because the comma must be followed directly by the closer.
-    if children >= 1
-        && !(language == "python" && node.node_type == "subscript")
-        && last.first().is_some_and(|t| t == "token:,")
-        && last
-            .get(1)
-            .is_some_and(|t| CLOSERS.contains(&t.as_str()) && (children >= 2 || t != "token:)"))
-    {
-        last.remove(0);
+/// Punctuation that means nothing where it stands. The grammar's hash leaves it out as well, so
+/// without this a node whose hash moved for another reason would report it as parser payload.
+fn drop_insignificant_punctuation(gaps: &mut [Vec<String>], node: &SemanticNode, language: &str) {
+    let kind = node.node_type.as_str();
+    let python = language == "python";
+    let script = matches!(language, "javascript" | "typescript" | "tsx");
+    // Statement separators, where the language also takes a line break. The parts of a loop head
+    // (`for (a;;b)`) and of a Go condition (`if x := f(); x`) are told apart by them.
+    let has_head = ["for", "if", "switch"].iter().any(|head| kind.starts_with(head) || kind.contains("_switch"));
+    if python || (matches!(language, "javascript" | "typescript" | "tsx" | "go" | "scala") && !has_head) {
+        gaps.iter_mut().for_each(|gap| gap.retain(|t| t != "token:;"));
     }
-    if matches!(language, "javascript" | "typescript" | "tsx")
-        && last.last().is_some_and(|t| t == "token:;")
-    {
-        last.pop();
+    // Puppet separates the bodies of a resource with `;`, and allows one after the last.
+    if language == "puppet" {
+        if let Some(last) = gaps.last_mut().filter(|last| last.ends_with(&["token:;".to_owned(), "token:}".to_owned()])) {
+            last.remove(last.len() - 2);
+        }
     }
+    // `interface A { a: X, b: Y }` separates its members by either sign or by a line break.
+    if script && matches!(kind, "interface_body" | "object_type") {
+        gaps.iter_mut().for_each(|gap| gap.retain(|t| t != "token:,"));
+    }
+    if python && optional_parentheses(kind) {
+        gaps.iter_mut().for_each(|gap| gap.retain(|t| t != "token:(" && t != "token:)"));
+    }
+    // `type A = | B | C`
+    if let Some(first) = gaps.first_mut() {
+        let leading = ["token:|", "token:&"].contains(&first.first().map_or("", String::as_str));
+        if leading && ["union", "intersection", "or_pattern", "match_pattern"].iter().any(|part| kind.contains(part)) {
+            first.remove(0);
+        }
+    }
+    // `a[1:]` and `a[1::]` both leave the step out.
+    if python && kind == "slice" && gaps.iter().flatten().filter(|t| *t == "token::").count() == 2 {
+        gaps.last_mut().filter(|last| last.last().is_some_and(|t| t == "token::")).map(Vec::pop);
+    }
+    let commas = gaps.iter().flatten().filter(|t| *t == "token:,").count();
+    let Some(last) = gaps.last_mut() else { return };
+    for at in (0..last.len()).rev().filter(|at| last[*at] == "token:,").collect::<Vec<_>>() {
+        // It follows an item: a child, or one that the parser left in the text. A hole
+        // (`[1,,]`) stays.
+        let item = match at.checked_sub(1).map(|before| last[before].as_str()) {
+            None => !node.children.is_empty(),
+            Some(before) => !["token:,", "token:(", "token:[", "token:{", "token:<"].contains(&before),
+        };
+        let next = last.get(at + 1).map(|t| t.trim_start_matches("token:"));
+        if item && trailing_comma_is_layout(kind, commas, next, language) {
+            last.remove(at);
+        }
+    }
+}
+
+/// Whether a comma after the last item means nothing: `f(a, b,)` is `f(a, b)`. *commas* is how many
+/// the node has, and *next* what follows this one, or `None` when the comma ends the node.
+pub(crate) fn trailing_comma_is_layout(kind: &str, commas: usize, next: Option<&str>, language: &str) -> bool {
+    let python = language == "python";
+    // The only comma of a tuple makes it one: `(x,)`, and in Python also `x[1,]`.
+    let makes_tuple = kind.contains("tuple")
+        || kind == "token_tree"
+        || (python && matches!(kind, "subscript" | "type_parameter" | "generic_type"));
+    match next {
+        _ if commas == 1 && makes_tuple => false,
+        Some(next) => matches!(next, ")" | "]" | "}") || (next == ">" && !python),
+        // `x = 1,` is a tuple too, without brackets to tell. Elsewhere the comma belongs to the
+        // list around the node, as in the match arm `A => 1,`.
+        None => !python || commas > 1 || kind.contains("parameters") || optional_parentheses(kind),
+    }
+}
+
+/// Python statements whose parentheses only let them span lines: `from m import (a, b)`.
+pub(crate) fn optional_parentheses(kind: &str) -> bool {
+    matches!(kind, "import_from_statement" | "future_import_statement" | "with_statement" | "with_clause")
 }
 
 pub(crate) fn changed(
@@ -132,13 +222,16 @@ pub(crate) fn changed(
     new_source: &str,
     language: &str,
 ) -> bool {
+    if operator_moved(old, new) {
+        return true;
+    }
     if !local_hash_delta(old, new) {
         return false;
     }
     if crate::sql_spelling::applies(language) {
         return crate::sql_spelling::own_token_edit(old, new, old_source, new_source).is_some();
     }
-    let own = |node, source| gaps(node, source).map(|gaps| unparsed_text::with_unpaired_tags(gaps, node, language));
+    let own = |node, source: &str| own_gaps(node, source, &rust_line_offsets(source), language);
     let (Some(old_gaps), Some(new_gaps)) = (own(old, old_source), own(new, new_source)) else {
         return false; // Invalid spans cannot supply source-owned evidence.
     };
@@ -178,11 +271,39 @@ pub(crate) fn annotate(changes: &mut [ChangeDraft<'_>], old: &str, new: &str, la
             change.description = edit;
             continue;
         }
-        let own = |node, source| gaps(node, source).map(|gaps| unparsed_text::with_unpaired_tags(gaps, node, language));
-        if let Some((old, new)) = own(a, old).zip(own(b, new)) {
+        let whole = [(a, old), (b, new)].map(|(node, text)| source(node, text));
+        let own = |node, source: &str| own_gaps(node, source, &rust_line_offsets(source), language);
+        let gaps = own(a, old).zip(own(b, new));
+        let quoted = gaps
+            .as_ref()
+            .filter(|(old, new)| configured_language(language) || !unparsed_text::names_differ(old, new, language))
+            .and_then(|_| own_token_edit(a, b, &whole, language));
+        if let Some(edit) = quoted {
+            change.description = edit;
+        } else if let Some((old, new)) = gaps {
             change.description = crate::unparsed_text::describe_gaps(&old, &new, b, language);
         }
     }
+}
+
+/// Names an edit of nothing but the tokens between the children by the code around it, because
+/// the token alone says little: "Change 'yield from a' to 'yield a'", and not "Remove 'from'".
+fn own_token_edit(old: &SemanticNode, new: &SemanticNode, whole: &[String; 2], language: &str) -> Option<String> {
+    const LONGEST: usize = 80;
+    let same_children = old.children.iter().zip(&new.children).all(|(a, b)| a.structural_hash == b.structural_hash);
+    if unparsed_text::covers_own_text(language) || !(same_children || operator_moved(old, new)) {
+        return None;
+    }
+    let one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut quoted = [one_line(&whole[0]), one_line(&whole[1])];
+    if whole.iter().any(|text| text.trim().contains('\n')) || quoted.iter().any(|text| text.chars().count() > LONGEST) {
+        // Of a longer node, the line on which they part.
+        let (a, b) = whole[0].lines().zip(whole[1].lines()).find(|(a, b)| one_line(a) != one_line(b))?;
+        quoted = [one_line(a), one_line(b)];
+    }
+    let fits = |text: &String| !text.is_empty() && text.chars().count() <= LONGEST;
+    let [a, b] = quoted;
+    (a != b && fits(&a) && fits(&b)).then(|| format!("Change '{a}' to '{b}'"))
 }
 
 /// A normalized projection is insufficient when a node's own hash changed while
@@ -193,11 +314,32 @@ pub(crate) fn trees_equivalent(
     new: &SemanticNode,
     sources: Option<(&str, &str, &str)>,
 ) -> bool {
+    equivalent(old, new, sources, false)
+}
+
+/// As [`trees_equivalent`], for trees that went through [`dropped_tokens::separate`]. Their equal
+/// hashes cover the tokens without a name, which are not read again: a later pass may have given a
+/// node the spelling and the place of its partner, and that place is not one in its own source.
+pub(crate) fn separated_trees_equivalent(
+    old: &SemanticNode,
+    new: &SemanticNode,
+    sources: Option<(&str, &str, &str)>,
+) -> bool {
+    equivalent(old, new, sources, true)
+}
+
+fn equivalent(
+    old: &SemanticNode,
+    new: &SemanticNode,
+    sources: Option<(&str, &str, &str)>,
+    separated: bool,
+) -> bool {
     // Native routes already trust equal parser hashes (for example unordered
     // mapping representations). Preserve that existing proof independently of
     // exported child order; the source-less API still checks its projection.
-    if sources.is_some() && old.structural_hash == new.structural_hash {
-        return true;
+    // They cover named nodes only, so the tokens between those must agree as well.
+    if let Some(sources) = sources.filter(|_| old.structural_hash == new.structural_hash) {
+        return dropped_tokens::same(old, new, sources, separated);
     }
     if whitespace_normalized_tree_hash(old) != whitespace_normalized_tree_hash(new) {
         return false;
@@ -212,14 +354,19 @@ pub(crate) fn trees_equivalent(
         // No token rules for this language: a hash that moved is explained only by a source
         // that is the same apart from its layout and comments.
         return unparsed_text::same_file(a, b, language)
-            || unread_text_is_same(old, new, (a, b, language));
+            || unread_text_is_same(old, new, (a, b, language), &dropped_tokens::Lines::of((a, b, language), separated));
     }
     fn explained(
         old: &SemanticNode,
         new: &SemanticNode,
         sources: Option<(&str, &str, &str)>,
+        lines: &Option<dropped_tokens::Lines>,
     ) -> bool {
-        if old.structural_hash != new.structural_hash {
+        if old.structural_hash == new.structural_hash {
+            if let Some((sources, lines)) = sources.zip(lines.as_ref()) {
+                return dropped_tokens::same_below(old, new, sources, lines);
+            }
+        } else {
             if let Some((a, b, language)) = sources {
                 match (gap_tokens(old, a, language), gap_tokens(new, b, language)) {
                     (Some(a), Some(b)) if a == b => {}
@@ -232,16 +379,21 @@ pub(crate) fn trees_equivalent(
         old.children
             .iter()
             .zip(&new.children)
-            .all(|(a, b)| explained(a, b, sources))
+            .all(|(a, b)| explained(a, b, sources, lines))
     }
-    explained(old, new, sources)
+    explained(old, new, sources, &sources.map(|sources| dropped_tokens::Lines::of(sources, separated)))
 }
 
 /// Whether every node whose hash moved has the same text of its own. Text that a child of an
-/// equal hash covers is not looked at: its parser has already called it equal.
-fn unread_text_is_same(old: &SemanticNode, new: &SemanticNode, sources: (&str, &str, &str)) -> bool {
+/// equal hash covers only has to agree in the tokens that the hash leaves out.
+fn unread_text_is_same(
+    old: &SemanticNode,
+    new: &SemanticNode,
+    sources: (&str, &str, &str),
+    lines: &dropped_tokens::Lines,
+) -> bool {
     let (a, b, language) = sources;
-    old.structural_hash == new.structural_hash
+    (old.structural_hash == new.structural_hash && dropped_tokens::same_below(old, new, sources, lines))
         || (gaps(old, a)
             .map(|gaps| unparsed_text::with_unpaired_tags(gaps, old, language))
             .zip(gaps(new, b).map(|gaps| unparsed_text::with_unpaired_tags(gaps, new, language)))
@@ -250,7 +402,7 @@ fn unread_text_is_same(old: &SemanticNode, new: &SemanticNode, sources: (&str, &
                 .children
                 .iter()
                 .zip(&new.children)
-                .all(|(a, b)| unread_text_is_same(a, b, sources)))
+                .all(|(a, b)| unread_text_is_same(a, b, sources, lines)))
 }
 
 /// Proof from the sources that two subtrees with different hashes differ only in layout or
@@ -261,13 +413,13 @@ pub(crate) fn only_trivia_differs(
     new: &SemanticNode,
     sources: Option<(&str, &str, &str)>,
 ) -> bool {
-    sources.is_some_and(|(_, _, language)| configured_language(language)) && trees_equivalent(old, new, sources)
+    sources.is_some_and(|(_, _, language)| configured_language(language)) && separated_trees_equivalent(old, new, sources)
 }
 
 /// A small lexical comparison, not a new language parser. Strings and escaped
 /// comment markers stay intact; only the grammar's comments and layout disappear.
 /// Unsupported multiline/backtick literals decline proof rather than guess.
-fn configured_language(language: &str) -> bool {
+pub(crate) fn configured_language(language: &str) -> bool {
     matches!(
         language,
         "make"
@@ -326,6 +478,13 @@ pub(crate) fn tokens(source: &str, language: &str) -> Option<Vec<String>> {
                     .any(|p| rest.starts_with(p)))
         {
             return None;
+        }
+        // A line continued with a backslash is one line.
+        if language == "python" {
+            if let Some(len) = ["\\\n", "\\\r\n"].iter().find(|c| rest.starts_with(**c)).map(|c| c.len()) {
+                i += len;
+                continue;
+            }
         }
         if ch.is_whitespace() {
             let len = rest

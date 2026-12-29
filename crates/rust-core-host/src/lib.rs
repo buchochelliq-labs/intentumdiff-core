@@ -8,8 +8,12 @@ mod incomplete_input_source_tests;
 mod operator_tokens;
 mod atx_heading;
 mod markdown_code_block;
+mod attribute_order;
+mod layout_spelling;
+mod significant_space;
 mod opaque_payload;
 mod plain_words;
+mod dropped_tokens;
 mod unparsed_text;
 mod python_literals;
 #[cfg(all(test, feature = "tier-c-wasm"))]
@@ -1557,6 +1561,7 @@ fn augment_html_path_matching<'a>(
 mod callable_renames;
 mod retitled_sections;
 mod declarative_blocks;
+mod code_spacing;
 
 mod keyed_data;
 use keyed_data::*;
@@ -1593,11 +1598,17 @@ fn finalize_review_impl(
         serde_json::from_str(new_tree_json).map_err(|exc| format!("new tree: {exc}"))?;
     validate_unique_ids(&old_tree).map_err(|exc| format!("old tree: {exc}"))?;
     validate_unique_ids(&new_tree).map_err(|exc| format!("new tree: {exc}"))?;
+    // Before anything reads a label: the number of spaces between two words of code is layout.
+    code_spacing::normalize_labels(&mut old_tree, old_source, language);
+    code_spacing::normalize_labels(&mut new_tree, new_source, language);
     // #229 option A: parser components drop anonymous operator tokens, so recover them from
     // the source between each operator node's children before any hash comparison or matching.
     // Idempotent for trees whose labels already carry the operator. Retire with core#230.
     operator_tokens::recover_operator_tokens(&mut old_tree, old_source, language);
     operator_tokens::recover_operator_tokens(&mut new_tree, new_source, language);
+    // A hash leaves out the tokens without a name; nodes that differ only in one must not be equal.
+    // This reads the sources by position, so it comes before any pass that rewrites a tree.
+    dropped_tokens::separate(&mut old_tree, &mut new_tree, old_source, new_source, language);
     // #382: SQL hashes leave out keyword case and comments, and include every keyword.
     sql_spelling::normalize_hashes(&mut old_tree, &mut new_tree, old_source, new_source, language);
     if language == "tsql" {
@@ -1613,6 +1624,8 @@ fn finalize_review_impl(
     // #274: CommonMark code blocks compare by rendered content + info string, not form.
     markdown_code_block::normalize_code_blocks(&mut old_tree, old_source, language);
     markdown_code_block::normalize_code_blocks(&mut new_tree, new_source, language);
+    // Layout inside a label, and an order of attributes that cannot matter, are no change.
+    layout_spelling::adopt_old_spelling(&old_tree, &mut new_tree, old_source, new_source, language);
 
     // #397: comments that instruct a tool, such as `//go:build`, are not in the parser's tree.
     directives::insert_changed(&mut old_tree, &mut new_tree, old_source, new_source, language);
@@ -1769,6 +1782,9 @@ fn finalize_review_impl(
         language,
         &matching,
     );
+    // An order of attributes that can matter is reported, whatever else changed.
+    attribute_order::report_reorders(&mut drafts, &old_tree, &new_tree, (old_source, new_source, language), &matching);
+    significant_space::report(&mut drafts, &old_tree, &new_tree, (old_source, new_source, language));
 
     // Language-gated presentation passes, mirroring python `presentation.py`'s
     // per-language dispatch (`elif language == "haskell"`). Kept at the finalize-review
@@ -1848,7 +1864,7 @@ fn finalize_review_impl(
     // The issue #51 style discriminator, mirrored from the batch finalization: an empty
     // result on differing sources is style-only ONLY under (normalized) tree equality.
     if drafts.is_empty() && old_source != new_source {
-        let style_equivalent = opaque_payload::trees_equivalent(&old_tree, &new_tree,
+        let style_equivalent = opaque_payload::separated_trees_equivalent(&old_tree, &new_tree,
             Some((old_source, new_source, language)));
         if style_equivalent {
             finalization.is_style_only = true;
@@ -3559,7 +3575,9 @@ fn diff_python_sources_final_impl(
         })?;
         let old_cst_nodes = count_cst_nodes(&old_filtered);
         let new_cst_nodes = count_cst_nodes(&new_filtered);
-        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python") {
+        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python")
+            && live_server::python_same_tokens(old_source, new_source)
+        {
             if certified_product {
                 return Err(
                     STYLE_ONLY_NOT_CERTIFIED.to_owned(),
@@ -3649,7 +3667,9 @@ fn diff_python_sources_final_impl(
         })?;
         let old_cst_nodes = count_cst_nodes_json(&old_filtered)?;
         let new_cst_nodes = count_cst_nodes_json(&new_filtered)?;
-        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python") {
+        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python")
+            && live_server::python_same_tokens(old_source, new_source)
+        {
             if certified_product {
                 return Err(
                     STYLE_ONLY_NOT_CERTIFIED.to_owned(),
@@ -3764,6 +3784,7 @@ fn diff_python_sources_final_impl(
     // `enrich_tree_facts` derives from the NORMALISED tree, which is parser-independent, and
     // merges without overwriting — the pre-pruning CST pass still wins every key it computed.
     probe.measure("rust_semantic_facts_enrich", || {
+        dropped_tokens::separate(&mut old_tree, &mut new_tree, old_source, new_source, "python");
         directives::insert_changed(&mut old_tree, &mut new_tree, old_source, new_source, "python");
         enrich_tree_facts(&mut old_tree);
         enrich_tree_facts(&mut new_tree);
@@ -3880,7 +3901,7 @@ fn diff_python_sources_final_impl(
         // DIFFER, suppression reduced a real semantic delta to zero — that must never be
         // presented as style equivalence (the #41 pass -> print false negative rode the old
         // blanket claim, with fabricated source-equivalence evidence).
-        let style_equivalent = opaque_payload::trees_equivalent(&old_tree, &new_tree,
+        let style_equivalent = opaque_payload::separated_trees_equivalent(&old_tree, &new_tree,
             Some((old_source, new_source, "python")));
         if style_equivalent {
             review_finalization.is_style_only = true;

@@ -488,5 +488,7 @@ mod completeness_contract;
 mod edit_matrix_port;
 #[path = "tests_edit_matrix_corpus.rs"]
 mod edit_matrix_corpus;
+#[path = "tests_extra_space.rs"]
+mod extra_space;
 #[path = "tests_edit_matrix.rs"]
 mod edit_matrix;

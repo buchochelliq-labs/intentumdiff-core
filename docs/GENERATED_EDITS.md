@@ -25,6 +25,20 @@ An edit that gives an invalid file, or does not do what its kind says, is counte
 
 `gcc` checks one side of an `#if`, and `gofmt` checks syntax only, not types.
 
+## SQL edits that are not read
+
+With `--repository`, about 510 of 3,180 SQL edits are `not_read` (counted on 29 December 2026, seeds 1 and 2). None of
+them is ordinary SQL:
+
+| Cause | Edits (seed 1) |
+| --- | ---: |
+| T-SQL in a `.sql` file: `GO`, `@a \|\|= 1`, `MERGE` without `INTO` | 377 |
+| PL/SQL in a `.sql` file: `:=`, `RETURN NUMBER IS` | 112 |
+| The edit gives invalid SQL: `SET a <> 1`, `IS NOT FROM b`, `BETWEEN 1 OR 9` | 22 |
+
+This repository has few everyday SQL files, so this run does not show which SQL the parser cannot read. The SQL
+parser's README lists that.
+
 ## Run it
 
 ```bash

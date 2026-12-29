@@ -51,6 +51,31 @@ where o.status = 'Open' and o.qty > 3 group by c.name having count(*) > 2 order 
 }
 
 #[test]
+fn an_array_or_an_index_does_not_hide_comments_or_keyword_case() {
+    // `[` opens a quoted name only when it closes in the same text. Before an array element it
+    // does not, and the comparison without spelling was then skipped for the whole file.
+    for (old, new) in [
+        ("SELECT a[0], b FROM t;\n", "select a[0], b from t;\n"),
+        ("SELECT ARRAY[1, 2, 3], x FROM t;\n", "SELECT ARRAY[1, /* two */ 2, 3], x FROM t;\n"),
+        ("SELECT f(a, b)[0] FROM t;\n", "SELECT f(a, /* b */ b)[0] FROM t;\n"),
+    ] {
+        let diff = review(old, new);
+        assert_eq!(descriptions(&diff), Vec::<String>::new(), "{old}{new}");
+        assert_eq!(diff["completeness"], "equivalent", "{old}{new}");
+    }
+    for (old, new) in [
+        ("SELECT a[0], b FROM t;\n", "SELECT a[1], b FROM t;\n"),
+        ("SELECT a[k] FROM t;\n", "SELECT a[K] FROM t;\n"),
+        ("SELECT ARRAY['x', 'y'] FROM t;\n", "SELECT ARRAY['X', 'y'] FROM t;\n"),
+        ("SELECT ARRAY[1, 2] FROM t;\n", "SELECT ARRAY[2, 1] FROM t;\n"),
+    ] {
+        let diff = review(old, new);
+        assert_ne!(descriptions(&diff), Vec::<String>::new(), "{old}{new}");
+        assert_eq!(diff["has_semantic_changes"], true, "{old}{new}");
+    }
+}
+
+#[test]
 fn words_a_statement_means_the_same_without_are_equivalent() {
     for (old, new) in [
         ("SELECT a FROM t INNER JOIN u ON t.i = u.i;\n", "SELECT a FROM t JOIN u ON t.i = u.i;\n"),
