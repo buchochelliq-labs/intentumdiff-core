@@ -7,7 +7,7 @@ use crate::draft_promotions::elixir_def_head;
 use crate::{ChangeDraft, SemanticNode};
 
 /// The keyword that makes `node` a definition in `language`, if it is one.
-fn defining_keyword(node: &SemanticNode, language: &str) -> Option<String> {
+pub(crate) fn defining_keyword(node: &SemanticNode, language: &str) -> Option<String> {
     match language {
         "clojure" => {
             if node.node_type != "list_lit" || node.label.is_empty() {

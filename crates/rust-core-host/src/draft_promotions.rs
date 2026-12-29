@@ -384,7 +384,7 @@ fn renamed_binder_in_callable(
 /// slot of a local declaration form: JS `variable_declarator` name; Python `assignment` /
 /// `augmented_assignment` target; JS `for_in_statement` and Python `for_statement` loop binder;
 /// Go `short_var_declaration` / `range_clause` left-hand names and `var_spec` names; C/C++
-/// `init_declarator` names and bare `declaration` declarators. A destructuring
+/// `init_declarator` names and bare `declaration` declarators; Dart local variables. A destructuring
 /// container (`pattern_list`, `array_pattern`, Go's left `expression_list`, ...) in the binder slot
 /// binds each identifier inside it. Values, iterables and initializers are never binder slots.
 fn local_binder_owner<'a>(tree: &'a SemanticNode, target_id: &str) -> Option<&'a SemanticNode> {
@@ -398,6 +398,11 @@ fn local_binder_owner<'a>(tree: &'a SemanticNode, target_id: &str) -> Option<&'a
                 .all(|child| child.node_type == "identifier"),
             // C/C++ `int j = n;`: the declarator name leads the `init_declarator`.
             "init_declarator" => index == 0,
+            // Dart `final int a = 1, b = 2;`: the first name follows the type, and each further
+            // one leads a node of its own.
+            "initialized_variable_definition" => owner.children.iter()
+                .position(|child| child.node_type == "identifier") == Some(index),
+            "initialized_identifier" => index == 0,
             // C/C++ `int i, j;`: a bare declarator is an `identifier` child of the
             // `declaration` (the type is a `primitive_type` / `type_identifier`).
             "declaration" => owner.children.get(index)
@@ -950,6 +955,28 @@ pub(crate) fn collect_unique_callables(tree: &SemanticNode) -> HashMap<(String, 
 /// routed-path analogue of python refactoring.py's `inferred_rename_pairs`). A single-letter body
 /// identifier rename (`a` -> `x`) is otherwise too weak to classify; but when the SAME (old, new)
 /// pair is evidenced by an anchored callable's parameters renaming at matching positions, the body
+/// A function and its signature are two nodes with one name (Dart). Its rename is one change, and
+/// the function is what was renamed.
+pub(crate) fn drop_renames_of_signatures(changes: &mut Vec<ChangeDraft<'_>>) {
+    let renamed = |change: &ChangeDraft<'_>| change.refactoring_kind == Some("RENAME_SYMBOL");
+    let inner: HashSet<(String, String)> = changes
+        .iter()
+        .filter(|change| renamed(change))
+        .filter_map(|change| change.old_node.zip(change.new_node))
+        .flat_map(|(old, new)| {
+            let signature = |node: &SemanticNode| {
+                let is_one = |child: &&SemanticNode| child.node_type.ends_with("_signature") && child.label == node.label;
+                node.children.iter().find(is_one).map(|child| child.id.clone())
+            };
+            signature(old).zip(signature(new))
+        })
+        .collect();
+    changes.retain(|change| {
+        !(renamed(change)
+            && change.old_node.zip(change.new_node).is_some_and(|(old, new)| inner.contains(&(old.id.clone(), new.id.clone()))))
+    });
+}
+
 /// One review event per rename (issue #57 anchors port): entity anchoring matches EVERY
 /// occurrence of a renamed identifier, and each matched occurrence otherwise promotes to its own
 /// RENAME_VARIABLE (`a`→`x` reported twice: signature + body). Keep the first per
@@ -1722,7 +1749,9 @@ fn without_inline_body(line: &str) -> &str {
 }
 
 pub(crate) fn source_line(source: &str, line: u32) -> Option<&str> {
-    source.lines().nth(line as usize)
+    let offsets = invariance_groups::recent_line_offsets(source);
+    let start = *offsets.get(line as usize)?;
+    source[start..].lines().next()
 }
 
 pub(crate) fn promote_descendant_leaf_updates_drafts<'a>(changes: &mut Vec<ChangeDraft<'a>>, matching: &[MatchPair<'_>]) {
@@ -2869,7 +2898,7 @@ pub(crate) fn subtree_has_leaf_label_delta(old_node: &SemanticNode, new_node: &S
 
 /// `include_unpaired = false` is the pre-#253 rule (id-aligned leaf label edits, or the
 /// positional fallback); `true` also counts unpaired leaves as a delta.
-fn leaf_label_delta(old_node: &SemanticNode, new_node: &SemanticNode, include_unpaired: bool) -> bool {
+pub(crate) fn leaf_label_delta(old_node: &SemanticNode, new_node: &SemanticNode, include_unpaired: bool) -> bool {
     if old_node.is_leaf() && new_node.is_leaf() {
         return old_node.label != new_node.label;
     }
