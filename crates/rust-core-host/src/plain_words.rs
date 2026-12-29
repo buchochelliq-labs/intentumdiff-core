@@ -449,6 +449,8 @@ fn places(tree: &Value, wanted: &HashSet<&str>, language: &str) -> HashMap<Strin
 /// The one short value of a key: `true` in `ssl: true`. `None` for a map or a list.
 fn sole_value(node: &Value) -> Option<String> {
     let mut at = match children(node) {
+        // YAML's `ssl:` has only its key.
+        [_] if matches!(field(node, "node_type"), "block_mapping_pair" | "flow_pair") => return None,
         [value] => value,
         [_, value] => value,
         _ => return None,
@@ -458,7 +460,8 @@ fn sole_value(node: &Value) -> Option<String> {
             [] => break,
             // `"x"` in HCL is a literal around a string around its text: the outer one is enough.
             [_] if is_value(field(at, "node_type")) && !unnamed(field(at, "node_type"), field(at, "label"), &[]) => break,
-            [only] => at = only,
+            // Only a wrapper that says nothing itself: the `5` in `[5]`, `{q = 5}` or `f(5)` is not the value.
+            [only] if is_value(field(at, "node_type")) || matches!(field(at, "node_type"), "flow_node" | "block_node" | "expression") => at = only,
             _ => return None,
         }
     }
@@ -715,6 +718,19 @@ mod tests {
         // A change of the spacing alone is not joined away.
         assert_eq!(say("Update paragraph('a\nb') -> paragraph('a b')", Some(&x), Some(&x), &tree, "markdown"),
             "Change paragraph 'a\nb' to 'a b'");
+    }
+
+    #[test]
+    fn the_value_of_a_new_key_is_not_taken_from_inside_a_list_a_map_or_a_call() {
+        let five = || n("0.1.0", "integer", "5", vec![]);
+        for (wrapper, value) in [("flow_node", Some("5")), ("expression", Some("5")), ("array", None), ("tuple", None),
+            ("flow_sequence", None), ("block_sequence", None), ("inline_table", None), ("function_call", None)] {
+            let pair = n("0", "pair", "p", vec![n("0.0", "string", "p", vec![]), n("0.1", wrapper, wrapper, vec![five()])]);
+            assert_eq!(sole_value(&pair).as_deref(), value, "{wrapper}");
+        }
+        let key = |kind| n("0", kind, "p", vec![n("0.0", "plain_scalar", "p", vec![])]);
+        assert_eq!(sole_value(&key("block_mapping_pair")), None);
+        assert_eq!(sole_value(&key("setting")).as_deref(), Some("'p'"));
     }
 
     #[test]
