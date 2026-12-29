@@ -252,6 +252,35 @@ fn an_added_or_deleted_file_is_one_change_with_its_unread_parts() {
     }
 }
 
+/// To find the end of an error takes a parser more work than the text around it. The budget for the
+/// size of the file is not enough here, and that is no reason to refuse it. A tight one is kept.
+#[test]
+#[cfg_attr(not(feature = "tier-c-wasm"), ignore = "needs staged parser wasm")]
+fn a_parser_gets_the_fuel_to_find_the_end_of_an_error() {
+    let functions: Vec<String> = (0..90).map(|n| format!("function f{n}(x) {{\n  const y = x + {n};\n  return y;\n}}\n")).collect();
+    let old = format!("function b( {{ return 2; }}\n{}", functions.concat());
+    let new = old.replace("x + 20;", "x + 99;");
+    let review = |config: &str| crate::native_wasm_single_diff("javascript", &wasm("js_ts_parser.wasm"), &old, &new, "a.js", "a.js", config, None);
+    let diff = review("{}").unwrap();
+    assert_partial(&diff);
+    assert_eq!(only_change(&diff), (83, false));
+    let budget = crate::content_fuel_budget(20_000_000, (old.len() + new.len()) as u64);
+    let used = diff["metadata"]["engine_telemetry"]["calls"][0]["fuel_consumed"].as_u64().unwrap();
+    assert!(used > budget, "the premise: {used} of {budget}");
+    assert!(review(r#"{"plugin_fuel":999999}"#).unwrap_err().contains("fuel"));
+}
+
+/// `/*/` opens a comment and does not close it. This crashed the review.
+#[test]
+#[cfg_attr(not(feature = "tier-c-wasm"), ignore = "needs staged parser wasm")]
+fn a_comment_that_starts_with_a_slash_is_read() {
+    let old = "int f(int a) {\n    return a /*/ note */ + 1;\n}\n";
+    let diff = c(old, &old.replace("a /*/ note */ + 1", "a /*/ other */ - 1"));
+    assert_eq!(diff["changes"].as_array().map(Vec::len), Some(1), "{diff:#}");
+    let diff = c(old, &old.replace("note", "other"));
+    assert_eq!(diff["completeness"], "equivalent", "{diff:#}");
+}
+
 /// The two steps that a binding calls give the review of the native chain.
 #[test]
 #[cfg_attr(not(feature = "tier-c-wasm"), ignore = "needs staged parser wasm")]

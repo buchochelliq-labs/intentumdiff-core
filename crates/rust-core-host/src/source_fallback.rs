@@ -42,10 +42,21 @@ pub(crate) fn native_error_spans(source: &str, language: &str) -> Vec<(usize, us
             return;
         }
         // As in the tree: a construct that was read whole inside the error is not part of it.
+        fn read_inside<'t>(error: tree_sitter::Node<'t>, out: &mut Vec<tree_sitter::Node<'t>>) {
+            let mut cursor = error.walk();
+            for child in error.named_children(&mut cursor) {
+                let lines = child.end_position().row + 1 - child.start_position().row;
+                if child.is_error() {
+                    read_inside(child, out);
+                } else if child.named_child_count() > 0 && lines as u64 >= crate::partial_review::WHOLE_LINES {
+                    out.push(child);
+                }
+            }
+        }
+        let mut read = Vec::new();
+        read_inside(node, &mut read);
         let mut at = node.start_byte();
-        for child in node.named_children(&mut cursor) {
-            let lines = child.end_position().row + 1 - child.start_position().row;
-            if child.is_error() || child.named_child_count() == 0 || (lines as u64) < crate::partial_review::WHOLE_LINES { continue; }
+        for child in read {
             if !blank(at, child.start_byte()) { out.push((at, child.start_byte())); }
             walk(child, source, out);
             at = child.end_byte();

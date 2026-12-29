@@ -183,7 +183,7 @@ fn style_value(text: &str) -> String {
     let text = text.trim();
     collapse(text, |before, rest| match rest.as_bytes()[0] {
         b'"' | b'\'' => string_length(rest),
-        b'/' if rest.starts_with("/*") => rest.find("*/").map_or(rest.len(), |end| end + 2),
+        b'/' if rest.starts_with("/*") => rest[2..].find("*/").map_or(rest.len(), |end| end + 4),
         // An escape can take the space after it, and a `//` comment in SCSS ends with its line.
         b'\\' => rest.len(),
         b'/' if rest.starts_with("//") => rest.len(),
@@ -277,7 +277,7 @@ fn script_literal(before: &str, rest: &str) -> usize {
         b'"' | b'\'' => string_length(rest),
         b'`' => template_length(rest),
         b'/' if rest.starts_with("//") => rest.find('\n').unwrap_or(rest.len()),
-        b'/' if rest.starts_with("/*") => rest.find("*/").map_or(rest.len(), |end| end + 2),
+        b'/' if rest.starts_with("/*") => rest[2..].find("*/").map_or(rest.len(), |end| end + 4),
         // After a value it divides. After a bracket or a keyword it may begin a regular
         // expression, and nothing after that is read.
         b'/' if before.trim_end().ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$')) && !ends_with_keyword(before) => 1,

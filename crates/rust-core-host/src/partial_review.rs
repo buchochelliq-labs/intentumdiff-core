@@ -57,6 +57,13 @@ fn is_whole(node: &Value) -> bool {
     !is_unread(node) && children(node).next().is_some() && line("end_line") + 1 >= line("start_line") + WHOLE_LINES
 }
 
+/// The whole constructs in an error, and in the errors directly inside it.
+fn read_inside(error: &Value) -> Vec<&Value> {
+    children(error).flat_map(|child| {
+        if is_unread(child) { read_inside(child) } else if is_whole(child) { vec![child] } else { Vec::new() }
+    }).collect()
+}
+
 fn children(node: &Value) -> impl Iterator<Item = &Value> {
     node["children"].as_array().into_iter().flatten()
 }
@@ -95,7 +102,7 @@ fn split(tree: &Value, source: &str, language: &str) -> Option<Side> {
         }
         let (start, end) = span_of(node, source, lines)?;
         let (mut at, before) = (start, out.len());
-        for child in children(node).filter(|child| is_whole(child)) {
+        for child in read_inside(node) {
             let (from, to) = span_of(child, source, lines)?;
             if from < at || to > end { continue; }
             out.extend(Some(trimmed(source, (at, from))).filter(|part| part.0 < part.1));
@@ -111,11 +118,10 @@ fn split(tree: &Value, source: &str, language: &str) -> Option<Side> {
         let Some(all) = node["children"].as_array_mut() else { return false };
         let mut changed = root;
         let mut kept = Vec::with_capacity(all.len());
-        for mut child in std::mem::take(all) {
+        for child in std::mem::take(all) {
             let read = if is_unread(&child) {
                 changed = true;
-                let inside = child["children"].as_array_mut().map(std::mem::take).unwrap_or_default();
-                inside.into_iter().filter(is_whole).collect()
+                read_inside(&child).into_iter().cloned().collect()
             } else if root && !is_whole(&child) { Vec::new() } else { vec![child] };
             for child in read {
                 let span = span_of(&child, source, lines).map(|span| trimmed(source, span));

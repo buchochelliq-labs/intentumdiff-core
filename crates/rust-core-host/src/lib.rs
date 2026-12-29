@@ -6412,6 +6412,11 @@ pub(crate) fn compute_commit_cross_file_changes(
     })
 }
 
+/// How much more fuel a parser gets, once, when its budget for the size of the file is not enough.
+/// The budget is made for text that the grammar knows. A parser that looks for the end of a syntax
+/// error tries many readings: one bad line above ninety small functions takes several times as much.
+const BROKEN_SYNTAX_FUEL: u64 = 8;
+
 pub(crate) fn run_python_wasm_process_pair_detailed(
     wasm_path: &str,
     old_source: &str,
@@ -6427,7 +6432,7 @@ pub(crate) fn run_python_wasm_process_pair_detailed(
     let unlimited = fuel == u64::MAX;
     let lookup = cached_parser_component(wasm_path, !unlimited)?;
     let cached = lookup.cached;
-    let (old_tree, new_tree, calls) = run_python_wasm_process_pair_with_cached_component(
+    let run = |fuel: u64| run_python_wasm_process_pair_with_cached_component(
         &cached,
         old_source,
         old_filtered_cst,
@@ -6439,7 +6444,13 @@ pub(crate) fn run_python_wasm_process_pair_detailed(
         max_output_bytes,
         language,
         None,
-    )?;
+    );
+    let (old_tree, new_tree, calls) = match run(fuel) {
+        // A deliberately tight budget is kept, as in `fuel_budget`.
+        Err(reason) if !unlimited && fuel >= 1_000_000 && commit_index_error_code(&reason) == "fuel_exceeded" =>
+            run(fuel.saturating_mul(BROKEN_SYNTAX_FUEL).min(u64::MAX - 1))?,
+        result => result?,
+    };
     Ok(WasmProcessPair {
         calls,
         old_tree: deep_trees::bounded(old_tree, old_source, language)?,
