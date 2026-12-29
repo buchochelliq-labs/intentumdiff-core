@@ -641,6 +641,30 @@ fn style_lexical_source(snippet: &str, language: &str) -> (String, Vec<(usize, u
     (String::from_utf8(cleaned).expect("comment masking preserves UTF-8"), delimiters)
 }
 
+/// The text without its comments. One between two names stays, since `a/**/b` is not `a b`.
+fn without_style_comments(snippet: &str, language: &str) -> String {
+    if !snippet.contains("/*") && !snippet.contains("//") {
+        return snippet.to_owned();
+    }
+    let (cleaned, _) = style_lexical_source(snippet, language);
+    let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '#' | ':' | '[' | ']' | '*');
+    let mut out = String::with_capacity(snippet.len());
+    let mut at = 0;
+    while let Some(found) = cleaned.as_bytes()[at..].iter().zip(&snippet.as_bytes()[at..]).position(|(a, b)| a != b) {
+        let start = at + found;
+        let rest = &snippet[start..];
+        let length = if rest.starts_with("/*") { rest.find("*/").map(|end| end + 2) } else { rest.find(['\r', '\n']) };
+        let end = start + length.unwrap_or(rest.len());
+        out.push_str(&snippet[at..start]);
+        if out.ends_with(is_name) && snippet[end..].starts_with(is_name) {
+            out.push_str(&snippet[start..end]);
+        }
+        at = end;
+    }
+    out.push_str(&snippet[at..]);
+    out
+}
+
 fn style_items_from_source(snippet: &str, parent_selector: &str, language: &str) -> Vec<StyleItem> {
     let (cleaned, delimiters) = style_lexical_source(snippet, language);
     let Some(open) = delimiters.iter().position(|(_, byte)| *byte == b'{') else { return vec![] };
@@ -1560,6 +1584,8 @@ fn enrich_path_profile_labels_scoped(
 
     if matches!(language, "css" | "scss") {
         let snippet = path_source_slice(source_lines, node);
+        let is_selector = node_type == "rule_set" || node_type.ends_with("selector") || node_type == "selectors";
+        let snippet = if is_selector { without_style_comments(&snippet, language) } else { snippet };
         if node_type == "rule_set" {
             let selector = compact_ws(snippet.split('{').next().unwrap_or(""));
             if !selector.is_empty() {

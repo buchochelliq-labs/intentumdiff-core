@@ -262,6 +262,11 @@ pub(crate) fn annotate(changes: &mut [ChangeDraft<'_>], old: &str, new: &str, la
         let (Some(a), Some(b)) = (change.old_node, change.new_node) else {
             continue;
         };
+        if change.change_type == "MODIFICATION" && a.label == b.label && crate::entity_anchors::async_differs(a, b) {
+            let (verb, place) = if b.node_type.starts_with("async_") { ("Add", "to") } else { ("Remove", "from") };
+            change.description = format!("{verb} 'async' {place} {}", crate::format_node_ref(b));
+            continue;
+        }
         if !changed(a, b, old, new, language) {
             continue;
         }
@@ -322,6 +327,14 @@ pub(crate) fn trees_equivalent(
     new: &SemanticNode,
     sources: Option<(&str, &str, &str)>,
 ) -> bool {
+    // Some parsers hash labels only, and these trees come as the parser made them. An equal hash
+    // proves nothing until the text that no node holds is in it: `final int x` had that of `int x`.
+    if let Some((a, b, language)) = sources.filter(|(_, _, language)| unparsed_text::hash_holds_labels_only(language)) {
+        let (mut old, mut new) = (old.clone(), new.clone());
+        unparsed_text::add_to_hashes(&mut old, a, language);
+        unparsed_text::add_to_hashes(&mut new, b, language);
+        return equivalent(&old, &new, sources, false);
+    }
     equivalent(old, new, sources, false)
 }
 
@@ -362,7 +375,7 @@ fn equivalent(
         // No token rules for this language: a hash that moved is explained only by a source
         // that is the same apart from its layout and comments.
         return unparsed_text::same_file(a, b, language)
-            || unread_text_is_same(old, new, (a, b, language), &dropped_tokens::Lines::of((a, b, language), separated));
+            || unread_text_is_same(old, new, (a, b, language), separated);
     }
     fn explained(
         old: &SemanticNode,
@@ -394,34 +407,45 @@ fn equivalent(
 
 /// Whether every node whose hash moved has the same text of its own. Text that a child of an
 /// equal hash covers only has to agree in the tokens that the hash leaves out.
-fn unread_text_is_same(
-    old: &SemanticNode,
-    new: &SemanticNode,
-    sources: (&str, &str, &str),
-    lines: &dropped_tokens::Lines,
-) -> bool {
-    let (a, b, language) = sources;
-    (old.structural_hash == new.structural_hash && dropped_tokens::same_below(old, new, sources, lines))
-        || (gaps(old, a)
-            .map(|gaps| unparsed_text::with_unpaired_tags(gaps, old, language))
-            .zip(gaps(new, b).map(|gaps| unparsed_text::with_unpaired_tags(gaps, new, language)))
-            .is_some_and(|(a, b)| unparsed_text::same_gaps(&a, &b, language))
-            && old
-                .children
-                .iter()
-                .zip(&new.children)
-                .all(|(a, b)| unread_text_is_same(a, b, sources, lines)))
+fn unread_text_is_same(old: &SemanticNode, new: &SemanticNode, sources: (&str, &str, &str), separated: bool) -> bool {
+    let offsets = (rust_line_offsets(sources.0), rust_line_offsets(sources.1));
+    let lines = dropped_tokens::Lines::of(sources, separated);
+    fn walk(
+        old: &SemanticNode,
+        new: &SemanticNode,
+        sources: (&str, &str, &str),
+        offsets: &(Vec<usize>, Vec<usize>),
+        lines: &dropped_tokens::Lines,
+    ) -> bool {
+        let (a, b, language) = sources;
+        let own = |node, source, offsets: &[usize]| {
+            gaps_at(node, source, offsets, &[]).map(|gaps| unparsed_text::with_unpaired_tags(gaps, node, language))
+        };
+        (old.structural_hash == new.structural_hash && dropped_tokens::same_below(old, new, sources, lines))
+            || (own(old, a, &offsets.0)
+                .zip(own(new, b, &offsets.1))
+                .is_some_and(|(a, b)| unparsed_text::same_gaps(&a, &b, language))
+                && old.children.len() == new.children.len()
+                && old.children.iter().zip(&new.children).all(|(a, b)| walk(a, b, sources, offsets, lines)))
+    }
+    walk(old, new, sources, &offsets, &lines)
 }
 
 /// Proof from the sources that two subtrees with different hashes differ only in layout or
 /// comments: parser hashes cover comments, so one inside a loop changes the loop's hash (#401).
-/// A language whose tokens are not known here gives no proof.
+/// Without token rules for the language, the text that each node owns itself has to be the same.
 pub(crate) fn only_trivia_differs(
     old: &SemanticNode,
     new: &SemanticNode,
     sources: Option<(&str, &str, &str)>,
 ) -> bool {
-    sources.is_some_and(|(_, _, language)| configured_language(language)) && separated_trees_equivalent(old, new, sources)
+    let Some((_, _, language)) = sources else { return false };
+    if configured_language(language) {
+        return separated_trees_equivalent(old, new, sources);
+    }
+    !crate::sql_spelling::applies(language)
+        && whitespace_normalized_tree_hash(old) == whitespace_normalized_tree_hash(new)
+        && sources.is_some_and(|sources| unread_text_is_same(old, new, sources, true))
 }
 
 /// A small lexical comparison, not a new language parser. Strings and escaped

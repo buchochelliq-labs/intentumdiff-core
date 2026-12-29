@@ -92,15 +92,29 @@ differs, the review reports it. The check never turns a change into "equivalent"
 
 | Language | What both files have to share |
 |---|---|
-| XML | end tags, whole tags, no attribute twice, namespaces, one declaration |
+| XML | end tags, whole tags, no attribute twice, namespaces, one declaration, no loose `<` or `>` |
 | HTML | end tags, except those that HTML makes optional (`</li>`, `</body>`); whole tags; the strings and brackets of a script |
 | CSS, SCSS | the `;` between two declarations, the block that each declaration is in, strings |
-| Makefile, Dockerfile | strings; in a Dockerfile also every `=` outside `ENV` and `LABEL` |
-| PL/SQL | strings, with `q'[...]'` |
+| Makefile, Dockerfile | strings, how each line begins (a `\` continues a line); in a Dockerfile also every `=` outside `ENV` and `LABEL` |
+| INI | how each line begins, and an indent that makes a line go on with the value above it |
+| HCL | no line break inside an attribute, and one between two; the words `in` and `if` |
+| AsciiDoc, LaTeX | an indent that makes a block of code; the lines of `verbatim` and the like |
+| PO | the quotes around each text |
+| PL/SQL, T-SQL | strings, with `q'[...]'`, and every comma |
 | MDX, Vue, Svelte, Astro | the quotes of an import, and what is inside which element |
 
 A `;` before a `}`, an order of attributes that cannot matter, and the indent of a `}` stay
 equivalent.
+
+When a review of documents or data has no change left and no proof of equivalence either, it says
+which words differ. YAML and XML are left out: they write one thing in several ways.
+
+## SQL statements that moved
+
+A statement is looked for on the other side of a script, first unchanged and then edited. Two forms
+are one statement only when both do the same to the same table, share most of their words, and each
+is the only best match of the other. Then the review reports one move and the parts that changed.
+Any other statement was added or removed.
 
 ## Comments that are not trivia
 

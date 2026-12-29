@@ -26,6 +26,8 @@ enum Text {
     /// Makefiles and Dockerfiles, whose strings are those of a shell.
     Shell,
     Oracle,
+    /// T-SQL, where `[don't]` is a name.
+    Transact,
 }
 
 /// The length of the string that *rest* starts with. One without an end is no string.
@@ -48,6 +50,16 @@ fn string_length(rest: &str, text: Text) -> Option<usize> {
         // `''` in a string is two strings here, which says the same.
         return (prefix == 0).then(|| rest[1..].find('\'').map(|end| end + 2)).flatten();
     }
+    if text == Text::Transact {
+        // `''` in a string is two strings here, which says the same.
+        let close = match rest.chars().next()? {
+            '[' => ']',
+            quote @ ('\'' | '"') => quote,
+            _ => return None,
+        };
+        let end = rest[1..].find(close)? + 2;
+        return (close != ']' || !rest[..end].contains('\n')).then_some(end);
+    }
     let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\'') || (*c == '`' && text == Text::Script))?;
     let mut escaped = false;
     for (at, c) in rest.char_indices().skip(1) {
@@ -68,10 +80,10 @@ fn comment_length(rest: &str, before: &str, text: Text, in_parentheses: bool) ->
     let starts_line = || before.rsplit('\n').next().is_some_and(|line| line.trim().is_empty());
     match text {
         Text::Shell => (rest.starts_with('#') && (starts_line() || before.ends_with([' ', '\t']))).then(line)?,
-        Text::Oracle if rest.starts_with("--") => line(),
+        Text::Oracle | Text::Transact if rest.starts_with("--") => line(),
         // The `//` of a URL is no comment: `url(http://a)`.
         Text::Script | Text::Style if rest.starts_with("//") && !in_parentheses && !before.ends_with(':') => line(),
-        Text::Script | Text::Style | Text::Oracle if rest.starts_with("/*") => {
+        Text::Script | Text::Style | Text::Oracle | Text::Transact if rest.starts_with("/*") => {
             Some(rest[2..].find("*/").map_or(rest.len(), |end| end + 4))
         }
         _ => None,
@@ -231,6 +243,161 @@ fn tag_length(rest: &str, is_xml: bool) -> (usize, bool) {
     (end, is_whole && names.len() == count)
 }
 
+/// The lines of a file, each with its place. One that ends in a `\` goes on in the next line.
+fn logical_lines(source: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut at = 0;
+    for line in source.split_inclusive('\n') {
+        at += line.len();
+        if !line.trim_end().ends_with('\\') {
+            out.push((start, &source[start..at]));
+            start = at;
+        }
+    }
+    if start < source.len() {
+        out.push((start, &source[start..]));
+    }
+    out
+}
+
+/// How each line begins, where a line is a statement: `ARG A` over two lines is an error.
+fn line_starts(source: &str, language: &str, out: &mut Vec<Mark>) {
+    let first_word = |line: &str| {
+        let end = line.find(|c: char| c.is_whitespace() || matches!(c, '=' | ':')).unwrap_or(line.len());
+        line[..end.max(line.chars().next().map_or(0, char::len_utf8))].to_owned()
+    };
+    // The indent of the last `name = value`, which a line with a larger one goes on with.
+    let mut entry: Option<usize> = None;
+    for (at, line) in logical_lines(source) {
+        let text = line.trim();
+        let is_comment = text.starts_with('#') || (language == "ini" && text.starts_with(';'));
+        if text.is_empty() || is_comment || text == "{" {
+            continue;
+        }
+        let word = first_word(text);
+        let says = match language {
+            // `FROM a AS b` has names in fixed places.
+            "dockerfile" if word.eq_ignore_ascii_case("FROM") => text.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase(),
+            "dockerfile" => word.to_uppercase(),
+            // Only a tab at the start of a line makes it one of a recipe.
+            "make" | "makefile" if line.starts_with('\t') => format!("\t{word}"),
+            _ => word,
+        };
+        if language == "ini" {
+            let indent = line.len() - line.trim_start().len();
+            let is_entry = text.contains(['=', ':']) && !text.starts_with('[');
+            if is_entry && entry.is_some_and(|last| indent > last) {
+                out.push(Mark { says: format!("  {says}"), at });
+            } else {
+                entry = is_entry.then_some(indent);
+            }
+        }
+        out.push(Mark { says, at });
+    }
+}
+
+/// The lines of an HCL file that a line break or its absence breaks: `a` and `= 1` on two lines,
+/// `a = 1 b = 2` on one. Inside `(` and `[` a line break says nothing.
+fn broken_hcl_lines(source: &str, out: &mut Vec<Mark>) {
+    let mut depth = 0i32;
+    let mut heredoc: Option<String> = None;
+    let mut start = 0;
+    for line in source.split_inclusive('\n') {
+        let at = start;
+        start += line.len();
+        let text = line.trim();
+        if let Some(end) = &heredoc {
+            if text == end {
+                heredoc = None;
+            }
+            continue;
+        }
+        // Without its strings and its comment, `a = "b"` is `a = ""`.
+        let mut code = String::new();
+        let mut rest = text;
+        while let Some(first) = rest.chars().next() {
+            if first == '#' || rest.starts_with("//") || rest.starts_with("/*") {
+                break;
+            }
+            let length = string_length(rest, Text::Style);
+            code.push_str(if length.is_some() { "\"\"" } else { &rest[..first.len_utf8()] });
+            rest = &rest[length.unwrap_or(first.len_utf8())..];
+        }
+        let code = code.trim();
+        let was_open = depth > 0;
+        depth += code.matches(['(', '[']).count() as i32 - code.matches([')', ']']).count() as i32;
+        if let Some((_, name)) = code.split_once("<<") {
+            heredoc = Some(name.trim_start_matches('-').trim().to_owned()).filter(|name| !name.is_empty());
+        }
+        // `[for a in b : a]`, whose words no node shows.
+        out.extend(code.split_whitespace().filter(|word| matches!(*word, "in" | "if")).map(|word| Mark { says: word.to_owned(), at }));
+        if was_open || code.is_empty() || code.starts_with("*") {
+            continue;
+        }
+        let is_word = |word: &str| word.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '"'));
+        // `a = 1 b = 2`: the word before an `=` starts a line, an object or the item of one.
+        let words: Vec<&str> = code.split_whitespace().collect();
+        let is_joined = words.windows(3).any(|three| {
+            three[2] == "=" && is_word(three[1]) && !three[0].ends_with(['{', ',', '(', '=', ':', '?', '&', '|'])
+        });
+        let is_split = code.starts_with('=') || code.starts_with('{') || code.ends_with('=') || !code.contains(['=', '{', '}', ')', ']', ':']);
+        // A block that goes on in the next line has its first line for itself, and its last one too.
+        let is_crowded = code.split_once('{').is_some_and(|(_, rest)| !rest.is_empty() && !rest.contains('}'))
+            || code.strip_prefix('}').is_some_and(|rest| rest.trim_start().starts_with(|c: char| c == '}' || c.is_alphanumeric()));
+        if is_joined || is_split || is_crowded || (code.len() > 1 && code.ends_with('}') && !code.contains('{') && !code.starts_with('}')) {
+            out.push(Mark { says: text.to_owned(), at });
+        }
+    }
+}
+
+/// The lines of a document that are shown as they are typed because of where they stand.
+fn literal_lines(source: &str, language: &str, out: &mut Vec<Mark>) {
+    const VERBATIM: &[&str] = &["verbatim", "Verbatim", "lstlisting", "minted", "alltt"];
+    let mut start = 0;
+    let mut is_after_blank = true;
+    let mut open: Option<String> = None;
+    for line in source.split_inclusive('\n') {
+        let (at, text) = (start, line.trim_end());
+        start += line.len();
+        if language == "asciidoc" {
+            // An indent at the start of a paragraph makes a block of code, but not of a list.
+            let item = text.trim_start();
+            // `* a` and `.. a` are items, and `.A` is a title.
+            let marker = item.trim_start_matches(['*', '-', '.']);
+            let is_item = (marker.len() < item.len() && marker.starts_with([' ', '\t'])) || item.starts_with(['|', '+']) || item.starts_with(|c: char| c.is_ascii_digit()) || item.contains("::");
+            // These say what they do only at the start of a line.
+            let is_directive = ["=", "include::", "ifdef::", "ifndef::", "endif::", "[", "----", "...."].iter().any(|mark| item.starts_with(mark));
+            if item.len() < text.len() && (is_directive || (is_after_blank && !is_item)) {
+                out.push(Mark { says: format!(" {item}"), at });
+            }
+            is_after_blank = item.is_empty();
+            continue;
+        }
+        if open.as_ref().is_some_and(|name| text.contains(&format!("\\end{{{name}"))) {
+            open = None;
+        } else if open.is_some() {
+            out.push(Mark { says: text.to_owned(), at });
+        } else {
+            open = VERBATIM.iter().find(|name| text.contains(&format!("\\begin{{{name}"))).map(|name| (*name).to_owned());
+        }
+    }
+}
+
+/// The entries of a PO file whose text is not in quotes.
+fn open_messages(source: &str, out: &mut Vec<Mark>) {
+    let mut start = 0;
+    for line in source.split_inclusive('\n') {
+        let text = line.trim();
+        let quoted = text.find('"').map(|open| &text[open..]);
+        let is_whole = quoted.is_some_and(|text| text.len() > 1 && text.ends_with('"'));
+        if !text.is_empty() && !text.starts_with('#') && !is_whole {
+            out.push(Mark { says: text.to_owned(), at: start });
+        }
+        start += line.len();
+    }
+}
+
 /// The end tags of a page or an XML document, the tags that are broken, and the names of XML.
 fn tags(source: &str, is_xml: bool, out: &mut Vec<Mark>) {
     let mut at = 0;
@@ -243,6 +410,9 @@ fn tags(source: &str, is_xml: bool, out: &mut Vec<Mark>) {
             continue;
         }
         let after = rest[1..].trim_start_matches(['/', '?']);
+        if is_xml && !after.starts_with(|c: char| c.is_alphabetic() || matches!(c, '_' | '!')) {
+            out.push(Mark { says: "<".to_owned(), at }); // XML writes `&lt;` for a sign in a text.
+        }
         if after.len() + 2 < rest.len() || !after.starts_with(|c: char| c.is_alphabetic() || c == '_') {
             at += 1; // `a < b`, `<!DOCTYPE html>`
             continue;
@@ -266,12 +436,13 @@ fn tags(source: &str, is_xml: bool, out: &mut Vec<Mark>) {
             out.push(Mark { says: format!("</{name}>"), at });
         }
         if is_xml && !is_end {
+            let element = &name;
             // The name of a namespace is a value that no node shows.
             for (start, _) in tag.match_indices("xmlns") {
                 let namespace = tag[start..].split_once('=').and_then(|(name, value)| {
                     let value = value.trim_start();
                     let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-                    Some(format!("{}=\"{}\"", name.trim_end(), value[1..].split(quote).next()?))
+                    Some(format!("<{element} {}=\"{}\"", name.trim_end(), value[1..].split(quote).next()?))
                 });
                 out.extend(namespace.map(|says| Mark { says, at: at + start }));
             }
@@ -289,6 +460,15 @@ fn tags(source: &str, is_xml: bool, out: &mut Vec<Mark>) {
                 strings(&body[..end], at, text, |sign, _| is_script && "()[]{}".contains(sign), out);
             }
             at += end;
+        }
+    }
+    if is_xml {
+        // Only comments stand after the last tag.
+        let end = source.rfind('>').map_or(0, |end| end + 1);
+        let end = if source[..end].ends_with(">>") { end - 1 } else { end };
+        let rest = source[end..].trim();
+        if !rest.is_empty() && !rest.starts_with('<') {
+            out.push(Mark { says: rest.to_owned(), at: end });
         }
     }
 }
@@ -317,7 +497,19 @@ fn marks(source: &str, language: &str) -> Vec<Mark> {
     match language {
         "html" | "xml" => tags(source, language == "xml", &mut out),
         "css" | "scss" => strings(source, 0, Text::Style, |_, _| false, &mut out),
-        "make" | "makefile" => makefile_strings(source, &mut out),
+        "make" | "makefile" => {
+            makefile_strings(source, &mut out);
+            line_starts(source, language, &mut out);
+        }
+        "ini" => line_starts(source, language, &mut out),
+        "hcl" | "terraform" => broken_hcl_lines(source, &mut out),
+        "asciidoc" | "latex" => literal_lines(source, language, &mut out),
+        "po" => open_messages(source, &mut out),
+        "puppet" => out.extend(
+            crate::unparsed_text::words(source, language).into_iter().filter(|word| matches!(*word, "and" | "or" | "in"))
+                .map(|word| Mark { says: word.to_owned(), at: word.as_ptr() as usize - source.as_ptr() as usize }),
+        ),
+        "tsql" => strings(source, 0, Text::Transact, |sign, _| sign == ',', &mut out),
         "dockerfile" => {
             // `ENV A b` is `ENV A=b`, and nowhere else is a sign without a meaning.
             let sets_name = |at: usize| {
@@ -325,8 +517,9 @@ fn marks(source: &str, language: &str) -> Vec<Mark> {
                 word.is_some_and(|word| ["ENV", "LABEL"].iter().any(|known| known.eq_ignore_ascii_case(word)))
             };
             strings(source, 0, Text::Shell, |sign, at| sign == '=' && !sets_name(at), &mut out);
+            line_starts(source, language, &mut out);
         }
-        "plsql" => strings(source, 0, Text::Oracle, |_, _| false, &mut out),
+        "plsql" => strings(source, 0, Text::Oracle, |sign, _| sign == ',', &mut out),
         "mdx" | "vue" | "svelte" | "astro" => open_quotes(source, &mut out),
         _ => {}
     }
@@ -363,6 +556,39 @@ fn node_at<'a>(tree: &'a SemanticNode, source: &str, at: usize) -> &'a SemanticN
         node = child;
     }
     node
+}
+
+/// For a review that has no change and no proof either: says which words differ.
+pub(crate) fn report_words<'a>(
+    changes: &mut Vec<ChangeDraft<'a>>,
+    (old_tree, new_tree): (&'a SemanticNode, &'a SemanticNode),
+    (old_source, new_source, language): (&str, &str, &str),
+) -> bool {
+    // YAML writes the same data in two ways, `- a` and `[a]`, so its words are no evidence.
+    if !crate::sibling_order::applies(language) || language == "yaml" {
+        return false;
+    }
+    let Some((gone, come, old_at, new_at)) = crate::unparsed_text::edited_words(old_source, new_source, language) else {
+        return false;
+    };
+    let nodes = (node_at(old_tree, old_source, old_at), node_at(new_tree, new_source, new_at));
+    let description = describe_edit(&gone, &come, if gone.is_empty() { nodes.1 } else { nodes.0 });
+    changes.push(change(nodes, description));
+    true
+}
+
+fn change<'a>((old, new): (&'a SemanticNode, &'a SemanticNode), description: String) -> ChangeDraft<'a> {
+    ChangeDraft {
+        change_type: "MODIFICATION",
+        old_node: Some(old),
+        new_node: Some(new),
+        description,
+        old_index: None,
+        new_index: None,
+        confidence: 0.85,
+        refactoring_kind: None,
+        text_diff: None,
+    }
 }
 
 /// Adds a change when the files differ in a mark. True when they do.
@@ -412,17 +638,7 @@ pub(crate) fn report<'a>(
     } else {
         return false;
     };
-    changes.push(ChangeDraft {
-        change_type: "MODIFICATION",
-        old_node: Some(places.0),
-        new_node: Some(places.1),
-        description,
-        old_index: None,
-        new_index: None,
-        confidence: 0.85,
-        refactoring_kind: None,
-        text_diff: None,
-    });
+    changes.push(change(places, description));
     true
 }
 

@@ -166,7 +166,7 @@ fn prose(source: &str) -> String {
 
 /// Languages whose parsers hash the labels of their nodes and nothing else, so an equal hash does
 /// not say that the text is the same.
-fn hash_holds_labels_only(language: &str) -> bool {
+pub(crate) fn hash_holds_labels_only(language: &str) -> bool {
     matches!(
         language,
         "asm" | "assemblyscript" | "clojure" | "dart" | "delphi" | "dockerfile" | "elixir"
@@ -293,8 +293,30 @@ pub(crate) fn add_to_hashes(tree: &mut SemanticNode, source: &str, language: &st
 
 /// The words of the text, without its layout and comments. A string that closes on its line is
 /// one word, and so is a character that is not part of a name.
-fn words<'a>(source: &'a str, language: &str) -> Vec<&'a str> {
+pub(crate) fn words<'a>(source: &'a str, language: &str) -> Vec<&'a str> {
     split(source, language, |word| is_optional(word, language))
+}
+
+/// The text without its comments, and with one space for each run of white space.
+pub(crate) fn without_comments(source: &str, language: &str) -> String {
+    split(source, language, |_| false).join(" ")
+}
+
+/// The words that differ between two files, with the place of the first one in each. `None` when
+/// only their layout, their comments or optional signs do.
+pub(crate) fn edited_words(old: &str, new: &str, language: &str) -> Option<(Vec<String>, Vec<String>, usize, usize)> {
+    let (a, b) = (words(old, language), words(new, language));
+    let (head, tail) = common_ends(&a, &b);
+    let (gone, come) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
+    if gone.is_empty() && come.is_empty() {
+        return None;
+    }
+    // Each word is a part of its source.
+    let place = |source: &str, words: &[&str]| {
+        words.get(head).or(words.last()).map_or(0, |word| word.as_ptr() as usize - source.as_ptr() as usize)
+    };
+    let owned = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
+    Some((owned(gone), owned(come), place(old, &a), place(new, &b)))
 }
 
 /// Whether two texts agree in their commas, apart from one after a last item. [`words`] passes over
@@ -342,8 +364,13 @@ fn split<'a>(source: &'a str, language: &str, is_optional: impl Fn(&str) -> bool
                     .next()
             })
             .flatten();
-        let len = if let Some(len) = comment {
+        // A `\` at the end of a line of a Dockerfile only continues it.
+        let continued = (first == '\\' && language == "dockerfile")
+            .then(|| rest[1..].find('\n').filter(|end| rest[1..1 + end].trim().is_empty()).map(|end| end + 1))
+            .flatten();
+        let len = if let Some(len) = comment.or(continued) {
             rest = &rest[len..];
+            after_text = after_text && comment.is_some();
             continue;
         } else if matches!(first, '"' | '\'' | '`') {
             string_length(rest, first).unwrap_or(1)
@@ -368,6 +395,26 @@ fn split<'a>(source: &'a str, language: &str, is_optional: impl Fn(&str) -> bool
             }
             at += 1;
         }
+    }
+    out
+}
+
+/// The text on one line, without its comments, spaced as a formatter would: `[a, b(c)]`.
+pub(crate) fn on_one_line(source: &str, language: &str) -> String {
+    let words = split(source, language, |_| false);
+    let start = |word: &str| word.as_ptr() as usize - source.as_ptr() as usize;
+    let mut out = String::new();
+    for (at, word) in words.iter().enumerate() {
+        let next = words.get(at + 1);
+        if *word == "," && next.is_some_and(|next| matches!(*next, ")" | "]" | "}")) {
+            continue;
+        }
+        let touches = at.checked_sub(1).is_none_or(|before| start(words[before]) + words[before].len() == start(word));
+        let in_bracket = out.ends_with(['(', '[', '{']) || matches!(*word, ")" | "]" | "}" | "," | ";");
+        if !in_bracket && (!touches || out.ends_with(',')) {
+            out.push(' ');
+        }
+        out.push_str(word);
     }
     out
 }
@@ -405,7 +452,8 @@ fn string_length(rest: &str, quote: char) -> Option<usize> {
     None
 }
 
-/// The words, joined: a space between two that touch elsewhere is layout too.
+/// The words, joined: a space between two that touch elsewhere is layout too. Two names cannot
+/// touch.
 fn text(source: &str, language: &str) -> String {
     let words = words(source, language);
     let spelled = |(at, word): (usize, &&str)| {
@@ -415,7 +463,16 @@ fn text(source: &str, language: &str) -> String {
         }
         one_spelling(word, language).into_owned()
     };
-    words.iter().enumerate().map(spelled).collect()
+    let is_name = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = String::new();
+    for spelled in words.iter().enumerate().map(spelled) {
+        // `ARG A` is not `ARGA`.
+        if out.ends_with(is_name) && spelled.starts_with(is_name) {
+            out.push(' ');
+        }
+        out.push_str(&spelled);
+    }
+    out
 }
 
 pub(crate) fn same(old: &str, new: &str, language: &str) -> bool {
@@ -507,6 +564,7 @@ pub(crate) fn describe_edit(old: &[String], new: &[String], node: &SemanticNode)
         format!("{}('{}')", node.node_type, cut(&node.label, 0, LONGEST))
     };
     match (gone.is_empty(), added.is_empty()) {
+        (true, true) => format!("Change the white space in {place}"),
         (false, true) => format!("Remove '{gone}' from {place}"),
         (true, false) => format!("Add '{added}' to {place}"),
         _ => format!("Change '{gone}' to '{added}' in {place}"),

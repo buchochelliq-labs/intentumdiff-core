@@ -57,9 +57,15 @@ impl Fingerprints {
             hash.update(text.as_bytes());
         };
         part(&node.node_type);
+        if let Some(own) = xml_spelling(node, file) {
+            own.iter().for_each(|text| part(text));
+            node.children.iter().for_each(|child| part(self.get(child)));
+            self.0.insert(node.id.clone(), format!("{:x}", hash.finalize()));
+            return;
+        }
         let spelling = spelling(node, parent, file);
         part(&spelling.map(|same| same(&node.label)).unwrap_or_else(|| node.label.clone()));
-        let is_attribute = matches!(node.node_type.as_str(), "attribute" | "jsx_attribute");
+        let is_attribute = file.language != "hcl" && matches!(node.node_type.as_str(), "attribute" | "jsx_attribute");
         let own = (!is_attribute && (spelling.is_some() || !node.children.is_empty()))
             .then(|| gaps_at(node, file.source, &file.lines, &[]))
             .flatten();
@@ -75,6 +81,7 @@ impl Fingerprints {
                 for gap in &gaps {
                     match spelling {
                         Some(same) if one => part(&same(gap)),
+                        _ if file.language == "hcl" => part(&crate::unparsed_text::without_comments(gap, "hcl")),
                         _ if in_tag => part(&same_text_key(gap).replace(" />", "/>").replace(" >", ">")),
                         _ => part(gap),
                     }
@@ -86,6 +93,39 @@ impl Fingerprints {
         }
         self.0.insert(node.id.clone(), format!("{:x}", hash.finalize()));
     }
+}
+
+/// What an XML element or attribute owns itself. XML reads `a='1'` and `a = "1"` as one, and
+/// `<a/>` and `<a></a>`. Text and values are compared exactly.
+fn xml_spelling(node: &SemanticNode, file: &File) -> Option<Vec<String>> {
+    if file.language != "xml" {
+        return None;
+    }
+    if node.node_type == "attribute" && node.children.is_empty() {
+        let (start, end) = crate::opaque_payload::span_at(node, file.source, &file.lines)?;
+        let (name, value) = file.source.get(start..end)?.split_once('=')?;
+        let value = value.trim();
+        let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let value = value[1..].strip_suffix(quote).filter(|value| !value.contains(quote))?;
+        return Some(vec![name.trim().to_owned(), value.to_owned()]);
+    }
+    if node.node_type != "element" {
+        return None;
+    }
+    // Its attributes are nodes, so the first `>` ends the start tag.
+    let mut gaps = gaps_at(node, file.source, &file.lines, &[])?;
+    let name = gaps[0].strip_prefix('<')?;
+    let name = name[..name.find(|c: char| is_space(c) || matches!(c, '/' | '>')).unwrap_or(name.len())].to_owned();
+    let tag = gaps.iter().position(|gap| gap.contains('>'))?;
+    for (at, gap) in gaps.iter_mut().enumerate().take(tag + 1) {
+        let end = if at == tag { gap.find('>')? + 1 } else { gap.len() };
+        let (head, rest) = (same_text_key(&gap[..end]), gap[end..].to_owned());
+        *gap = match head.strip_suffix("/>") {
+            Some(head) if at == tag => format!("{}></{name}>{rest}", head.trim_end()),
+            _ => format!("{}{rest}", head.replace(" >", ">")),
+        };
+    }
+    Some(gaps)
 }
 
 /// How the text of this node is spelled when its layout is left out. `None`: it has none.
@@ -409,7 +449,7 @@ fn without_script_layout(source: &str, language: &str) -> String {
 /// order of attributes that does not matter, the spelling of the old one.
 pub(crate) fn adopt_old_spelling(old: &SemanticNode, new: &mut SemanticNode, old_source: &str, new_source: &str, language: &str) {
     let component = matches!(language, "vue" | "svelte" | "astro");
-    let known = component || attribute_order::has_ordered(new, language) || matches!(language, "css" | "scss" | "html" | "markdown" | "mdx");
+    let known = component || attribute_order::has_ordered(new, language) || matches!(language, "css" | "scss" | "html" | "xml" | "hcl" | "markdown" | "mdx");
     if !known || old_source == new_source || old.structural_hash == new.structural_hash {
         return;
     }
