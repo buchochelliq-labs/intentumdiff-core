@@ -135,6 +135,18 @@ fn what_a_declaration_does_not_explain_keeps_its_words() {
 }
 
 #[test]
+fn a_space_beside_the_difference_is_an_edit_of_its_own() {
+    let differs = |old: &str, new: &str| crate::declaration_words::difference((old, 0..old.len()), (new, 0..new.len()))
+        .map(|(a, b)| (old[a].to_owned(), new[b].to_owned()));
+    let found = |a: &str, b: &str| Some((a.to_owned(), b.to_owned()));
+    assert_eq!(differs("String s = \"a b\";", "Object s = \"a b\";"), found("String", "Object"));
+    // Naming the type alone would hide the text that changed too.
+    assert_eq!(differs("String s = \"a b\";", "Object s = \"a  b\";"), None);
+    assert_eq!(differs("static make()", "make()"), found("static", ""));
+    assert_eq!(differs("a  b", "a b"), None);
+}
+
+#[test]
 fn a_function_without_a_name_is_not_called_by_its_return_type() {
     // Go's `func(n int) int { ... }` has the label `int`.
     let go = "package p\n\nfunc Outer() {\n\tf := func(n int) int { return n + 1 }\n\tf(2)\n}\n";

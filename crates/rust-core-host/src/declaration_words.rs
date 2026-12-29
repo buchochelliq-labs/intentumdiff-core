@@ -149,6 +149,9 @@ fn tokens(source: &str, within: Range<usize>) -> Vec<Range<usize>> {
 }
 
 /// The part of each side that differs: from the first token that does to the last.
+///
+/// `None` when the text around it is not the same to the letter. Tokens leave out the spaces, and
+/// a space can be an edit of its own: `"a b"` to `"a  b"` beside a new type.
 fn difference(old: (&str, Range<usize>), new: (&str, Range<usize>)) -> Option<(Range<usize>, Range<usize>)> {
     let (a, b) = (tokens(old.0, old.1.clone()), tokens(new.0, new.1.clone()));
     let same = |x: &Range<usize>, y: &Range<usize>| old.0[x.clone()] == new.0[y.clone()];
@@ -166,7 +169,12 @@ fn difference(old: (&str, Range<usize>), new: (&str, Range<usize>)) -> Option<(R
         [first, .., last] => first.start..last.end,
         [only] => only.clone(),
     };
-    Some((part(&a, &old.1), part(&b, &new.1)))
+    let (x, y) = (part(&a, &old.1), part(&b, &new.1));
+    // Next to the difference itself a space comes and goes with a word, as in `static make`.
+    let before = |source: &str, whole: &Range<usize>, at: &Range<usize>| source[whole.start..at.start].trim_end().to_owned();
+    let after = |source: &str, whole: &Range<usize>, at: &Range<usize>| source[at.end..whole.end].trim_start().to_owned();
+    (before(old.0, &old.1, &x) == before(new.0, &new.1, &y) && after(old.0, &old.1, &x) == after(new.0, &new.1, &y))
+        .then_some((x, y))
 }
 
 fn holds(outer: &Range<usize>, inner: &Range<usize>) -> bool {
