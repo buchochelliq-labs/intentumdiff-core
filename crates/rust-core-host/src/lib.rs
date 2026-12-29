@@ -9,6 +9,7 @@ mod operator_tokens;
 mod atx_heading;
 mod markdown_code_block;
 mod opaque_payload;
+mod dropped_tokens;
 mod unparsed_text;
 mod python_literals;
 #[cfg(all(test, feature = "tier-c-wasm"))]
@@ -1612,6 +1613,9 @@ fn finalize_review_impl(
     // #274: CommonMark code blocks compare by rendered content + info string, not form.
     markdown_code_block::normalize_code_blocks(&mut old_tree, old_source, language);
     markdown_code_block::normalize_code_blocks(&mut new_tree, new_source, language);
+
+    // A hash leaves out the tokens without a name; nodes that differ only in one must not be equal.
+    dropped_tokens::separate(&mut old_tree, &mut new_tree, old_source, new_source, language);
 
     // #397: comments that instruct a tool, such as `//go:build`, are not in the parser's tree.
     directives::insert_changed(&mut old_tree, &mut new_tree, old_source, new_source, language);
@@ -3558,7 +3562,9 @@ fn diff_python_sources_final_impl(
         })?;
         let old_cst_nodes = count_cst_nodes(&old_filtered);
         let new_cst_nodes = count_cst_nodes(&new_filtered);
-        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python") {
+        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python")
+            && live_server::python_same_tokens(old_source, new_source)
+        {
             if certified_product {
                 return Err(
                     STYLE_ONLY_NOT_CERTIFIED.to_owned(),
@@ -3648,7 +3654,9 @@ fn diff_python_sources_final_impl(
         })?;
         let old_cst_nodes = count_cst_nodes_json(&old_filtered)?;
         let new_cst_nodes = count_cst_nodes_json(&new_filtered)?;
-        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python") {
+        if old_hash == new_hash && directives::unchanged(old_source, new_source, "python")
+            && live_server::python_same_tokens(old_source, new_source)
+        {
             if certified_product {
                 return Err(
                     STYLE_ONLY_NOT_CERTIFIED.to_owned(),
@@ -3763,6 +3771,7 @@ fn diff_python_sources_final_impl(
     // `enrich_tree_facts` derives from the NORMALISED tree, which is parser-independent, and
     // merges without overwriting — the pre-pruning CST pass still wins every key it computed.
     probe.measure("rust_semantic_facts_enrich", || {
+        dropped_tokens::separate(&mut old_tree, &mut new_tree, old_source, new_source, "python");
         directives::insert_changed(&mut old_tree, &mut new_tree, old_source, new_source, "python");
         enrich_tree_facts(&mut old_tree);
         enrich_tree_facts(&mut new_tree);
