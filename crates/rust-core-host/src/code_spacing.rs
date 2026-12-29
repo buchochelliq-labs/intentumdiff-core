@@ -95,8 +95,15 @@ impl<'a> Reader<'a> {
         &self.source[self.at..]
     }
 
-    fn line_start(&self) -> usize {
-        self.source[..self.at].rfind('\n').map_or(0, |at| at + 1)
+    /// Whether a line starts here. It looks at one character, so that a long line costs no more.
+    fn starts_line(&self) -> bool {
+        self.at == 0 || self.source[..self.at].ends_with(['\n', '\r'])
+    }
+
+    /// Whether only blanks stand before this place in its line.
+    fn starts_statement(&self) -> bool {
+        let before = self.source[..self.at].trim_end_matches([' ', '\t']);
+        before.is_empty() || before.ends_with(['\n', '\r'])
     }
 
     fn to_line_end(&mut self) {
@@ -124,7 +131,7 @@ impl<'a> Reader<'a> {
             if matches!(first, ' ' | '\t') {
                 let len = rest.len() - rest.trim_start_matches([' ', '\t']).len();
                 let ends_line = rest[len..].is_empty() || rest[len..].starts_with(['\n', '\r']);
-                if self.at > self.line_start() && !ends_line && &rest[..len] != " " {
+                if !self.starts_line() && !ends_line && &rest[..len] != " " {
                     self.runs.push(self.at..self.at + len);
                 }
                 self.at += len;
@@ -156,8 +163,8 @@ impl<'a> Reader<'a> {
                 self.at += first.len_utf8();
                 continue;
             }
-            let is_text_line = self.source[self.line_start()..self.at].trim().is_empty()
-                && self.rules.text_lines.iter().any(|known| known.eq_ignore_ascii_case(&rest[..word]));
+            let is_text_line = self.rules.text_lines.iter().any(|known| known.eq_ignore_ascii_case(&rest[..word]))
+                && self.starts_statement();
             if is_text_line {
                 self.to_line_end();
                 // It could be a name after all, and start a text that goes on in the next line.
@@ -197,7 +204,7 @@ impl<'a> Reader<'a> {
             }
             return Some(true);
         }
-        let full_line = (self.language == "abap" && rest.starts_with('*') && self.at == self.line_start())
+        let full_line = (self.language == "abap" && rest.starts_with('*') && self.starts_line())
             || (self.at == 0 && rest.starts_with("#!"));
         if full_line {
             self.to_line_end();
@@ -232,12 +239,13 @@ impl<'a> Reader<'a> {
                 Some((open, end)) if rest.starts_with(open) => {
                     self.at += open.len();
                     let known = self.runs.len();
-                    self.code(Some(end))?;
+                    let read = self.code(Some(end));
                     if self.language != "abap" {
                         // The hashes compare such a string as one word. In Visual Basic there is
                         // text after a colon (`{day:yyyy  MM}`), in which `'` is no comment.
                         self.runs.truncate(known);
                     }
+                    read?;
                     let code = &rest[..rest.len() - self.rest().len()];
                     if self.language == "vbnet" && code.contains(['\'', '\n']) {
                         return None;
@@ -272,8 +280,18 @@ impl Spacing<'_> {
         if !node.label.contains("  ") && !node.label.contains('\t') {
             return None;
         }
+        // Some parsers place a node at its name only, so its label can lie elsewhere in its lines.
+        let own = crate::opaque_payload::span_at(node, self.source, &self.lines)
+            .filter(|(from, to)| self.source[*from..*to].contains(node.label.as_str()));
+        if let Some((from, to)) = own {
+            return self.label_in(node, from, to);
+        }
         let from = *self.lines.get(node.position.start_line as usize)?;
         let to = self.lines.get(node.position.end_line as usize + 1).copied().unwrap_or(self.source.len());
+        self.label_in(node, from, to)
+    }
+
+    fn label_in(&self, node: &SemanticNode, from: usize, to: usize) -> Option<String> {
         let mut found = None;
         let mut next = from;
         while let Some(at) = self.source.get(next..to)?.find(node.label.as_str()) {
@@ -370,6 +388,15 @@ mod tests {
         }
     }
 
+    /// Each word used to look for the start of its line: 1 MB of one line took 26 seconds.
+    #[test]
+    fn a_long_line_is_read_in_one_pass() {
+        let source = "int a  = b ;".repeat(100_000);
+        let start = std::time::Instant::now();
+        assert_eq!(runs(&source, "java").len(), 100_000);
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    }
+
     #[test]
     fn nothing_is_known_after_what_cannot_be_read() {
         for (language, source, expected) in [
@@ -382,6 +409,9 @@ mod tests {
             ("vbnet", "a  = <b>c  d</b>", "a  = <b>c  d</b>"),
             ("vbnet", "a  $\"{b:h'h'}  c\"  & d", "a~$\"{b:h'h'}  c\"  & d"),
             ("vbnet", "a  \"b \u{201d} c  d", "a~\"b \u{201d} c  d"),
+            ("vbnet", "a  $\"{d:MM  dd'h'}\"  & b", "a~$\"{d:MM  dd'h'}\"  & b"),
+            ("kotlin", "a  \"${b  c", "a~\"${b  c"),
+            ("proto", "a  b\r  c  d", "a~b\r  c~d"),
             // Languages without rules here: spaces can be text (a command, a column, a layout).
             ("dockerfile", "RUN a  b", "RUN a  b"),
             ("haskell", "let  a = 1", "let  a = 1"),
