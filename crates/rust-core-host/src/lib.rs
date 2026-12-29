@@ -8,6 +8,9 @@ mod incomplete_input_source_tests;
 mod operator_tokens;
 mod atx_heading;
 mod markdown_code_block;
+mod attribute_order;
+mod layout_spelling;
+mod significant_space;
 mod opaque_payload;
 mod unparsed_text;
 mod python_literals;
@@ -1612,6 +1615,8 @@ fn finalize_review_impl(
     // #274: CommonMark code blocks compare by rendered content + info string, not form.
     markdown_code_block::normalize_code_blocks(&mut old_tree, old_source, language);
     markdown_code_block::normalize_code_blocks(&mut new_tree, new_source, language);
+    // Layout inside a label, and an order of attributes that cannot matter, are no change.
+    layout_spelling::adopt_old_spelling(&old_tree, &mut new_tree, old_source, new_source, language);
 
     // #397: comments that instruct a tool, such as `//go:build`, are not in the parser's tree.
     directives::insert_changed(&mut old_tree, &mut new_tree, old_source, new_source, language);
@@ -1768,6 +1773,9 @@ fn finalize_review_impl(
         language,
         &matching,
     );
+    // An order of attributes that can matter is reported, whatever else changed.
+    attribute_order::report_reorders(&mut drafts, &old_tree, &new_tree, (old_source, new_source, language), &matching);
+    significant_space::report(&mut drafts, &old_tree, &new_tree, (old_source, new_source, language));
 
     // Language-gated presentation passes, mirroring python `presentation.py`'s
     // per-language dispatch (`elif language == "haskell"`). Kept at the finalize-review

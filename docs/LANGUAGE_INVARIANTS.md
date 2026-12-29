@@ -23,6 +23,37 @@ Rules live in the shipped `rules.yaml` catalog (validated against its schema) wi
 Evaluation happens in the engine (`invariance_groups`); the allowlisted evaluator set rejects
 arbitrary code in rule definitions.
 
+## The order of attributes
+
+In JSX, Vue, Svelte, Astro and MDX, an element whose attributes changed places is equivalent only
+when no two that traded places can affect each other. If they can, the review has one change:
+"Reorder attributes 'id', '{...p}' -> '{...p}', 'id'; their order can change the result". Rules:
+`crates/rust-core-host/src/attribute_order.rs`. (The HTML parser sorts attributes itself.)
+
+These keep their order:
+
+- A spread, `v-bind="obj"`, `v-on="obj"` or a name known only at run time (`:[key]`), against
+  every other attribute.
+- Two attributes of one name, however it is written: `id` and `:id`, `class` and `className`,
+  `@click.stop` and `@click`.
+- Directives with code of their own, against each other: `bind:`, `use:`, `transition:`,
+  `v-model`, custom Vue directives. In Svelte, and for `v-model`, also against event listeners.
+- `value` and `checked` against `type`, `min`, `max`, `step` and `multiple`, unless all are plain text.
+- A value that can have an effect (a call, `new`, `await`, an assignment), against every value
+  that is not a constant. Reading a variable or a property is taken to have no effect.
+
+## The amount of space
+
+One space and two are the same between the words of a CSS or SCSS value, a doctype, a Markdown or
+MDX paragraph, heading, list item or quote, and a statement in the script of a web component. A
+space and no space are not. Rules: `crates/rust-core-host/src/layout_spelling.rs`.
+
+A change of the spaces is reported in a string, a template literal, a regular expression, a custom
+property (`--x`), an attribute value, `<pre>` and `<textarea>`, a code span or block, the address or
+title of a link, and for two spaces at the end of a line, which are a line break. So is a new
+alignment of a table column. Where the parser joins such spaces, a review that would have no
+change looks at the source again (`significant_space.rs`).
+
 ## Comments that are not trivia
 
 Comments are syntactic trivia, so an edit to one is style-only. Some comments are instructions to a
