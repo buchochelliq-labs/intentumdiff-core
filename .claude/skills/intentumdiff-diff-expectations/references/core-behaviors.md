@@ -10,6 +10,7 @@ specifics are in [failing-scenarios.md](failing-scenarios.md).
 | If you see (X) | Expect (Y) | rule_id / group | enforced by |
 |---|---|---|---|
 | Only comments/whitespace/layout changed (filtered old/new trees hash-equal) | `is_style_only=True`, `changes=[]`, one `IGNORED_STYLE` group with source-span evidence (`evidence_depth="source_span"`, old/new spans). `metadata.index_space="style_only_shortcut"` (a source-span space, **not** change indices — leave untouched in reindex) | `generic.style_only_shortcut.source_equivalence` | `test_invariances.py` |
+| Another number of spaces between two words of code, in a language whose parser copies source into labels (`RETURN  a`) | style-only, as above. Spaces in strings, quoted names and comments, line breaks, indentation, and whether there is a space at all are never dropped | rule: `code_spacing.rs` | `tests_extra_space.rs` (a sweep over the whole corpus, with controls) |
 | Numeric literal reformatted, same value: `1_000` → `1000` | `IGNORED_STYLE`, `canonical_old/new="int(1000)"`; **no** meaningful change | `core.integer_literal.canonical_value.safe` | `test_invariances.py` |
 | Numeric literal changed value: `1` → `2` | a **MEANINGFUL** change (values differ) — never style-only | — | `docs/BACKLOG.md` (SQL parser bug drops values → false style-only) |
 | String quote style only: `'x'` → `"x"` | ignored (same value) | string-quote equivalence | `test_invariances.py` |

@@ -1556,6 +1556,7 @@ fn augment_html_path_matching<'a>(
 mod callable_renames;
 mod retitled_sections;
 mod declarative_blocks;
+mod code_spacing;
 
 mod keyed_data;
 use keyed_data::*;
@@ -1592,6 +1593,9 @@ fn finalize_review_impl(
         serde_json::from_str(new_tree_json).map_err(|exc| format!("new tree: {exc}"))?;
     validate_unique_ids(&old_tree).map_err(|exc| format!("old tree: {exc}"))?;
     validate_unique_ids(&new_tree).map_err(|exc| format!("new tree: {exc}"))?;
+    // Before anything reads a label: the number of spaces between two words of code is layout.
+    code_spacing::normalize_labels(&mut old_tree, old_source, language);
+    code_spacing::normalize_labels(&mut new_tree, new_source, language);
     // #229 option A: parser components drop anonymous operator tokens, so recover them from
     // the source between each operator node's children before any hash comparison or matching.
     // Idempotent for trees whose labels already carry the operator. Retire with core#230.
