@@ -788,6 +788,19 @@ pub(crate) fn name_body_form_changes<'a>(
     let parent = |id: &str| id.rsplit_once('.').map(|(p, _)| p.to_owned());
     let is_block = |n: &SemanticNode| BLOCK_BODY_TYPES.contains(&n.node_type.as_str());
 
+    // `f() = a` and `f() => a`: the definition itself says that this is its value. Python's
+    // `compute()` in the place of `return compute()` is no such body, and returns nothing.
+    let is_expression_body = |n: &SemanticNode| {
+        crate::rust_source_span_offsets(new_source, &n.position).is_some_and(|(start, end)| {
+            const SIGNS: [&str; 3] = ["=>", "->", "="];
+            // Kotlin's parser until 0.0.3 gives the body the span of the whole line.
+            let own = new_source[start..end].trim_end();
+            let head = own.strip_suffix(n.label.as_str()).unwrap_or_default();
+            let before = if head.is_empty() { &new_source[..start] } else { head }.trim_end();
+            SIGNS.iter().any(|sign| before.ends_with(sign) || own.starts_with(sign))
+        })
+    };
+
     // The expression moved from `{ return a + b }` to `= x + y`: its frames stand at one place.
     for change in changes.iter_mut().filter(|c| c.change_type == "MOVE") {
         let (Some(old), Some(new)) = (change.old_node, change.new_node) else { continue };
@@ -797,6 +810,7 @@ pub(crate) fn name_body_form_changes<'a>(
         if old.id == new.id
             && old.node_type == "return_statement"
             && new.node_type == "expression_statement"
+            && is_expression_body(new)
             && !shape.is_empty()
             && shape == body_shape(&new_text(new))
         {
@@ -813,6 +827,7 @@ pub(crate) fn name_body_form_changes<'a>(
         if change.change_type == "MODIFICATION"
             && old.node_type == "return_statement"
             && new.node_type != "return_statement"
+            && is_expression_body(new)
             && !change.description.starts_with(PREFIX)
             && !body_shape(&old_text(old)).is_empty()
             && (body_shape(&old_text(old)) == body_shape(&new_text(new))
@@ -1682,6 +1697,34 @@ mod body_form_tests {
         }];
         name_body_form_changes(&mut changes, &old_tree, &new_tree, &old_source, &new_source);
         (changes[0].change_type, changes[0].description.clone())
+    }
+
+    /// Without its `return`, the function gives nothing back.
+    #[test]
+    fn a_return_that_is_lost_is_not_a_change_of_form() {
+        let tree = |statement: &str, start: u32| {
+            let call = node("0.0.0.0", "call", "compute", (1, start, start + 9), vec![]);
+            let statement = node("0.0.0", statement, statement, (1, 2, start + 9), vec![call]);
+            node("0", "function_definition", "f", (0, 0, 1), vec![node("0.0", "block", "block", (1, 2, start + 9), vec![statement])])
+        };
+        let (old_tree, new_tree) = (tree("return_statement", 9), tree("expression_statement", 2));
+        fn call(tree: &SemanticNode) -> Option<&SemanticNode> {
+            Some(&tree.children[0].children[0].children[0])
+        }
+        fn statement(tree: &SemanticNode) -> Option<&SemanticNode> {
+            Some(&tree.children[0].children[0])
+        }
+        for (change_type, old_node, new_node) in [
+            ("MOVE", call(&old_tree), call(&new_tree)),
+            ("MODIFICATION", statement(&old_tree), statement(&new_tree)),
+        ] {
+            let mut changes = vec![ChangeDraft {
+                change_type, old_node, new_node, old_index: None, new_index: None, confidence: 1.0,
+                description: "Update x".into(), refactoring_kind: None, text_diff: None,
+            }];
+            name_body_form_changes(&mut changes, &old_tree, &new_tree, "def f():\n  return compute()\n", "def f():\n  compute()\n");
+            assert_eq!((changes[0].change_type, changes[0].description.as_str()), (change_type, "Update x"));
+        }
     }
 
     #[test]
