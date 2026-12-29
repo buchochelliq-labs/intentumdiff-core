@@ -246,7 +246,9 @@ pub(crate) fn resolve_parser_for_sources(path: &str, old_content: &str, content:
                     String::new()
                 } else { Path::new(wasm_dir).join(&catalog[index].1).to_string_lossy().into_owned() };
                 let selected = ResolvedParser { language, plugin_id, wasm_path };
-                return dialect_parser(selected, path, [old_content, content], config, wasm_dir, &catalog).map(Some);
+                let reads_templates = events.iter().any(|event| matches!(event, Event::Loaded { index: loaded, languages, .. }
+                    if *loaded == index && languages.iter().any(|language| language == TEMPLATE)));
+                return dialect_parser(selected, path, [old_content, content], config, wasm_dir, &catalog, reads_templates).map(Some);
             }
             Action::NotFound { .. } => return Ok(None),
             Action::Failure { event } => return Err(errors.remove(&event).expect("recorded host error")),
@@ -262,6 +264,9 @@ fn dialects(language: &str) -> &'static [&'static str] {
         _ => &[],
     }
 }
+
+/// SQL with Jinja in it. The SQL parser reads it as a language of its own.
+pub(crate) const TEMPLATE: &str = "dbt-sql";
 
 /// Whether the parser reads both files in full. An error of the sandbox is not an answer.
 fn reads(parser: &ResolvedParser, path: &str, sources: [&str; 2], config: &crate::RustCoreConfig) -> Result<bool, String> {
@@ -281,16 +286,44 @@ fn reads(parser: &ResolvedParser, path: &str, sources: [&str; 2], config: &crate
 /// The parser of the dialect that a file is written in, when *selected* cannot read it. A dialect
 /// is taken only if its parser says so of the whole text of both versions and then reads them, so
 /// a file that *selected* reads is never given to another parser.
-fn dialect_parser(selected: ResolvedParser, path: &str, sources: [&str; 2], config: &Value, wasm_dir: &str,
-    catalog: &[(Candidate, String)]) -> Result<ResolvedParser, String>
+///
+/// A dbt model is no SQL until dbt has run, so it is asked for first. The parser was chosen by the
+/// start of the new version, and here it sees the whole text of both.
+fn dialect_parser(mut selected: ResolvedParser, path: &str, sources: [&str; 2], config: &Value, wasm_dir: &str,
+    catalog: &[(Candidate, String)], reads_templates: bool) -> Result<ResolvedParser, String>
 {
-    let others = dialects(&selected.language);
     let chosen_by_caller = ["language_hint", "plugin_id"].iter().any(|key| config.get(*key).is_some_and(|v| !v.is_null()));
-    if others.is_empty() || chosen_by_caller || sources == [""; 2] {
+    if chosen_by_caller || sources == [""; 2] {
         return Ok(selected);
     }
     let limits = crate::RustCoreConfig::from_json(&config.to_string())?;
-    if sources.iter().any(|source| source.len() > limits.max_cst_bytes) || !matches!(reads(&selected, path, sources, &limits), Ok(false)) {
+    if sources.iter().any(|source| source.len() > limits.max_cst_bytes) {
+        return Ok(selected);
+    }
+    if selected.language == TEMPLATE {
+        selected.language = "sql".to_owned();
+    }
+    let others = dialects(&selected.language);
+    if others.is_empty() {
+        return Ok(selected);
+    }
+    let detects = |wasm_path: &str, language: &str, source: &str| {
+        let Ok(mut probe) = ComponentProbe::load(wasm_path, limits.plugin_fuel) else { return false };
+        // Reading the whole text takes more than the budget for a short sample.
+        if limits.plugin_fuel != u64::MAX {
+            probe.fuel = crate::content_fuel_budget(limits.plugin_fuel, source.len() as u64);
+        }
+        probe.detect(path, source).is_ok_and(|answer| answer == language)
+    };
+    let template = ResolvedParser { language: TEMPLATE.to_owned(), plugin_id: selected.plugin_id.clone(), wasm_path: selected.wasm_path.clone() };
+    let has_tags = |source: &str| ["{{", "{%", "{#"].iter().any(|tag| source.contains(tag));
+    let has_tags = reads_templates && sources.iter().any(|source| has_tags(source));
+    // One version is enough: the edit may be the first tag of the file, or the last.
+    if has_tags && sources.iter().any(|source| detects(&selected.wasm_path, TEMPLATE, source)) {
+        // What is wrong in a file with tags is for this reader to say.
+        return Ok(template);
+    }
+    if !matches!(reads(&selected, path, sources, &limits), Ok(false)) {
         return Ok(selected);
     }
     let allowed: Option<Vec<String>> = config.get("allowed_plugins").and_then(|v| serde_json::from_value(v.clone()).ok());
@@ -305,19 +338,15 @@ fn dialect_parser(selected: ResolvedParser, path: &str, sources: [&str; 2], conf
         }
         let wasm_path = Path::new(wasm_dir).join(wasm).to_string_lossy().into_owned();
         // Without this parser the file is unread, as it is now.
-        let Ok(mut probe) = ComponentProbe::load(&wasm_path, limits.plugin_fuel) else { continue };
-        let mut claims = true;
-        for source in sources.iter().filter(|source| !source.is_empty()) {
-            // Reading the whole text takes more than the budget for a short sample.
-            if limits.plugin_fuel != u64::MAX {
-                probe.fuel = crate::content_fuel_budget(limits.plugin_fuel, source.len() as u64);
-            }
-            claims &= probe.detect(path, source).is_ok_and(|answer| answer == *language);
-        }
+        let claims = sources.iter().filter(|source| !source.is_empty()).all(|source| detects(&wasm_path, language, source));
         let parser = ResolvedParser { language: (*language).to_owned(), plugin_id: candidate.id.clone(), wasm_path };
         if claims && matches!(reads(&parser, path, sources, &limits), Ok(true)) {
             return Ok(parser);
         }
+    }
+    // The only tags are in strings or comments, and something else is not SQL.
+    if has_tags && matches!(reads(&template, path, sources, &limits), Ok(true)) {
+        return Ok(template);
     }
     Ok(selected)
 }
@@ -539,3 +568,7 @@ mod tests {
 #[cfg(all(test, feature = "tier-c-wasm"))]
 #[path = "sql_dialect_source_tests.rs"]
 mod sql_dialect_source_tests;
+
+#[cfg(all(test, feature = "tier-c-wasm"))]
+#[path = "dbt_source_tests.rs"]
+mod dbt_source_tests;

@@ -23,7 +23,7 @@ fn comments(language: &str) -> Comments {
         "cmake" => (&["#"], &[("#[[", "]]")]),
         "powershell" => (&["#"], &[("<#", "#>")]),
         "puppet" => (&["#"], &[C_BLOCK]),
-        "plsql" | "tsql" | "sql" => (&["--"], &[C_BLOCK]),
+        "plsql" | "tsql" | "sql" | "dbt-sql" => (&["--"], &[C_BLOCK]),
         "squirrel" => (&["//", "#"], &[C_BLOCK]),
         "terraform" | "hcl" | "mfl" | "php" => (&["#", "//"], &[C_BLOCK]),
         "lua" => (&["--"], &[("--[[", "]]")]),

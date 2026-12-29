@@ -23,7 +23,7 @@ pub(crate) fn applies(language: &str) -> bool {
         || matches!(
             language,
             "html" | "vue" | "svelte" | "astro" | "css" | "scss" | "make" | "mfl" | "proto" | "graphql" | "sas" | "dax" | "m"
-                | "tsql" | "plsql" | "sql"
+                | "tsql" | "plsql" | "sql" | "dbt-sql"
         ))
 }
 
