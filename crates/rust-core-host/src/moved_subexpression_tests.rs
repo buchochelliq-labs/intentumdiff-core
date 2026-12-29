@@ -70,7 +70,7 @@ fn statement_modifications_carry_bounded_source_text() {
     // The quoted statement update shows the whole edit, so the removed `+ 1` wrapper is not
     // repeated as a separate deletion (playground sweep).
     assert_eq!(modification["description"],
-        "Update assignment('start = page * per_page + 1') -> assignment('start = page * per_page')", "{modification:#}");
+        "Change assignment 'start = page * per_page + 1' to 'start = page * per_page' in function 'paginate'", "{modification:#}");
     assert_eq!(changes.len(), 1, "{diff:#}");
 
     // A standalone deletion of an unlabelled node still names its text.

@@ -111,9 +111,9 @@ fn words_a_statement_means_the_same_without_are_equivalent() {
 fn a_change_made_only_of_keywords_is_reported_and_named() {
     for (old, new, expected) in [
         ("CREATE TABLE t (id INT, n VARCHAR(20) NOT NULL);\n", "CREATE TABLE t (id INT, n VARCHAR(20));\n",
-         "Remove 'NOT NULL' from column_definition('n VARCHAR(20) NOT NULL')"),
+         "Remove 'NOT NULL' from column 'n VARCHAR(20) NOT NULL'"),
         ("CREATE TABLE t (id INT);\n", "CREATE TABLE t (id INT PRIMARY KEY);\n",
-         "Add 'PRIMARY KEY' to column_definition('id INT')"),
+         "Add 'PRIMARY KEY' to column 'id INT'"),
         ("SELECT DISTINCT a FROM t;\n", "SELECT a FROM t;\n", "Remove 'DISTINCT' from select"),
     ] {
         let diff = review(old, new);
@@ -143,12 +143,12 @@ fn names_and_values_keep_their_letter_case() {
 fn a_renamed_table_alias_is_one_change() {
     for (old, new, expected) in [
         ("SELECT x.b FROM t x, t y WHERE x.a = y.a;\n", "SELECT p.b FROM t p, t y WHERE p.a = y.a;\n",
-         vec!["Rename alias 'x' -> 'p'"]),
+         vec!["Rename alias 'x' to 'p'"]),
         ("SELECT u.*, u.a + 1 AS n FROM users u JOIN orders o ON o.uid = u.id;\n",
          "SELECT x.*, x.a + 1 AS n FROM users x JOIN orders ord ON ord.uid = x.id;\n",
-         vec!["Rename alias 'o' -> 'ord'", "Rename alias 'u' -> 'x'"]),
+         vec!["Rename alias 'o' to 'ord'", "Rename alias 'u' to 'x'"]),
         ("SELECT u.id FROM users u WHERE u.id = 1;\n", "SELECT x.id FROM users x WHERE x.id = 2;\n",
-         vec!["Rename alias 'u' -> 'x'", "Update literal('1') -> literal('2')"]),
+         vec!["Change 1 to 2", "Rename alias 'u' to 'x'"]),
     ] {
         let mut got = descriptions(&review(old, new));
         got.sort();
@@ -175,26 +175,26 @@ fn an_alias_that_means_something_else_is_not_a_rename() {
 #[test]
 fn warehouse_statements_give_one_precise_change() {
     for (statement, from, to, expected) in [
-        ("CREATE TABLE t (id INT, d DATE) USING DELTA PARTITIONED BY (d) TBLPROPERTIES ('a' = '1');", "'1'", "'2'", "literal"),
-        ("CREATE TABLE t (id INT, d DATE) CLUSTER BY (id);", "(id);", "(d);", "identifier"),
-        ("SELECT raw:a.b[1]::int FROM t;", "[1]", "[2]", "literal"),
-        ("SELECT * FROM t PIVOT (SUM(x) FOR q IN ('a', 'b'));", "SUM", "MAX", "identifier"),
-        ("OPTIMIZE t ZORDER BY (a);", "(a)", "(b)", "identifier"),
-        ("COPY INTO t FROM 's3://x' FILEFORMAT = CSV;", "CSV", "JSON", "identifier"),
-        ("SELECT a FROM t QUALIFY ROW_NUMBER() OVER (PARTITION BY a ORDER BY b) = 1;", "= 1", "= 2", "literal"),
-        ("SELECT * EXCEPT (a) FROM t;", "(a)", "(b)", "identifier"),
-        ("SELECT * FROM t TABLESAMPLE (1 PERCENT);", "(1", "(2", "literal"),
-        ("SELECT * FROM t VERSION AS OF 1;", "OF 1", "OF 2", "literal"),
-        ("FROM t |> WHERE a > 1;", "> 1;", "> 2;", "literal"),
+        ("CREATE TABLE t (id INT, d DATE) USING DELTA PARTITIONED BY (d) TBLPROPERTIES ('a' = '1');", "'1'", "'2'", "'1' to '2'"),
+        ("CREATE TABLE t (id INT, d DATE) CLUSTER BY (id);", "(id);", "(d);", "'id' to 'd'"),
+        ("SELECT raw:a.b[1]::int FROM t;", "[1]", "[2]", "1 to 2"),
+        ("SELECT * FROM t PIVOT (SUM(x) FOR q IN ('a', 'b'));", "SUM", "MAX", "'SUM' to 'MAX'"),
+        ("OPTIMIZE t ZORDER BY (a);", "(a)", "(b)", "'a' to 'b'"),
+        ("COPY INTO t FROM 's3://x' FILEFORMAT = CSV;", "CSV", "JSON", "'CSV' to 'JSON'"),
+        ("SELECT a FROM t QUALIFY ROW_NUMBER() OVER (PARTITION BY a ORDER BY b) = 1;", "= 1", "= 2", "1 to 2"),
+        ("SELECT * EXCEPT (a) FROM t;", "(a)", "(b)", "'a' to 'b'"),
+        ("SELECT * FROM t TABLESAMPLE (1 PERCENT);", "(1", "(2", "1 to 2"),
+        ("SELECT * FROM t VERSION AS OF 1;", "OF 1", "OF 2", "1 to 2"),
+        ("FROM t |> WHERE a > 1;", "> 1;", "> 2;", "1 to 2"),
     ] {
         let diff = review(&format!("{statement}\n"), &format!("{}\n", statement.replace(from, to)));
         let got = descriptions(&diff);
-        assert!(got.len() == 1 && got[0].starts_with(&format!("Update {expected}(")), "{statement} {got:?}");
+        assert!(got == [format!("Change {expected}")], "{statement} {got:?}");
         assert_eq!(diff["completeness"], "complete", "{statement}");
     }
     let sorted = "SELECT a FROM t QUALIFY ROW_NUMBER() OVER (PARTITION BY a ORDER BY b) = 1;\n";
     let diff = review(sorted, &sorted.replace("BY b", "BY b DESC"));
-    assert_eq!(descriptions(&diff), ["Add 'DESC' to order_target"]);
+    assert_eq!(descriptions(&diff), ["Add 'DESC' to sort order"]);
 }
 
 /// The old grammar ran out of its work budget at about 36 statements like these.
@@ -205,6 +205,6 @@ fn a_file_of_two_hundred_statements_is_read() {
         format!("SELECT a, SUM(b) AS total FROM t{i} JOIN u ON t{i}.id = u.id WHERE c = {value} GROUP BY a ORDER BY a;\n")
     }).collect::<String>();
     let diff = review(&file(1), &file(9));
-    assert_eq!(descriptions(&diff), ["Update literal('1') -> literal('9')"]);
+    assert_eq!(descriptions(&diff), ["Change 1 to 9"]);
     assert_eq!(diff["completeness"], "complete");
 }

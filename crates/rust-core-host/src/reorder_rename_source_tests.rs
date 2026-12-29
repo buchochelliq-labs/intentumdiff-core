@@ -97,7 +97,7 @@ fn has_move_of(records: &[String], node: &str) -> bool {
 
 fn has_rename(records: &[String], old: &str, new: &str) -> bool {
     records.iter().any(|record| record.starts_with("REFACTORING RENAME_VARIABLE ")
-        && record.contains(&format!("'{old}' -> '{new}'")))
+        && record.contains(&format!("'{old}' to '{new}'")))
 }
 
 // ---------------------------------------------------------------- R1: exported declarations
@@ -108,7 +108,7 @@ fn js_exported_function_swap_is_a_move_not_a_statement_reorder() {
     let new = "export function b(){return 2;}\nexport function a(){return 1;}\n";
     let records = records(&review("code.js", old, new));
     assert_no_reorder_modification(&records);
-    assert!(has_move_of(&records, "('b')") || has_move_of(&records, "('a')"), "{records:#?}");
+    assert!(has_move_of(&records, " 'b'") || has_move_of(&records, " 'a'"), "{records:#?}");
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn ts_exported_function_pure_move_is_a_move() {
     let new = "export function b(): number { return 2; }\nexport function a(): number { return 1; }\n";
     let records = records(&review("code.ts", old, new));
     assert_no_reorder_modification(&records);
-    assert!(has_move_of(&records, "('b')") || has_move_of(&records, "('a')"), "{records:#?}");
+    assert!(has_move_of(&records, " 'b'") || has_move_of(&records, " 'a'"), "{records:#?}");
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn ts_exported_function_move_plus_edit_reports_move_and_edit() {
     let new = "export function b(): number { return 3; }\nexport function a(): number { return 1; }\n";
     let records = records(&review("code.ts", old, new));
     assert_no_reorder_modification(&records);
-    assert!(has_move_of(&records, "('b')") || has_move_of(&records, "('a')"), "{records:#?}");
+    assert!(has_move_of(&records, " 'b'") || has_move_of(&records, " 'a'"), "{records:#?}");
     assert!(records.iter().any(|record| !record.starts_with("MOVE ")),
         "the body edit must still surface: {records:#?}");
 }
@@ -137,7 +137,7 @@ fn ts_exported_adjacent_sibling_reorder_is_a_move() {
     let new = "export function a(): number { return 1; }\nexport function c(): number { return 3; }\nexport function b(): number { return 2; }\n";
     let records = records(&review("code.ts", old, new));
     assert_no_reorder_modification(&records);
-    assert!(has_move_of(&records, "('b')") || has_move_of(&records, "('c')"), "{records:#?}");
+    assert!(has_move_of(&records, " 'b'") || has_move_of(&records, " 'c'"), "{records:#?}");
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn js_unexported_function_swap_stays_a_move() {
     let new = "function b(){return 2;}\nfunction a(){return 1;}\n";
     let records = records(&review("code.js", old, new));
     assert_no_reorder_modification(&records);
-    assert!(has_move_of(&records, "function("), "{records:#?}");
+    assert!(has_move_of(&records, "function '"), "{records:#?}");
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn python_local_assignment_rename_is_a_variable_rename() {
     let new = "def f():\n    start_time = now()\n    return start_time\n";
     let records = records(&review("code.py", old, new));
     assert!(has_rename(&records, "start", "start_time"), "{records:#?}");
-    assert!(records.iter().all(|record| !record.contains("Update identifier")), "{records:#?}");
+    assert!(records.iter().all(|record| !record.contains("Change name") && !record.starts_with("MODIFICATION - Change '")), "{records:#?}");
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn assert_single_rename(records: &[String], old: &str, new: &str) {
     assert!(
         records.iter().all(|record| !record.starts_with("ADDITION ")
             && !record.starts_with("DELETION ")
-            && !record.contains("Update identifier")),
+            && !record.contains("Change name") && !record.starts_with("MODIFICATION - Change '")),
         "a local rename is one RENAME_VARIABLE, not add/delete/identifier edits: {records:#?}"
     );
 }
@@ -349,12 +349,12 @@ fn unchanged_shared_parameter_type_is_not_moved() {
 fn definition_forms_are_described_by_their_keyword() {
     for (file, old, new, expected) in [
         ("a.clj", "(defn add [a b] (+ a b))\n",
-         "(defn add [a b] (+ a b))\n\n(defn multiply [a b] (* a b))\n", "Insert -> defn('multiply')"),
+         "(defn add [a b] (+ a b))\n\n(defn multiply [a b] (* a b))\n", "Add defn 'multiply'"),
         ("a.ex", "defmodule M do\n  def add(a, b), do: a + b\nend\n",
          "defmodule M do\n  def add(a, b), do: a + b\n  def multiply(a, b), do: a * b\nend\n",
-         "Insert -> def('multiply')"),
+         "Add def 'multiply'"),
         ("a.r", "add <- function(a, b) a + b\n",
-         "add <- function(a, b) a + b\n\nmultiply <- function(a, b) a * b\n", "Insert -> function('multiply')"),
+         "add <- function(a, b) a + b\n\nmultiply <- function(a, b) a * b\n", "Add function 'multiply'"),
     ] {
         let records = records(&review(file, old, new));
         assert!(records.iter().any(|r| r.ends_with(expected)), "{file}: {records:?}");
@@ -370,11 +370,11 @@ fn block_body_to_expression_body_is_named() {
     for (file, old, new, expected) in [
         ("a.ex", "defmodule M do\n  def add(a, b) do\n    a + b\n  end\nend\n",
          "defmodule M do\n  def add(x, y), do: x + y\nend\n",
-         "Convert block body to expression body: do_block('do a + b end') -> keywords('do: x + y')"),
+         "Convert block body to expression body: do block 'do a + b end' -> keywords 'do: x + y'"),
         ("a.r", "add <- function(a, b) {\n  a + b\n}\n", "add <- function(x, y) x + y\n",
-         "Convert block body to expression body: braced_expression('{ a + b }') -> binary_operation('x + y')"),
+         "Convert block body to expression body: braced expression '{ a + b }' -> expression 'x + y'"),
         ("a.kt", "fun add(a: Int, b: Int): Int {\n    return a + b\n}\n", "fun add(x: Int, y: Int): Int = x + y\n",
-         "Convert block body to expression body: return('return a + b') -> expression_statement('x + y')"),
+         "Convert block body to expression body: return 'return a + b' -> statement 'x + y'"),
     ] {
         let records = records(&review(file, old, new));
         assert!(records.iter().any(|r| r.ends_with(expected)), "{file}: {records:?}");
@@ -392,20 +392,20 @@ fn block_body_to_expression_body_is_named() {
 fn signature_changes_say_what_the_signature_became() {
     let python = records(&review("a.py", "def greet(name):\n    print(name)\n",
         "def greet(name: str) -> None:\n    print(name)\n"));
-    assert_eq!(python, vec!["REFACTORING CHANGE_SIGNATURE Change signature function('greet'): \
-        'def greet(name)' -> 'def greet(name: str) -> None'"], "{python:?}");
+    assert_eq!(python, vec!["REFACTORING CHANGE_SIGNATURE Change signature of function 'greet' from \
+        'def greet(name)' to 'def greet(name: str) -> None'"], "{python:?}");
 
     // A parameter added outright, and the argument added at its call site.
     let c = records(&review("a.c", "void greet(const char *name) {\n    puts(name);\n}\n\nint main(void) {\n    greet(\"W\");\n    return 0;\n}\n",
         "void greet(const char *name, bool excited) {\n    puts(name);\n}\n\nint main(void) {\n    greet(\"W\", true);\n    return 0;\n}\n"));
-    assert!(c.iter().any(|r| r.ends_with("Update signature function('greet'): \
-        'void greet(const char *name)' -> 'void greet(const char *name, bool excited)'")), "{c:?}");
-    assert!(c.iter().any(|r| r.ends_with("Insert -> true('true') in call('greet(\"W\", true)')")), "{c:?}");
+    assert!(c.iter().any(|r| r.ends_with("Change signature of function 'greet' from \
+        'void greet(const char *name)' to 'void greet(const char *name, bool excited)'")), "{c:?}");
+    assert!(c.iter().any(|r| r.ends_with("Add true to call 'greet(\"W\", true)'")), "{c:?}");
 
     let php = records(&review("a.php", "<?php\nfunction greet($name) {\n    echo $name;\n}\n",
         "<?php\nfunction greet(string $name): void {\n    echo $name;\n}\n"));
-    assert_eq!(php, vec!["MODIFICATION - Update signature function('greet'): \
-        'function greet($name)' -> 'function greet(string $name): void'"], "{php:?}");
+    assert_eq!(php, vec!["MODIFICATION - Change signature of function 'greet' from \
+        'function greet($name)' to 'function greet(string $name): void'"], "{php:?}");
 }
 
 /// Methods of the same name in different classes are different functions. A change to one method
@@ -417,22 +417,21 @@ fn a_signature_change_does_not_compare_methods_of_other_classes() {
         class B(A):\n    def go(self, ctx: int) -> str:\n        return 'b'\n";
     let changed = records(&review("a.py", source,
         &source.replace("ctx: int) -> list", "ctx: int, short: bool) -> list")));
-    assert_eq!(changed, vec!["REFACTORING CHANGE_SIGNATURE Change signature function('usage'): \
-        'def usage(self, ctx: int) -> list[str]' -> 'def usage(self, ctx: int, short: bool) -> list[str]'"], "{changed:?}");
+    assert_eq!(changed, vec!["REFACTORING CHANGE_SIGNATURE Change signature of function 'usage' from \
+        'def usage(self, ctx: int) -> list[str]' to 'def usage(self, ctx: int, short: bool) -> list[str]'"], "{changed:?}");
 
     // The method that did change is compared with itself, not with the first of its name.
     let changed = records(&review("a.py", source,
         &source.replace("def go(self, ctx: int) -> str", "def go(self, ctx: int, n: int) -> str")));
-    assert_eq!(changed, vec!["REFACTORING CHANGE_SIGNATURE Change signature function('go'): \
-        'def go(self, ctx: int) -> str' -> 'def go(self, ctx: int, n: int) -> str'"], "{changed:?}");
+    assert_eq!(changed, vec!["REFACTORING CHANGE_SIGNATURE Change signature of function 'go' from \
+        'def go(self, ctx: int) -> str' to 'def go(self, ctx: int, n: int) -> str'"], "{changed:?}");
 
     // Classes of one shape, where the matcher crosses the two `__init__`s.
     let old = "class Egg:\n    def __init__(self, foo: str, /, bar=None, egg: int = 1):\n        self.foo = foo\n        self.bar = bar\n\n\n\
         class Bird:\n    def __init__(self, name, eats, fly=True):\n        self.name = name\n        self.eats = eats\n        self.fly = fly\n";
     let changed = records(&review("a.py", old,
         &old.replace("bar=None", "bar: int | None = None").replace("class Bird", "class Dodo")));
-    assert!(!changed.iter().any(|r| r.contains("'eats'") || r.contains("def __init__(self, name, eats, fly=True)' ->")
-        || r.contains("-> 'def __init__(self, name, eats, fly=True)'")), "{changed:?}");
+    assert!(!changed.iter().any(|r| r.contains("'eats'") || r.contains("def __init__(self, name, eats, fly=True)'")), "{changed:?}");
 
     // The body moved up to the signature's line adds no annotation.
     let changed = records(&review("a.py", "def f(a: int) -> int:\n    ...\n\n\ndef g(a):\n    return a\n",
@@ -448,24 +447,24 @@ fn renames_and_inlinings_are_reported_once() {
     let lua = records(&review("a.lua", "function add(a, b)\n    return a + b\nend\n",
         "function add(x, y)\n    return x + y\nend\n"));
     assert!(!lua.iter().any(|r| r.starts_with("DELETION") || r.starts_with("ADDITION")), "{lua:?}");
-    assert!(lua.iter().any(|r| r.ends_with("Rename variable 'a' -> 'x'")), "{lua:?}");
+    assert!(lua.iter().any(|r| r.ends_with("Rename variable 'a' to 'x' in function 'add'")), "{lua:?}");
 
     let call = records(&review("a.lua", "function greet(name)\n    print(\"Hello, \" .. name)\nend\n",
         "function greet(name)\n    print(string.format(\"Hello, %s!\", name))\nend\n"));
-    assert_eq!(call, vec!["MODIFICATION - Replace string concatenation with a format call: binary_operation('\"Hello, \" .. name') -> \
-        call('string.format(\"Hello, %s!\", name)')"], "{call:?}");
+    assert_eq!(call, vec!["MODIFICATION - Replace string concatenation with a format call: expression '\"Hello, \" .. name' -> \
+        call 'string.format(\"Hello, %s!\", name)'"], "{call:?}");
 
     let java = records(&review("A.java",
         "class C {\n  int add(int a, int b) { return a + b; }\n  int mul(int a, int b) { return a * b; }\n}\n",
         "class C {\n  int add(int p, int q) { return p + q; }\n  int mul(int p, int q) { return p * q; }\n}\n"));
-    assert!(java.iter().any(|r| r.ends_with("Rename variable 'a' -> 'p' in function('add')")), "{java:?}");
-    assert!(java.iter().any(|r| r.ends_with("Rename variable 'a' -> 'p' in function('mul')")), "{java:?}");
+    assert!(java.iter().any(|r| r.ends_with("Rename variable 'a' to 'p' in function 'add'")), "{java:?}");
+    assert!(java.iter().any(|r| r.ends_with("Rename variable 'a' to 'p' in function 'mul'")), "{java:?}");
 
     let go = records(&review("a.go",
         "package main\n\nfunc main() {\n\tresult := add(3, 4)\n\tfmt.Println(result)\n}\n",
         "package main\n\nfunc main() {\n\tfmt.Println(add(3, 4))\n}\n"));
-    assert_eq!(go, vec!["MODIFICATION - Inline variable 'result': call('fmt.Println(result)') -> \
-        call('fmt.Println(add(3, 4))')"], "{go:?}");
+    assert_eq!(go, vec!["MODIFICATION - Inline variable 'result': call 'fmt.Println(result)' -> \
+        call 'fmt.Println(add(3, 4))'"], "{go:?}");
     // The same inlining beside an added statement arrives as two deletes and an insert.
     let go = records(&review("a.go",
         "package main\n\nfunc main() {\n\tresult := add(3, 4)\n\tfmt.Println(result)\n}\n",
@@ -481,16 +480,16 @@ fn similar_sibling_replacements_are_one_update() {
     let ts = records(&review("a.ts", "function f(id) {\n  return { id: id, name: \"A\" };\n}\n",
         "function f(id) {\n  return { id, name: \"A\" };\n}\n"));
     assert_eq!(ts.len(), 1, "{ts:?}");
-    assert!(ts[0].starts_with("MODIFICATION - Use shorthand property: pair('"), "{ts:?}");
+    assert!(ts[0].starts_with("MODIFICATION - Use shorthand property: key '"), "{ts:?}");
     // An interface inserted above shifts the function; the pair is still found.
     let ts = records(&review("a.ts", "function f(id) {\n  return { id: id, name: \"A\" };\n}\n",
         "interface U {\n  id: number;\n}\n\nfunction f(id) {\n  return { id, name: \"A\" };\n}\n"));
-    assert!(ts.iter().any(|r| r.starts_with("MODIFICATION - Use shorthand property: pair('")), "{ts:?}");
+    assert!(ts.iter().any(|r| r.starts_with("MODIFICATION - Use shorthand property: key '")), "{ts:?}");
     assert!(!ts.iter().any(|r| r.starts_with("DELETION")), "{ts:?}");
 
     let md = records(&review("a.md", "# T\n\nWelcome to the docs.\n\n## I\n\nRun it.\n",
         "# T\n\nWelcome to the docs. This guide helps you get up and running.\n\nNew here.\n\n## I\n\nRun it.\n"));
-    assert!(md.iter().any(|r| r.starts_with("MODIFICATION - Update paragraph('Welcome to the docs.')")), "{md:?}");
+    assert!(md.iter().any(|r| r.starts_with("MODIFICATION - Change paragraph 'Welcome to the docs.' to ")), "{md:?}");
     assert!(!md.iter().any(|r| r.starts_with("DELETION")), "{md:?}");
 }
 
@@ -501,13 +500,13 @@ fn similar_sibling_replacements_are_one_update() {
 fn renamed_slots_and_inserted_expressions_are_named() {
     let css = records(&review("a.css", ".b {\n  background: blue;\n  color: white;\n}\n",
         ".b {\n  background-color: #2563eb;\n  color: white;\n}\n"));
-    assert!(css.iter().any(|r| r.contains("Update declaration('background') -> declaration('background-color')")), "{css:?}");
+    assert!(css.iter().any(|r| r.contains("Change declaration 'background' to 'background-color'")), "{css:?}");
     assert!(!css.iter().any(|r| r.starts_with("DELETION") || r.starts_with("ADDITION")), "{css:?}");
 
     let hs = records(&review("a.hs", "greet :: String -> String\ngreet name = \"Hello, \" ++ name\n",
         "greet :: String -> String\ngreet name = \"Hello, \" ++ name ++ \"!\"\n"));
-    assert!(!hs.iter().any(|r| r.contains("binary_operation('name')")), "{hs:?}");
-    assert!(hs.iter().any(|r| r.contains("binary_operation('name ++ \"!\"')")), "{hs:?}");
+    assert!(!hs.iter().any(|r| r.contains("expression 'name'")), "{hs:?}");
+    assert!(hs.iter().any(|r| r.contains("expression 'name ++ \"!\"'")), "{hs:?}");
 }
 
 /// Playground sweep, pattern 6: wrapping existing content in a new element said only
@@ -519,15 +518,15 @@ fn wrapping_existing_content_is_described_as_a_wrap() {
         "<body>\n  <h1>Hello</h1>\n  <p>Welcome.</p>\n</body>\n",
         "<body>\n  <header>\n    <h1>Hello</h1>\n  </header>\n  <p>Welcome.</p>\n</body>\n",
     ));
-    assert!(html.iter().any(|r| r.ends_with("Wrap element('h1') in element('header')")), "{html:?}");
-    assert!(!html.iter().any(|r| r.contains("Insert -> element('header')")), "{html:?}");
+    assert!(html.iter().any(|r| r.ends_with("Wrap element 'h1' in element 'header'")), "{html:?}");
+    assert!(!html.iter().any(|r| r.contains("Add element 'header'")), "{html:?}");
 
     let js = records(&review("a.js", "var PI = 3.14159;\n", "const PI = 3.14159;\n"));
     assert!(!js.iter().any(|r| r.contains("Wrap ")), "{js:?}");
     // ...it is one declaration whose keyword changed, not a delete plus an insert.
     assert_eq!(
         js,
-        vec!["MODIFICATION - Change declaration keyword var -> const: variable_declaration('var PI = 3.14159;') -> lexical_declaration('const PI = 3.14159;')"],
+        vec!["MODIFICATION - Change declaration keyword var -> const: variable 'var PI = 3.14159;' -> variable 'const PI = 3.14159;'"],
         "{js:?}"
     );
 }
@@ -536,15 +535,15 @@ fn wrapping_existing_content_is_described_as_a_wrap() {
 /// `def` head call's `arguments`) reported every parameter and every use as an identifier update.
 #[test]
 fn haskell_and_elixir_parameter_renames_are_one_rename_per_parameter() {
-    for (file, old, new) in [
-        ("a.hs", "add a b = a + b\n", "add x y = x + y\n"),
+    for (file, old, new, place) in [
+        ("a.hs", "add a b = a + b\n", "add x y = x + y\n", " in function 'add'"),
         ("a.ex", "defmodule M do\n  def add(a, b) do\n    a + b\n  end\nend\n",
-                 "defmodule M do\n  def add(x, y) do\n    x + y\n  end\nend\n"),
+                 "defmodule M do\n  def add(x, y) do\n    x + y\n  end\nend\n", ""),
     ] {
         let records = records(&review(file, old, new));
         assert_eq!(records, vec![
-            "REFACTORING RENAME_VARIABLE Rename variable 'a' -> 'x'".to_string(),
-            "REFACTORING RENAME_VARIABLE Rename variable 'b' -> 'y'".to_string(),
+            format!("REFACTORING RENAME_VARIABLE Rename variable 'a' to 'x'{place}"),
+            format!("REFACTORING RENAME_VARIABLE Rename variable 'b' to 'y'{place}"),
         ], "{file}");
     }
 }
@@ -556,7 +555,7 @@ fn elixir_rename_does_not_absorb_a_changed_computation() {
         "defmodule M do\n  def add(a, b) do\n    a + b\n  end\nend\n",
         "defmodule M do\n  def add(x, y) do\n    x * y\n  end\nend\n",
     ));
-    assert!(records.iter().any(|r| r.contains("operator('+') -> operator('*')")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("operator '+' to '*'")), "{records:#?}");
 }
 
 /// Playground sweep: a parent clause / keyed container repeated what its reported children say.
@@ -565,21 +564,21 @@ fn sql_clause_and_keyed_container_updates_are_not_repeated() {
     let records = records(&review("a.sql",
         "SELECT id, name, email\nFROM users\nWHERE active = 1;\n",
         "SELECT\n    u.id,\n    u.name,\n    u.email,\n    o.total AS order_total\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nWHERE u.active = 1\nORDER BY u.name;\n"));
-    assert!(!records.iter().any(|r| r.contains("Update from(")), "{records:#?}");
-    assert!(records.iter().any(|r| r.contains("relation('users') -> relation('users u')")), "{records:#?}");
-    assert!(records.iter().any(|r| r.contains("Insert -> join(")), "{records:#?}");
-    assert!(records.iter().any(|r| r.contains("Insert -> order_by(")), "{records:#?}");
+    assert!(!records.iter().any(|r| r.contains("Change 'FROM ") || r.contains("FROM clause")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("table 'users' to 'users u'")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("Add join ")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("Add ORDER BY clause ")), "{records:#?}");
 
     let records = records_of("a.tf",
         "resource \"aws_instance\" \"web\" {\n  ami           = \"ami-123\"\n  instance_type = \"t2.micro\"\n}\n",
         "resource \"aws_instance\" \"web\" {\n  ami           = \"ami-123\"\n  instance_type = \"t3.small\"\n}\n");
-    assert_eq!(records, vec!["MODIFICATION - Update attribute(\"instance_type\"): 't2.micro' -> 't3.small'".to_string()]);
+    assert_eq!(records, vec!["MODIFICATION - Change instance_type from 't2.micro' to 't3.small' in resource 'aws_instance web'".to_string()]);
 
     let records = records_of("a.pp",
         "class greeting {\n  notify { 'greeting':\n    message => 'Hello, World!',\n  }\n}\n",
         "class greeting (\n  String $message = 'Hello, World!',\n) {\n  notify { 'greeting':\n    message => $message,\n  }\n}\n");
     assert!(!records.iter().any(|r| r.contains("parameter_list")), "{records:#?}");
-    assert!(records.iter().any(|r| r.starts_with("MODIFICATION - Update attribute(\"message\"): 'Hello, World!' -> ")), "{records:#?}");
+    assert!(records.iter().any(|r| r.starts_with("MODIFICATION - Change message from 'Hello, World!' to ")), "{records:#?}");
     assert_eq!(records.len(), 2, "{records:#?}");
 }
 
@@ -590,21 +589,21 @@ fn a_tsql_select_list_update_is_not_repeated_by_its_clause() {
     let records = records_of("a.tsql",
         "SELECT id, name, email\nFROM users\nWHERE active = 1;\n",
         "SELECT\n    u.id,\n    u.name,\n    u.email,\n    COUNT(o.id) AS order_count\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nWHERE u.active = 1\nGROUP BY u.id, u.name, u.email\nORDER BY order_count DESC;\n");
-    assert!(!records.iter().any(|r| r.contains("Update select_clause(")), "{records:#?}");
-    assert!(records.iter().any(|r| r.contains("Insert -> select_item('COUNT(o.id) AS order_count')")), "{records:#?}");
-    assert!(records.iter().any(|r| r.contains("select_item('id') -> select_item('u.id')")), "{records:#?}");
+    assert!(!records.iter().any(|r| r.contains("select clause")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("Add select item 'COUNT(o.id) AS order_count'")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("select item 'id' to 'u.id'")), "{records:#?}");
     assert_eq!(records.iter().filter(|r| r.contains("order_count")).count(), 2, "{records:#?}");
 
     // A column qualified beside a column added: the addition was dropped as "covered".
     let records = records_of("a.tsql", "SELECT a, b\nFROM t;\n", "SELECT x.a, b, c\nFROM t;\n");
     assert_eq!(records, vec![
-        "MODIFICATION - Update select_item('a') -> select_item('x.a')".to_string(),
-        "ADDITION - Insert -> select_item('c')".to_string(),
+        "MODIFICATION - Change select item 'a' to 'x.a'".to_string(),
+        "ADDITION - Add select item 'c'".to_string(),
     ]);
 
     // A removed column is one deletion; the clause does not repeat it.
     let records = records_of("a.tsql", "SELECT a, b\nFROM t;\n", "SELECT a\nFROM t;\n");
-    assert_eq!(records, vec!["DELETION - Delete select_item('b')".to_string()]);
+    assert_eq!(records, vec!["DELETION - Remove select item 'b'".to_string()]);
 }
 
 fn records_of(file: &str, old: &str, new: &str) -> Vec<String> {
@@ -625,7 +624,8 @@ fn value_updates_name_their_key() {
         let records = records(&review(file, old, new));
         assert!(!records.is_empty(), "{file}");
         for record in &records {
-            assert!(record.contains(" in "), "{file}: value update names no key: {records:#?}");
+            assert!([" in ", "app.version", "app.host", "server.port", "$primary"].iter().any(|key| record.contains(key)),
+                "{file}: value update names no key: {records:#?}");
         }
     }
 }
@@ -636,7 +636,7 @@ fn quoted_expression_rewrite_is_not_repeated_in_pieces() {
     let records = records_of("a.rs",
         "fn square(n: i32) -> i32 {\n    n * n\n}\n",
         "fn square(n: i32) -> i32 {\n    n.pow(2)\n}\n");
-    assert!(records.iter().any(|r| r.contains("binary_operation('n * n') -> call('n.pow(2)')")), "{records:#?}");
+    assert!(records.iter().any(|r| r.contains("expression 'n * n' -> call 'n.pow(2)'")), "{records:#?}");
     assert!(!records.iter().any(|r| r.contains("field_expression") || r.contains("arguments(")), "{records:#?}");
 
     // A description that names a property (not its text) does not absorb the value edit inside.
@@ -675,7 +675,7 @@ fn swapped_named_blocks_are_a_move() {
     assert!(diff.get("incomplete").is_none_or(Value::is_null), "{diff}");
     assert_eq!(
         records(&diff),
-        ["MOVE - Move block('resource aws_s3_bucket data') from sibling 1 to 0"],
+        ["MOVE - Move resource 'aws_s3_bucket data' from sibling 1 to 0"],
         "{diff}"
     );
 }
@@ -686,7 +686,7 @@ fn swapped_named_blocks_are_a_move() {
 fn declaration_form_rewrites_are_named() {
     assert_eq!(
         records_of("a.js", "var PI = 3.14159;\n", "const PI = 3.14159;\n"),
-        ["MODIFICATION - Change declaration keyword var -> const: variable_declaration('var PI = 3.14159;') -> lexical_declaration('const PI = 3.14159;')"]
+        ["MODIFICATION - Change declaration keyword var -> const: variable 'var PI = 3.14159;' -> variable 'const PI = 3.14159;'"]
     );
     assert_eq!(
         records_of(
@@ -694,7 +694,7 @@ fn declaration_form_rewrites_are_named() {
             "function area(r) {\n  return r * r;\n}\n",
             "const area = (r) => r * r;\n",
         ),
-        ["MODIFICATION - Convert function to arrow function: function('area') -> lexical_declaration('const area = (r) => r * r;')"]
+        ["MODIFICATION - Convert function to arrow function: function 'area' -> variable 'const area = (r) => r * r;'"]
     );
 }
 
@@ -707,7 +707,7 @@ fn an_added_type_annotation_is_named() {
             "class C:\n    def f(self):\n        self.count = 0\n",
             "class C:\n    def f(self):\n        self.count: int = 0\n",
         ),
-        ["ADDITION - Add type annotation 'int' to assignment('self.count: int = 0')"]
+        ["ADDITION - Add type annotation 'int' to assignment 'self.count: int = 0'"]
     );
 }
 
@@ -753,7 +753,7 @@ fn local_tree_dump() {
 fn power_and_const_reference_rewrites_are_named() {
     assert_eq!(
         records_of("a.rs", "fn sq(n: i32) -> i32 {\n    n * n\n}\n", "fn sq(n: i32) -> i32 {\n    n.pow(2)\n}\n"),
-        ["MODIFICATION - Replace self-multiplication with a power: binary_operation('n * n') -> call('n.pow(2)')"]
+        ["MODIFICATION - Replace self-multiplication with a power: expression 'n * n' -> call 'n.pow(2)'"]
     );
     assert_eq!(
         records_of(
@@ -761,7 +761,7 @@ fn power_and_const_reference_rewrites_are_named() {
             "void greet(std::string name) {\n  print(name);\n}\n",
             "void greet(const std::string& name) {\n  print(name);\n}\n",
         ),
-        ["MODIFICATION - Pass 'name' by const reference: parameter('std::string name') -> parameter('const std::string& name')"]
+        ["MODIFICATION - Pass 'name' by const reference: parameter 'std::string name' -> parameter 'const std::string& name'"]
     );
 }
 
@@ -784,7 +784,7 @@ fn groovy_declared_types_are_named() {
         "def greet(name) {\n    println name\n}\n",
         "def greet(String name) {\n    println name\n}\n",
     );
-    assert_eq!(records, ["ADDITION - Add type annotation 'String' to parameter('String name')"], "{records:#?}");
+    assert_eq!(records, ["ADDITION - Add type annotation 'String' to parameter 'String name'"], "{records:#?}");
 }
 
 /// Backlog after 0.0.3b5: typing a Groovy `def` method read as a deleted `function_definition`
@@ -799,7 +799,7 @@ fn typing_a_groovy_def_method_is_one_signature_update() {
     );
     assert_eq!(
         records,
-        ["MODIFICATION - Update signature function('greet'): 'def greet(name)' -> 'String greet(String name)'"],
+        ["MODIFICATION - Change signature of function 'greet' from 'def greet(name)' to 'String greet(String name)'"],
         "{records:#?}"
     );
 }
@@ -815,8 +815,8 @@ fn a_type_given_to_a_groovy_def_declaration_is_named() {
     assert_eq!(
         records,
         [
-            "ADDITION - Add type annotation 'int' to local_variable_declaration('int count = 1')",
-            "ADDITION - Add type annotation 'String' to local_variable_declaration('String name = \"x\"')",
+            "ADDITION - Add type annotation 'int' to local variable 'int count = 1'",
+            "ADDITION - Add type annotation 'String' to local variable 'String name = \"x\"'",
         ],
         "{records:#?}"
     );
@@ -828,8 +828,8 @@ fn a_type_given_to_a_groovy_def_declaration_is_named() {
     assert_eq!(
         records,
         [
-            "ADDITION - Add type annotation 'int' to field_declaration('int size = 3')",
-            "ADDITION - Add return type 'int' to function('go')",
+            "ADDITION - Add type annotation 'int' to field 'int size = 3'",
+            "ADDITION - Add return type 'int' to function 'go'",
         ],
         "{records:#?}"
     );

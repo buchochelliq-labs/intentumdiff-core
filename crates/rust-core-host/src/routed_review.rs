@@ -143,6 +143,7 @@ pub fn complete(request: &Value) -> Result<Value, String> {
         crate::uast::annotate_construct_kinds(&mut changes, language);
         // And say it in the description, where the plain word loses nothing.
         crate::uast::name_kinds_in_descriptions(&mut changes, language);
+        crate::plain_words::reword(&mut changes, &request["old_tree"], &request["new_tree"], language);
         reconcile_groups_to_final_changes(&changes, &mut groups);
         let mut diff = json!({"old_filename":old_filename,"new_filename":new_filename,"language":language,
             "has_semantic_changes":!changes.is_empty() && !style,"is_style_only":style,

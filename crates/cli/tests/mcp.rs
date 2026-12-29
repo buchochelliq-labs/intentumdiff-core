@@ -65,6 +65,6 @@ fn an_agent_can_ask_what_a_change_does_and_breaks() {
     let answers = talk(&repo, &[("review_changes", json!({})), ("find_broken_uses", json!({})), ("review_edit", edit)]);
     assert!(answers[0].starts_with("1 file changed.\n") && answers[0].contains("\nprice.py\n- line 1: "), "{}", answers[0]);
     assert!(answers[1].contains("total signature changed") && answers[1].contains("app.py:4  used in bill"), "{}", answers[1]);
-    assert!(answers[2].contains("line 1: ") && answers[2].contains("'2'"), "{}", answers[2]);
+    assert!(answers[2].contains("line 1: Change 1 to 2"), "{}", answers[2]);
     let _ = std::fs::remove_dir_all(repo);
 }

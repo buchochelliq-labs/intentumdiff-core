@@ -42,26 +42,26 @@ const DOCKER: (&str, &str, &str) = ("Dockerfile", "dockerfile", "dockerfile_pars
 fn a_changed_directive_is_one_reported_change() {
     for ((path, plugin, wasm), old, new, expected) in [
         (GO, "//go:build linux\n\npackage a\n", "//go:build windows\n\npackage a\n",
-         "Update directive('//go:build linux') -> directive('//go:build windows')"),
-        (GO, "//go:build linux\n\npackage a\n", "package a\n", "Delete directive('//go:build linux')"),
+         "Change directive '//go:build linux' to '//go:build windows'"),
+        (GO, "//go:build linux\n\npackage a\n", "package a\n", "Remove directive '//go:build linux'"),
         (GO, "package a\n\nfunc F() int { return 1 }\n", "package a\n\n//go:noinline\nfunc F() int { return 1 }\n",
-         "Insert -> directive('//go:noinline')"),
-        (SH, "#!/bin/bash\necho hi\n", "#!/bin/sh\necho hi\n", "Update directive('#!/bin/bash') -> directive('#!/bin/sh')"),
+         "Add directive '//go:noinline'"),
+        (SH, "#!/bin/bash\necho hi\n", "#!/bin/sh\necho hi\n", "Change directive '#!/bin/bash' to '#!/bin/sh'"),
         (PY, "#!/usr/bin/python2\nx = 1\n", "#!/usr/bin/python3\nx = 1\n",
-         "Update directive('#!/usr/bin/python2') -> directive('#!/usr/bin/python3')"),
+         "Change directive '#!/usr/bin/python2' to '#!/usr/bin/python3'"),
         (PY, "# coding: latin-1\nx = 1\n", "# coding: utf-8\nx = 1\n",
-         "Update directive('# coding: latin-1') -> directive('# coding: utf-8')"),
-        (PY, "x = f()  # type: ignore\n", "x = f()\n", "Delete check_directive('# type: ignore')"),
-        (TS, "// @ts-ignore\nf();\n", "f();\n", "Delete check_directive('// @ts-ignore')"),
+         "Change directive '# coding: latin-1' to '# coding: utf-8'"),
+        (PY, "x = f()  # type: ignore\n", "x = f()\n", "Remove check directive '# type: ignore'"),
+        (TS, "// @ts-ignore\nf();\n", "f();\n", "Remove check directive '// @ts-ignore'"),
         (SQL, "SELECT /*+ INDEX(t a) */ x FROM t;\n", "SELECT /*+ INDEX(t b) */ x FROM t;\n",
-         "Update directive('/*+ INDEX(t a) */') -> directive('/*+ INDEX(t b) */')"),
+         "Change directive '/*+ INDEX(t a) */' to '/*+ INDEX(t b) */'"),
         (SQL, "SELECT /*! 'a  b' */ 1;\n", "SELECT /*! 'a b' */ 1;\n",
-         r"Update directive('/*! \'a  b\' */') -> directive('/*! \'a b\' */')"),
-        (JS, "/**\n * @jsx h\n */\nf();\n", "/**\n * @jsx g\n */\nf();\n", "Update directive('@jsx h') -> directive('@jsx g')"),
+         r#"Change directive "/*! 'a  b' */" to "/*! 'a b' */""#),
+        (JS, "/**\n * @jsx h\n */\nf();\n", "/**\n * @jsx g\n */\nf();\n", "Change directive '@jsx h' to '@jsx g'"),
         (PS, "#Requires -Version 5\nGet-Item a\n", "#Requires -Version 7\nGet-Item a\n",
-         "Update directive('#Requires -Version 5') -> directive('#Requires -Version 7')"),
+         "Change directive '#Requires -Version 5' to '#Requires -Version 7'"),
         (DOCKER, "# syntax=a:1\nFROM b\n", "# syntax=a:2\nFROM b\n",
-         "Update directive('# syntax=a:1') -> directive('# syntax=a:2')"),
+         "Change directive '# syntax=a:1' to '# syntax=a:2'"),
     ] {
         let diff = review(path, plugin, wasm, old, new);
         assert_eq!(descriptions(&diff), [expected], "{old}{new}");
@@ -96,14 +96,14 @@ fn a_directive_is_not_reported_twice_or_hidden_by_other_edits() {
     assert_eq!(descriptions(&diff).len(), 1, "text in a string: {diff:#}");
     let (path, plugin, wasm) = PY;
     let diff = review(path, plugin, wasm, "y = 1\nx = f()  # type: ignore\n", "y = 1\n");
-    assert_eq!(descriptions(&diff), ["Delete expression_statement('x = f()')"]);
+    assert_eq!(descriptions(&diff), ["Remove statement 'x = f()'"]);
     let (path, plugin, wasm) = GO;
     let diff = review(path, plugin, wasm,
         "//go:build linux\n\npackage a\n\nfunc F() int { return 1 }\n",
         "//go:build windows\n\npackage a\n\nfunc F() int { return 2 }\n");
     assert_eq!(descriptions(&diff), [
-        "Update directive('//go:build linux') -> directive('//go:build windows')",
-        "Update int_literal('1') -> int_literal('2')",
+        "Change directive '//go:build linux' to '//go:build windows'",
+        "Change 1 to 2 in function 'F'",
     ]);
 }
 
@@ -113,7 +113,7 @@ fn an_inverted_c_preprocessor_condition_is_reported() {
     for path in ["a.cpp", "a.hpp"] {
         let guarded = |word: &str| format!("#{word} X\nint a;\n#endif\n");
         let diff = review(path, "cpp", "cpp_parser.wasm", &guarded("ifdef"), &guarded("ifndef"));
-        assert_eq!(descriptions(&diff), ["Update preproc_directive('#ifdef') -> preproc_directive('#ifndef')"], "{path}");
+        assert_eq!(descriptions(&diff), ["Change preproc directive '#ifdef' to '#ifndef'"], "{path}");
         let diff = review(path, "cpp", "cpp_parser.wasm", &guarded("ifdef"), &guarded("ifdef  "));
         assert_eq!(diff["is_style_only"], true, "{path}: {diff:#}");
     }
@@ -130,12 +130,12 @@ fn a_cell_of_a_databricks_notebook_is_not_a_comment() {
         let notebook = format!(
             "{mark} Databricks notebook source\n{code}\n\n{mark} COMMAND ----------\n\n{mark} MAGIC %sql\n{mark} MAGIC SELECT id FROM orders\n\n\
              {mark} COMMAND ----------\n\n{mark} MAGIC %md\n{mark} MAGIC Monthly totals\n\n{mark} COMMAND ----------\n\n{mark} MAGIC %run ./setup\n");
-        for (old, new, kind) in [("SELECT id FROM orders", "SELECT name FROM orders", "notebook_line"),
-            ("%run ./setup", "%run ./other", "notebook_line"), ("Monthly totals", "Weekly totals", "notebook_text")]
+        for (old, new, kind) in [("SELECT id FROM orders", "SELECT name FROM orders", "notebook line"),
+            ("%run ./setup", "%run ./other", "notebook line"), ("Monthly totals", "Weekly totals", "notebook text")]
         {
             let diff = review(path, plugin, wasm, &notebook, &notebook.replace(old, new));
             assert_eq!(descriptions(&diff),
-                [format!("Update {kind}('{mark} MAGIC {old}') -> {kind}('{mark} MAGIC {new}')")], "{path}");
+                [format!("Change {kind} '{mark} MAGIC {old}' to '{mark} MAGIC {new}'")], "{path}");
         }
         // The same lines in an ordinary file are comments, and so is a comment in a notebook.
         let plain = notebook.replace("Databricks notebook source", "Notes");

@@ -129,5 +129,5 @@ fn a_changed_python_directive_is_not_mistaken_for_style_only() {
     assert!(result.get("fallback").is_none(), "{result:#}");
     let m = file_diff(&result, "m.py");
     assert_eq!(m["is_style_only"], false, "{m:#}");
-    assert_eq!(m["changes"][0]["description"], "Insert -> directive('#!/usr/bin/env python3')", "{m:#}");
+    assert_eq!(m["changes"][0]["description"], "Add directive '#!/usr/bin/env python3'", "{m:#}");
 }

@@ -91,12 +91,13 @@ fn a_renamed_alias_is_one_rename() {
         ("CREATE PROCEDURE q AS\nBEGIN\nSELECT x.b FROM t x WHERE x.a = 1;\nSELECT x.c FROM v x;\nEND\n",
          "CREATE PROCEDURE q AS\nBEGIN\nSELECT p.b FROM t p WHERE p.a = 1;\nSELECT x.c FROM v x;\nEND\n"),
     ] {
-        assert_eq!(descriptions(&review(old, new)), ["Rename alias 'x' -> 'p'"], "{old}{new}");
+        let place = if old.starts_with("CREATE PROCEDURE q") { " in function 'q'" } else { "" };
+        assert_eq!(descriptions(&review(old, new)), [format!("Rename alias 'x' to 'p'{place}")], "{old}{new}");
     }
     let both = descriptions(&review(
         "SELECT x.b FROM t x WHERE x.a = 1;\n", "SELECT p.b FROM t p WHERE p.a = 2;\n"));
     assert_eq!(both.len(), 2, "the condition changed too: {both:?}");
-    assert!(both.iter().any(|d| d == "Rename alias 'x' -> 'p'"), "{both:?}");
+    assert!(both.iter().any(|d| d == "Rename alias 'x' to 'p'"), "{both:?}");
 }
 
 #[test]

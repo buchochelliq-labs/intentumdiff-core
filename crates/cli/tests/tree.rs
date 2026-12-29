@@ -76,7 +76,7 @@ fn a_table_moved_between_files_is_one_move_for_folders_pairs_and_git() {
     let tree = review(&root, &["tree", "old", "new", "--json"], "");
     let (files, moves) = summary(&tree);
     assert_eq!(files.len(), 2, "{files:?}");
-    assert!(files[0].starts_with("model/a.mfl -> model/a.mfl: Delete block('users')"), "{files:?}");
+    assert!(files[0].starts_with("model/a.mfl -> model/a.mfl: Remove block 'users'"), "{files:?}");
     assert!(files[1].starts_with("model/b.mfl -> model/b.mfl: "), "{files:?}");
     assert_eq!(moves, ["table 'users' moved from 'model/a.mfl' to 'model/b.mfl'"]);
 
