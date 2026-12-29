@@ -87,8 +87,19 @@ pub(crate) fn has_ordered(tree: &SemanticNode, language: &str) -> bool {
     applies(language) && any(tree)
 }
 
+/// How the names of the attributes of an element are compared.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Names {
+    /// Two spellings can set one attribute of the page.
+    Page,
+    /// As `Page`, with the directives of Vue.
+    Vue,
+    Exact,
+}
+
 /// Reads one attribute from its source text.
-fn read(raw: &str, vue: bool) -> Attribute {
+fn read(raw: &str, names: Names) -> Attribute {
+    let vue = names == Names::Vue;
     let raw = raw.trim();
     let any = |name: &str| Attribute {
         name: name.to_owned(), key: String::new(), kind: Kind::Any, value: Value::HasEffect, is_static: false,
@@ -100,7 +111,7 @@ fn read(raw: &str, vue: bool) -> Attribute {
         if !short {
             return any(raw);
         }
-        let (key, kind) = key_and_kind(inner, vue).unwrap_or((String::new(), Kind::Any));
+        let (key, kind) = key_and_kind(inner, names).unwrap_or((String::new(), Kind::Any));
         return Attribute { name: inner.to_owned(), key, kind, value: Value::Reads, is_static: false };
     }
     let (name, text) = match raw.split_once('=') {
@@ -110,7 +121,7 @@ fn read(raw: &str, vue: bool) -> Attribute {
     if name.is_empty() || name.contains(|c: char| c.is_whitespace() || matches!(c, '{' | '}' | '"' | '\'' | '`' | '/' | '<')) {
         return any(raw);
     }
-    let Some((key, kind)) = key_and_kind(name, vue) else { return any(name) };
+    let Some((key, kind)) = key_and_kind(name, names) else { return any(name) };
     // Vue takes the text between the quotes of a directive as code. A listener runs later.
     let vue_code = vue && name.starts_with([':', '@', '#', '.', 'v']) && (!name.starts_with('v') || name.starts_with("v-"));
     let (value, is_static) = match text {
@@ -134,13 +145,15 @@ fn unquoted(text: &str) -> &str {
 }
 
 /// `None` for a name that is known only when the program runs.
-fn key_and_kind(name: &str, vue: bool) -> Option<(String, Kind)> {
+fn key_and_kind(name: &str, names: Names) -> Option<(String, Kind)> {
+    let vue = names == Names::Vue;
     // One attribute may be written in several ways: `:fooBar` and `foo-bar`, `className` and `class`.
-    let plain = |name: &str| match name.to_lowercase().replace('-', "").as_str() {
+    // The props of a component in JSX are the properties of an object.
+    let plain = |name: &str| if names == Names::Exact { name.to_owned() } else { match name.to_lowercase().replace('-', "").as_str() {
         "classname" | "class:list" => "class".to_owned(),
         "htmlfor" => "for".to_owned(),
         other => other.to_owned(),
-    };
+    } };
     let named = |name: &str| {
         let key = plain(name);
         let kind = if key.starts_with("on") && key.len() > 2 { Kind::Listener } else { Kind::Plain };
@@ -148,9 +161,10 @@ fn key_and_kind(name: &str, vue: bool) -> Option<(String, Kind)> {
     };
     if vue {
         // `.prevent` and `.camel` are modifiers of the name before them.
-        let base = match name[1..].find('.') {
-            Some(dot) if name.starts_with([':', '@', '#', '.']) || name.starts_with("v-") => &name[..dot + 1],
-            _ => name,
+        let base = if name.starts_with([':', '@', '#', '.']) || name.starts_with("v-") {
+            name[1..].find('.').map_or(name, |dot| &name[..dot + 1])
+        } else {
+            name
         };
         if base.contains('[') {
             return None;
@@ -286,7 +300,13 @@ fn attributes_of(node: &SemanticNode, at: &[usize], source: &str, lines: &[usize
     let text = |child: &SemanticNode| {
         crate::opaque_payload::span_at(child, source, lines).and_then(|(start, end)| source.get(start..end)).unwrap_or("")
     };
-    at.iter().map(|at| read(text(&node.children[*at]), language == "vue")).collect()
+    let component = node.label.starts_with(char::is_uppercase) || node.label.contains('.');
+    let names = match language {
+        "vue" => Names::Vue,
+        "javascript" | "typescript" | "tsx" | "mdx" if component => Names::Exact,
+        _ => Names::Page,
+    };
+    at.iter().map(|at| read(text(&node.children[*at]), names)).collect()
 }
 
 /// One order for all the orders that mean the same: the children of *node*, by position. At each
@@ -480,7 +500,7 @@ fn element_pairs<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{independent, read};
+    use super::{independent, read, Names};
 
     #[test]
     fn what_can_change_places() {
@@ -505,14 +525,19 @@ mod tests {
             (true, "@click=\"f()\"", ":a=\"g()\"", true),
             (true, "v-if=\"f()\"", ":a=\"b\"", false),
             (true, "title=\"f()\"", ":a=\"g()\"", true),
+            (true, "étiquette=\"x\"", ":é.ü=\"y\"", true),
             (true, "@[e]=\"f\"", "id=\"a\"", false),
             // Text that is not an attribute proves nothing.
             (false, "", "b", false),
             (false, "é {", "b", false),
         ] {
-            let (x, y) = (read(a, vue), read(b, vue));
+            let names = if vue { Names::Vue } else { Names::Page };
+            let (x, y) = (read(a, names), read(b, names));
             assert_eq!(independent(&x, &y), expected, "{a} | {b}: {x:?} {y:?}");
             assert_eq!(independent(&y, &x), expected, "{b} | {a}");
+        }
+        for (a, b, expected) in [("fooBar='a'", "foobar='b'", true), ("a='1'", "a='2'", false), ("{...p}", "a='1'", false)] {
+            assert_eq!(independent(&read(a, Names::Exact), &read(b, Names::Exact)), expected, "{a} | {b}");
         }
     }
 }

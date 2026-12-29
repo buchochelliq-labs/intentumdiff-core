@@ -83,6 +83,9 @@ fn an_order_of_attributes_that_cannot_matter_is_equivalent() {
         (VUE, r#"<a id="x" :b="c" @click="f">t</a>"#, r#"<a @click="f" id="x" :b="c">t</a>"#),
         (VUE, r#"<li v-for="i in a" :key="i.id" class="b">t</li>"#, r#"<li class="b" :key="i.id" v-for="i in a">t</li>"#),
         (VUE, r#"<a v-foo @click="g">t</a>"#, r#"<a @click="g" v-foo>t</a>"#),
+        (VUE, r#"<W étiquette="x" id="y" />"#, r#"<W id="y" étiquette="x" />"#),
+        // The props of a component are compared by their exact names. An element of a page has one `tabindex`.
+        (TSX, r#"<W fooBar="a" foobar="b" />"#, r#"<W foobar="b" fooBar="a" />"#),
         (SVELTE, r#"<a {id} b={c}>t</a>"#, r#"<a b={c} {id}>t</a>"#),
         (SVELTE, r#"<div on:click={f} on:keydown={g}>t</div>"#, r#"<div on:keydown={g} on:click={f}>t</div>"#),
         (ASTRO, r#"<A id="x" b={c} />"#, r#"<A b={c} id="x" />"#),
@@ -110,6 +113,7 @@ fn an_order_of_attributes_that_can_matter_is_reported() {
         (VUE, r#"<a id="x" id="y">t</a>"#, r#"<a id="y" id="x">t</a>"#),
         (SVELTE, r#"<a id="x" id="y">t</a>"#, r#"<a id="y" id="x">t</a>"#),
         (ASTRO, r#"<a id="x" id="y">t</a>"#, r#"<a id="y" id="x">t</a>"#),
+        (JSX, r#"<a tabIndex="1" tabindex="2">t</a>"#, r#"<a tabindex="2" tabIndex="1">t</a>"#),
         (VUE, r#"<a id="x" :id="c">t</a>"#, r#"<a :id="c" id="x">t</a>"#),
         (VUE, r#"<a @click.stop="f" @click="g">t</a>"#, r#"<a @click="g" @click.stop="f">t</a>"#),
         (SVELTE, "<a on:click={f} on:click={g}>t</a>", "<a on:click={g} on:click={f}>t</a>"),
