@@ -1,16 +1,12 @@
 //! Definitions that change places, and new ones between them, through the real parsers.
-use serde_json::{json, Value};
+use crate::native_wasm_single_diff;
+use serde_json::Value;
 
 fn review(file: &str, language: &str, wasm: &str, old: &str, new: &str) -> Value {
-    let dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("tier-c-wasm requires parser Wasm");
-    let extension = &file[file.rfind('.').unwrap()..];
-    let config = json!({"language_hint": language, "strict_plugins": true, "context_lines": 3, "enabled_parsers": [{
-        "plugin_id": language, "grammar_id": language, "language_ids": [language],
-        "file_extensions": [extension], "wasm_filename": format!("{wasm}_parser.wasm")}]});
-    let raw = crate::live_server::live_diff_contents_impl(".", file, old, new, &config.to_string(), &dir).unwrap();
-    let response: Value = serde_json::from_str(&raw).unwrap();
-    assert!(response["diff"].is_object(), "{language}: {response}");
-    response["diff"].clone()
+    let dir = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("staged parser components");
+    let parser = std::path::Path::new(&dir).join(format!("{wasm}_parser.wasm"));
+    native_wasm_single_diff(language, parser.to_str().unwrap(), old, new, file, file, "{}", None)
+        .unwrap_or_else(|error| panic!("{language}: {error}"))
 }
 
 fn changes(review: &Value) -> Vec<(String, String)> {
