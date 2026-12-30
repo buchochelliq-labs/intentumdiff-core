@@ -85,7 +85,27 @@ pub(crate) fn unify(mut gaps: Vec<String>, node: &SemanticNode, language: &str) 
         "css" | "scss" if kind.ends_with("_selector") || kind == "selectors" => {
             gaps.iter_mut().for_each(|gap| *gap = spaced_combinators(gap));
         }
-        // `"${a}"` is `"$a"`.
+        // `"${a}"` is `"$a"`. Here the tree says where the name ends.
+        "kotlin" | "groovy" if kind == "string_interpolation" => {
+            if let ([open, close], Some(_)) = (gaps.as_mut_slice(), only_name(node)) {
+                if open == "${" && matches!(close.as_str(), "}" | "") {
+                    "$".clone_into(open);
+                    close.clear();
+                }
+            }
+        }
+        "kotlin" | "groovy" if kind == "string_literal" && !node.children.is_empty() => {
+            // A parser may end `${a}` before its `}`, which then is text of the string.
+            for (child, gap) in node.children.iter().zip(gaps.iter_mut().skip(1)) {
+                let is_cut = only_name(child).is_some_and(|name| {
+                    let (outer, inner) = (&child.position, &name.position);
+                    inner.start_col == outer.start_col + 2 && (inner.end_line, inner.end_col) == (outer.end_line, outer.end_col)
+                });
+                if is_cut && child.node_type == "string_interpolation" && gap.starts_with('}') {
+                    gap.remove(0);
+                }
+            }
+        }
         "kotlin" => gaps.iter_mut().for_each(|gap| *gap = short_templates(gap)),
         _ => {}
     }
@@ -124,7 +144,7 @@ fn without_brackets(gaps: &mut [String], node: &SemanticNode) {
 }
 
 /// `${a} b` as `$a b`, but not `${a}b`. A `$$"..."` reads one `$` as text.
-fn short_templates(gap: &str) -> String {
+pub(crate) fn short_templates(gap: &str) -> String {
     if gap.contains("$\"") {
         return gap.to_owned();
     }
@@ -148,6 +168,22 @@ fn short_templates(gap: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// The name that is all of an interpolation.
+fn only_name(node: &SemanticNode) -> Option<&SemanticNode> {
+    match node.children.as_slice() {
+        [only] if only.node_type == "identifier" && only.children.is_empty() => Some(only),
+        _ => None,
+    }
+}
+
+/// `${a}`, the whole of an interpolation, as `$a`.
+pub(crate) fn short_interpolation(label: &str) -> String {
+    let name = label.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')).filter(|name| {
+        name.chars().all(|c| c.is_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit())
+    });
+    name.filter(|name| !name.is_empty()).map_or_else(|| label.to_owned(), |name| format!("${name}"))
 }
 
 /// `a>b` as `a > b`. In brackets, as in `:nth-child(2n + 1)` and `[a="b > c"]`, the signs are no

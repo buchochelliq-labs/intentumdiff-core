@@ -125,7 +125,7 @@ same.
 - HCL: a comma or a new line between the elements of an object, `:` and `=` after a key
 - GraphQL: the first `&` after `implements`, and the first `|` of a union
 - CSS and SCSS: `a>b` and `a > b`
-- Kotlin: `"${a}"` and `"$a"`, when no letter follows
+- Kotlin and Groovy: `"${a}"` and `"$a"`, when no letter follows. In Groovy `"${a}.b"` is not `"$a.b"`.
 
 **XML names** (`xml_names.rs`). `<a:item xmlns:a="http://x">`, `<item xmlns="http://x">` and
 `<c:item xmlns:c="http://x">` are one element. The rename of a prefix is still reported when it may

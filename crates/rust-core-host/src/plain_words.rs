@@ -360,13 +360,49 @@ fn push_key(path: &mut String, key: &str) {
     }
 }
 
+/// The noun of a declaration that is a place although it is no class and no function: an object, an
+/// enum and its entries, a property. *node* is what changed: its own name does not place it.
+///
+/// Only for the languages whose parsers give the declaration a name and `declaration_words` does
+/// not name them.
+fn declared(at: &Value, above: &[&Value], node: &Value, in_function: bool, language: &str) -> Option<String> {
+    let (kind, label) = (field(at, "node_type"), field(at, "label"));
+    if !matches!(language, "kotlin" | "swift" | "groovy") || !is_name(label, kind) || label.contains(' ') {
+        return None;
+    }
+    let is_own_name = field(node, "label") == label && matches!(field(node, "node_type"), "identifier" | "type_identifier")
+        && children(at).iter().any(|c| c["id"] == node["id"] || children(c).first().is_some_and(|c| c["id"] == node["id"]));
+    if is_own_name {
+        return None;
+    }
+    match kind {
+        "object_declaration" | "enum_declaration" | "interface_declaration" | "struct_declaration" | "protocol_declaration"
+        | "extension_declaration" | "actor_declaration" | "trait_declaration" => Some(noun(kind)),
+        "type_alias" | "typealias_declaration" => Some("type alias".to_owned()),
+        "enum_constant" => Some("enum constant".to_owned()),
+        "property_declaration" | "field_declaration" | "variable_declaration" | "local_variable_declaration" => {
+            // Not one in a function or a block: there the function is the better place.
+            let is_member = above.last().is_some_and(|parent| above.len() == 1 || field(parent, "node_type").ends_with("_body"));
+            (is_member && !in_function).then(|| match kind {
+                "local_variable_declaration" => "variable".to_owned(),
+                // Swift: `var a` in a type.
+                "variable_declaration" if above.len() > 1 => "property".to_owned(),
+                _ => noun(kind),
+            })
+        }
+        _ => None,
+    }
+}
+
 /// Describe the place of the node at the end of `chain` (the root first, the node last).
 fn place(chain: &[&Value], language: &str) -> Place {
     let mut out = Place::default();
     let Some((node, ancestors)) = chain.split_last() else { return out };
     let (mut path, mut above) = (String::new(), String::new());
     let mut names: Vec<&str> = Vec::new();
-    let mut kind_word = "";
+    let mut kind_word = String::new();
+    // Where the last name was found, for a member to know that it stands directly in it.
+    let mut in_function = false;
     let mut last_key = None;
     for (i, a) in ancestors.iter().enumerate() {
         let (node_type, label) = (field(a, "node_type"), field(a, "label"));
@@ -390,6 +426,11 @@ fn place(chain: &[&Value], language: &str) -> Place {
         } else if node_type == "rule_set" && is_name(label, node_type) && label.contains(['.', '#', ':', '*', ' ']) {
             // A selector. Without a mark of its own it may be the parser's word for one.
             out.container = Some(format!("rule {}", quoted(label)));
+        } else if let Some(word) = declared(a, &ancestors[..i], node, in_function, language) {
+            path.clear();
+            last_key = None;
+            names.push(label);
+            kind_word = word;
         } else {
             let word = match place_kind(node_type, language) {
                 Some("function") => "function",
@@ -410,7 +451,8 @@ fn place(chain: &[&Value], language: &str) -> Place {
             path.clear();
             last_key = None;
             names.push(name);
-            kind_word = word;
+            kind_word = word.to_owned();
+            in_function |= word == "function";
         }
     }
     if !names.is_empty() {
@@ -695,6 +737,35 @@ mod tests {
         let synthetic = n("0.0.0.0.op0", "operator", "==", vec![]);
         assert_eq!(say("Update operator('<') -> operator('==')", Some(&synthetic), Some(&synthetic), &tree, "java"),
             "Change operator '<' to '==' in function 'Cart.total'");
+    }
+
+    /// Kotlin, Swift and Groovy: `object A { val b = 1 }`, `enum A { B(1) }`, `fun f() { val b = 1 }`.
+    #[test]
+    fn code_is_placed_in_its_property_object_and_enum() {
+        let one = |id: &str| n(id, "integer_literal", "2", vec![]);
+        let says = |tree: &Value, node: &Value, language: &str| {
+            let word = node["node_type"].as_str().unwrap();
+            say(&format!("Update {word}('1') -> {word}('2')"), Some(node), Some(node), tree, language)
+        };
+        let member = |kind: &str, body: &str, language: &str, inner: &str| {
+            let value = one("0.0.0.0.0");
+            let tree = n("0", "source_file", "source_file", vec![n("0.0", kind, "A", vec![n("0.0.0", body, body, vec![
+                n("0.0.0.0", inner, "b", vec![value.clone()])])])]);
+            says(&tree, &value, language)
+        };
+        assert_eq!(member("object_declaration", "class_body", "kotlin", "property_declaration"), "Change 1 to 2 in property 'A.b'");
+        assert_eq!(member("struct_declaration", "class_body", "swift", "variable_declaration"), "Change 1 to 2 in property 'A.b'");
+        assert_eq!(member("trait_declaration", "class_body", "groovy", "field_declaration"), "Change 1 to 2 in field 'A.b'");
+        assert_eq!(member("enum_declaration", "enum_body", "swift", "enum_constant"), "Change 1 to 2 in enum constant 'A.b'");
+        assert_eq!(member("enum_declaration", "class_body", "kotlin", "call"), "Change 1 to 2 in enum 'A'");
+        // A variable of a function or of a block is no place.
+        assert_eq!(member("function_declaration", "function_body", "kotlin", "property_declaration"), "Change 1 to 2 in function 'A'");
+        assert_eq!(member("object_declaration", "block", "kotlin", "property_declaration"), "Change 1 to 2 in object 'A'");
+
+        // What holds a name is not where the name is.
+        let name = n("0.0.0", "identifier", "b", vec![]);
+        let tree = n("0", "source_file", "source_file", vec![n("0.0", "property_declaration", "b", vec![name.clone()])]);
+        assert_eq!(say("Update identifier('a') -> identifier('b')", Some(&name), Some(&name), &tree, "kotlin"), "Change 'a' to 'b'");
     }
 
     #[test]

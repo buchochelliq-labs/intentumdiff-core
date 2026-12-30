@@ -10,7 +10,7 @@ fn review(language: &str, old: &str, new: &str) -> Value {
         "perl" => ("perl_parser.wasm".to_owned(), "a.pl".to_owned()),
         "r" => ("r_parser.wasm".to_owned(), "a.R".to_owned()),
         "kotlin" => ("kotlin_parser.wasm".to_owned(), "a.kt".to_owned()),
-        "dart" | "bash" => (format!("{language}_parser.wasm"), format!("a.{language}")),
+        "dart" | "bash" | "groovy" => (format!("{language}_parser.wasm"), format!("a.{language}")),
         other => panic!("no parser for {other}"),
     };
     let wasm = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("staged parser components");
@@ -66,6 +66,8 @@ fn another_spelling_of_the_same_is_no_change() {
         ("css", "a>b+c, d ~e { color: red; }", "a > b + c, d~e { color: red; }"),
         ("scss", "a { >b { color: red; } }", "a { > b { color: red; } }"),
         ("kotlin", "val x = \"${a}\"\n", "val x = \"$a\"\n"),
+        ("kotlin", "val x = \"${a}}\"\n", "val x = \"$a}\"\n"),
+        ("kotlin", "val x = \"${a}.b ${c.d}\"\n", "val x = \"$a.b ${c.d}\"\n"),
         ("xml", "<a:r xmlns:a=\"u\" xmlns:b=\"v\"><b:i/></a:r>", "<r xmlns=\"u\" xmlns:q=\"v\"><q:i/></r>"),
         ("xml", "<a:r xmlns:a=\"u\"><b/></a:r>", "<c:r xmlns:c=\"u\"><b/></c:r>"),
         ("xml", "<r xmlns=\"u\"><i/></r>", "<r xmlns=\"u\"><i xmlns=\"u\"/></r>"),
@@ -157,6 +159,9 @@ fn an_edit_that_looks_like_another_spelling_is_reported() {
         ("css", "a:nth-child(2n+1) { color: red; }", "a:nth-child(2n-1) { color: red; }"),
         ("css", "a[b=\"c>d\"] { color: red; }", "a[b=\"c > d\"] { color: red; }"),
         ("kotlin", "val x = \"${a}b\"\n", "val x = \"$ab\"\n"),
+        ("kotlin", "val x = \"${a.b}\"\n", "val x = \"$a.b\"\n"),
+        ("kotlin", "val x = \"${a}\"\n", "val x = \"$a}\"\n"),
+        ("groovy", "def x = \"${a}.b\"\n", "def x = \"$a.b\"\n"),
         ("kotlin", "val x = \"\\${a}\"\n", "val x = \"\\$a\"\n"),
         ("kotlin", "val x = $$\"${a}\"\n", "val x = $$\"$a\"\n"),
         ("kotlin", "val x = \"${a}.b\"\n", "val x = \"${a.b}\"\n"),
