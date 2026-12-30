@@ -35,13 +35,14 @@ impl Project {
 
     /// The review of the same change from each of the places it can come from.
     fn reviews(&self, good: &str, bad: &str, config: &str) -> Vec<(&'static str, Value)> {
-        let wasm = wasm_dir();
+        let bundle = bundle();
+        let wasm = bundle.path().to_str().unwrap();
         let pairs: Vec<Value> = [good, bad].iter()
             .map(|name| json!({"new_path": name, "old": self.at(&format!("old/{name}")), "new": self.at(&format!("new/{name}"))}))
             .collect();
         let policy = self.at("new");
-        let pairs = crate::tree_review::review_file_pairs_impl(&json!(pairs).to_string(), &policy, config, &wasm);
-        let tree = crate::tree_review::review_trees_impl(&self.at("old"), &self.at("new"), config, &wasm);
+        let pairs = crate::tree_review::review_file_pairs_impl(&json!(pairs).to_string(), &policy, config, wasm);
+        let tree = crate::tree_review::review_trees_impl(&self.at("old"), &self.at("new"), config, wasm);
         self.git(&["init", "-q"]);
         self.git(&["add", "-A"]);
         self.git(&["commit", "-qm", "old"]);
@@ -49,7 +50,7 @@ impl Project {
             let entry = entry.unwrap();
             std::fs::copy(entry.path(), self.root.path().join("old").join(entry.file_name())).unwrap();
         }
-        let git = |old: &str, new: &str| crate::live_server::live_handle_review_impl(&self.at("old"), old, new, config, &wasm);
+        let git = |old: &str, new: &str| crate::live_server::live_handle_review_impl(&self.at("old"), old, new, config, wasm);
         let working_tree = git("HEAD", "");
         self.git(&["add", "-A"]);
         let staged = git("HEAD", ":staged");
@@ -60,14 +61,28 @@ impl Project {
     }
 }
 
-fn wasm_dir() -> String {
-    std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("mandatory release CI provisions verified parser components")
+/// The JSON and Python parsers, with a manifest that says which files they read. The folder that CI
+/// provides has none, and without one every file is compared as text.
+fn bundle() -> tempfile::TempDir {
+    let from = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("mandatory release CI provisions verified parser components");
+    let dir = tempfile::tempdir().unwrap();
+    let mut parsers = json!({});
+    for (language, extension) in [("json", ".json"), ("python", ".py")] {
+        let wasm = format!("{language}_parser.wasm");
+        std::fs::copy(PathBuf::from(&from).join(&wasm), dir.path().join(&wasm)).expect("copy exact verified parser bytes");
+        parsers[language] = json!({"plugin_id": language, "wasm": wasm, "extensions": [extension]});
+    }
+    let manifest = json!({"schema_version": 1, "parsers": parsers, "extension_index": {".json": "json", ".py": "python"}});
+    std::fs::write(dir.path().join("parser_manifest.json"), manifest.to_string()).unwrap();
+    dir
 }
 
-fn fixture(name: &str) -> Vec<u8> {
-    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/external/upstream/structured/jsontestsuite/test_parsing");
-    std::fs::read(folder.join(name)).unwrap()
+/// So little work for a parser that it reads a line and gives up on a long file.
+const LITTLE_FUEL: &str = r#"{"plugin_fuel": 900000}"#;
+
+fn long_file(last: usize) -> Vec<u8> {
+    let items: String = (0..5_000).map(|i| format!("{i}, ")).collect();
+    format!("[{items}{last}]\n").into_bytes()
 }
 
 fn file<'a>(review: &'a Value, name: &str) -> &'a Value {
@@ -76,8 +91,8 @@ fn file<'a>(review: &'a Value, name: &str) -> &'a Value {
 }
 
 /// The other file is reviewed, and the bad one is in the review as not reviewed, with the reason.
-fn assert_only_one_left_out(good: &str, bad: &str, old: &[u8], new: &[u8], reason: &str, compared: bool) {
-    for (from, review) in Project::new(good, bad, old, new).reviews(good, bad, "{}") {
+fn assert_only_one_left_out(good: &str, bad: &str, old: &[u8], new: &[u8], config: &str, reason: &str, compared: bool) {
+    for (from, review) in Project::new(good, bad, old, new).reviews(good, bad, config) {
         assert!(review["fallback"].is_null(), "{from}: {review:#}");
         let reviewed = file(&review, good);
         assert_eq!(reviewed["is_fallback"], false, "{from}: {reviewed:#}");
@@ -101,8 +116,8 @@ fn assert_only_one_left_out(good: &str, bad: &str, old: &[u8], new: &[u8], reaso
 
 #[test]
 fn file_whose_parser_gives_up() {
-    assert_only_one_left_out("a.json", "b.json", b"{\"a\": 1}\n", &fixture("n_structure_open_array_object.json"),
-        "call parser process for new source: ", true);
+    assert_only_one_left_out("a.json", "b.json", &long_file(1), &long_file(2), LITTLE_FUEL,
+        "call parser process for old source: ", true);
 }
 
 #[test]
@@ -123,7 +138,7 @@ fn file_whose_bytes_are_not_text() {
         project(b"x = \"a\"\n", b"x = \"\xe9\"\n");
         project(b"x = \"\xe9\"\n", b"x = \"a\"\n");
     }
-    assert_only_one_left_out("a.json", "b.json", b"{\"a\": 1}\n", b"{\"a\": \"\xe9\"}\n", "invalid UTF-8", false);
+    assert_only_one_left_out("a.json", "b.json", b"{\"a\": 1}\n", b"{\"a\": \"\xe9\"}\n", "{}", "invalid UTF-8", false);
 }
 
 /// A limit the host sets, so the files of this test stay small.
@@ -160,10 +175,10 @@ fn file_too_large_to_compare_says_that_it_changed() {
 /// the review stops, as it does for a file with broken syntax.
 #[test]
 fn protected_file_and_refused_comparison_still_stop_the_review() {
-    let trap = fixture("n_structure_open_array_object.json");
-    for new in [trap.as_slice(), b"{\"a\": \"\xe9\"}\n"] {
+    let long = long_file(2);
+    for new in [long.as_slice(), b"{\"a\": \"\xe9\"}\n"] {
         let project = Project::new("a.json", "b.json", b"{\"a\": 1}\n", new);
-        for (from, review) in project.reviews("a.json", "b.json", r#"{"fallback_to_token_diff": false}"#) {
+        for (from, review) in project.reviews("a.json", "b.json", r#"{"plugin_fuel": 900000, "fallback_to_token_diff": false}"#) {
             assert!(review["fallback"].as_str().is_some_and(|reason| reason.starts_with("b.json: ")), "{from}: {review:#}");
         }
         let project = Project::new("a.py", "b.json", b"{\"a\": 1}\n", new);
@@ -171,7 +186,7 @@ fn protected_file_and_refused_comparison_still_stop_the_review() {
             std::fs::write(project.root.path().join(side).join("intentumdiff.yaml"),
                 "protected:\n  - {language: json, path: a, severity: immutable}\n").unwrap();
         }
-        for (from, review) in project.reviews("a.py", "b.json", "{}") {
+        for (from, review) in project.reviews("a.py", "b.json", LITTLE_FUEL) {
             let reason = review["fallback"].as_str().unwrap_or_else(|| panic!("{from}: {review:#}"));
             assert!(reason.starts_with("b.json: guardrail evaluation requires parsed trees"), "{from}: {reason}");
         }

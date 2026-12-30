@@ -1,7 +1,6 @@
 //! A declaration whose type and value change together shows both edits. Several parsers keep the
 //! type in no node of its own, so the declaration's change speaks of the type alone.
 use crate::*;
-use serde_json::Value;
 
 fn descriptions(language: &str, file: &str, old: &str, new: &str) -> Vec<String> {
     let wasm = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("staged parser components");
