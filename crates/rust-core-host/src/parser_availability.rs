@@ -14,13 +14,18 @@ const LEGACY_ARM64_REASON: &str =
     "cranelift cannot emit one of its functions on Windows/aarch64 ('function too large'); loading it aborts the process";
 const UNVERIFIED_ARM64_REASON: &str =
     "PowerShell Wasm component is not verified under metered Wasmtime on Windows ARM64; refusing to compile a component that may abort the process";
-/// Exact parser payload pinned by registry #28 (PowerShell parser PR #10, ref
-/// f6cecb4, plugin SDK v0.0.3-beta.1) and vetted on real Windows ARM64 with
-/// fuel-metered Wasmtime 48.0.7 by that parser's "Verify Windows ARM64 metered
-/// Wasmtime 48.0.7" CI job (run #48259031545). The same class of bytes is
-/// unsafe under 47.0.3; Cargo.toml and Cargo.lock must both pin patched 48.0.7
-/// before the policy below permits this digest.
+/// Exact parser payload pinned by registry #44 (PowerShell parser PR #11, ref
+/// dff586e) and vetted on real Windows ARM64 with fuel-metered Wasmtime 48.0.7
+/// by that parser's "Verify Windows ARM64 metered Wasmtime 48.0.7" CI job (run
+/// #52585514155). The same class of bytes is unsafe under 47.0.3; Cargo.toml and
+/// Cargo.lock must both pin patched 48.0.7 before the policy below permits this
+/// digest.
 pub const METERED_WASMTIME_48_POWERSHELL_WINDOWS_ARM64_SHA256: &str =
+    "95752a8d41575479afacf0fcde55b13b472920fb8183fc961a0f3b21de87236d";
+/// The registry #28 payload (PowerShell parser PR #10, ref f6cecb4), vetted the
+/// same way in run #48259031545. Kept admitted so hosts still staging the
+/// registry #28 to #43 component are not newly blocked.
+pub const METERED_WASMTIME_48_POWERSHELL_WINDOWS_ARM64_SHA256_PR10: &str =
     "e665b3299477156081b9e60c01a25879ed34e2aee4d53fe270d70b8b14842868";
 /// The registry #20 payload (PowerShell parser PR #9, ref 471e723), vetted the
 /// same way in run #42994016353. Kept admitted so hosts still staging the
@@ -33,8 +38,9 @@ pub const METERED_WASMTIME_48_POWERSHELL_WINDOWS_ARM64_SHA256_PR9: &str =
 pub const METERED_WASMTIME_48_POWERSHELL_WINDOWS_ARM64_SHA256_PR5: &str =
     "29a7be79db83f80627e98da8513a160dc047ea972fae4e3be07d741793a30c15";
 /// Every PowerShell payload vetted under metered Wasmtime 48.0.7 on Windows ARM64.
-pub const METERED_WASMTIME_48_POWERSHELL_WINDOWS_ARM64_VETTED: [&str; 3] = [
+pub const METERED_WASMTIME_48_POWERSHELL_WINDOWS_ARM64_VETTED: [&str; 4] = [
     METERED_WASMTIME_48_POWERSHELL_WINDOWS_ARM64_SHA256,
+    METERED_WASMTIME_48_POWERSHELL_WINDOWS_ARM64_SHA256_PR10,
     METERED_WASMTIME_48_POWERSHELL_WINDOWS_ARM64_SHA256_PR9,
     METERED_WASMTIME_48_POWERSHELL_WINDOWS_ARM64_SHA256_PR5,
 ];
@@ -196,8 +202,8 @@ mod tests {
         }
         assert_eq!(
             METERED_WASMTIME_48_POWERSHELL_WINDOWS_ARM64_SHA256,
-            "e665b3299477156081b9e60c01a25879ed34e2aee4d53fe270d70b8b14842868",
-            "the registry #28 PowerShell component is the one vetted on Windows ARM64"
+            "95752a8d41575479afacf0fcde55b13b472920fb8183fc961a0f3b21de87236d",
+            "the registry #44 PowerShell component is the one vetted on Windows ARM64"
         );
         for unknown in ["", "684c554cd5fb132275ff55f4e0ba1e1358d03c9bab32df769e81d70b445365de"] {
             assert!(incompatible_reason_with_digest("powershell", "Windows", "ARM64", unknown).is_some());
