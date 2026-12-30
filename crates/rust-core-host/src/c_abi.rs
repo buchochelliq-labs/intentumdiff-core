@@ -904,6 +904,10 @@ pub fn dispatch(name: &str, args: &[Value]) -> String {
         // detect_content_type sniffs leading bytes; over the ABI the head slice arrives as a JSON
         // array of byte values (dependency-free, and a head slice is small). Never errors.
         "filename_selection_next" => crate::filename_selection::next_action_json_impl(arg_str(args, 0, "request")?),
+        "dialect_parser" => crate::parser_registry::dialect_parser_json_impl(
+            arg_str(args, 0, "path")?, arg_str(args, 1, "old_source")?, arg_str(args, 2, "new_source")?,
+            arg_str(args, 3, "config_json")?, arg_str(args, 4, "wasm_dir")?,
+            arg_str(args, 5, "language")?, arg_str(args, 6, "plugin_id")?),
         "parser_allowlist_matches" => crate::filename_selection::parser_allowlist_matches_json_impl(
             arg_opt_json(args, 0, "allowed_plugins")?, arg_str(args, 1, "identity_json")?),
         "content_detection_plan" => crate::content_detection::plan_json_impl(arg_str(args, 0, "request")?),

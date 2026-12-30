@@ -2,6 +2,23 @@
 
 ## Unreleased — v0.0.3 correctness foundation
 
+- **dbt models and macros can be reviewed.** A `.sql` file with Jinja in it is read together with its tags, so an edit of a
+  `ref()`, a `config()` argument, a condition or a macro's parameter is reported, and formatting is not.
+- **Fewer real changes are missed in documents, configuration and markup.** A broken end tag, a missing `;` between two
+  declarations, a second space inside a string, and edits to Markdown tables, task boxes, reference links and HTML blocks were
+  called equivalent. So were edits to `.conf` files that the INI parser cannot read. Content that leaves an element in Vue,
+  Svelte or Astro is reported, and so are neighbours that trade places.
+- **Fewer wrong claims in data, configuration and SQL.** A line break or an indent that has a meaning is not called layout, and
+  swapped keys are equivalent in more files. A SQL statement that moved and was edited is one move and its edit. A `.sql` file
+  for SQL Server or Oracle is read by the T-SQL or PL/SQL parser when the SQL parser cannot read it.
+- **Programs: fewer lost and false changes.** An edit of a word such as `final` inside an `if` is not lost, and removing a function
+  says nothing about the next one. Python 3.13 type parameter defaults, large files and very long expressions can be reviewed.
+- **26 parsers are updated (registry #43 to #45).** PowerShell reads scripts with nested blocks, and its changes name the class,
+  method, member or parameter. OCaml is read with a real grammar. Java keeps primitive and array types. A comment between
+  parameters (JavaScript, TypeScript) or selectors (CSS, SCSS) and white space at the end of a line of a Dockerfile are no
+  change. Ten languages, among them JavaScript, TypeScript, Go, C# and C++, read deeper code.
+- Windows ARM64 admits the registry #44 PowerShell component (`95752a8d…`, PowerShell parser PR #11), which that parser's CI
+  compiled on real Windows ARM64 with fuel-metered Wasmtime 48.0.7 (run #52585514155). The earlier three stay admitted.
 - **Changes are described in plain words, with their place.** `Update integer_scalar('3') -> integer_scalar('5') in
   block_mapping_pair('retries')` is now `Change server.retries from 3 to 5`, and an edit in code names its function and class:
   `Change operator '>' to '>=' in function 'Cart.total'`. Long texts are cut to the part that differs. Only the `description`
