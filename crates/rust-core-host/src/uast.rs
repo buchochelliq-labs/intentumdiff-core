@@ -18,7 +18,8 @@
 //! implicit one, re-derived per question. Going through UAST makes it explicit and shared,
 //! and gives roles (`Negated`, `EarlyExit`) that no amount of node-type matching can reach.
 
-use intentumdiff_ast::{Span, SourceTree};
+use intentumdiff_ast::declarations::Position;
+use intentumdiff_ast::{PositionedTree, SourceTree, Span};
 
 use crate::CstNode;
 
@@ -51,6 +52,30 @@ impl SourceTree for CstNode {
             None
         } else {
             Some(self.text.as_str())
+        }
+    }
+}
+
+/// Rows from 0 and columns in UTF-8 bytes from 0, as both of the engine's trees have them.
+impl PositionedTree for CstNode {
+    fn position(&self) -> Position {
+        Position {
+            start_line: self.start_line,
+            start_col: self.start_col,
+            end_line: self.end_line,
+            end_col: self.end_col,
+        }
+    }
+}
+
+impl PositionedTree for SemanticNode {
+    fn position(&self) -> Position {
+        let at = &self.position;
+        Position {
+            start_line: at.start_line,
+            start_col: at.start_col,
+            end_line: at.end_line,
+            end_col: at.end_col,
         }
     }
 }
@@ -398,6 +423,20 @@ fn construct_kind_name(category: Category) -> Option<&'static str> {
         Category::BinaryOperation => "binary_operation",
         Category::Comparison => "comparison",
         Category::LogicalOperation => "logical_operation",
+        Category::CatchClause => "catch",
+        Category::FinallyClause => "finally",
+        Category::Break => "break",
+        Category::Continue => "continue",
+        Category::Yield => "yield",
+        Category::Await => "await",
+        Category::Assertion => "assertion",
+        Category::MemberAccess => "member_access",
+        Category::IndexAccess => "index_access",
+        Category::Cast => "cast",
+        Category::Annotation => "annotation",
+        Category::Comment => "comment",
+        Category::ResourceBlock => "resource",
+        Category::Heading => "heading",
         // `Unknown`, and any category a later vocabulary adds before this table names it.
         _ => return None,
     })
@@ -406,6 +445,15 @@ fn construct_kind_name(category: Category) -> Option<&'static str> {
 /// Canonical kind of a grammar node type in `language`: `call`, `assignment`, `parameter`.
 pub(crate) fn construct_kind(node_type: &str, language: &str) -> Option<&'static str> {
     construct_kind_name(intentumdiff_ast::categorize(node_type, language))
+}
+
+/// [`construct_kind`] of a node that may be the place of a change, named by its label.
+///
+/// A function without a name is no place: Go labels `func(n int) int` with its return type, so an
+/// edit in it read "in function 'Outer.int'".
+pub(crate) fn place_kind(node_type: &str, language: &str) -> Option<&'static str> {
+    const NAMELESS: &[&str] = &["func_literal", "anonymous_function", "anonymous_method_expression", "anon_fn_lit"];
+    construct_kind(node_type, language).filter(|_| !NAMELESS.contains(&node_type))
 }
 
 /// Add `construct_kind` to the facts of each change's own old and new node.
@@ -510,6 +558,7 @@ fn description_kind(node_type: &str, language: &str) -> Option<&'static str> {
             | Category::BinaryOperation
             | Category::Comparison
             | Category::LogicalOperation
+            | Category::Heading
     );
     if !readable {
         return None;
@@ -526,8 +575,14 @@ fn description_kind(node_type: &str, language: &str) -> Option<&'static str> {
             node_type.contains("import") || node_type == "preproc_include" || node_type.starts_with("use_")
         }
         // SCSS has `@function` as well as `@mixin`, so a mixin is not shown as a function.
-        Category::FunctionDeclaration if node_type.contains("mixin") => false,
-        _ => !matches!(node_type, "command" | "method" | "procedure" | "operation"),
+        // And `async` is more than a function: turning one into the other reads as such.
+        Category::FunctionDeclaration if node_type.contains("mixin") || node_type == "async_function_def" => false,
+        // A grammar's keyword is as plain as it gets: Ruby's `else` is not "a condition".
+        _ => !matches!(
+            node_type,
+            "command" | "method" | "procedure" | "operation" | "form" | "if" | "unless" | "elsif" | "else"
+                | "while" | "until" | "for" | "case" | "begin" | "try"
+        ),
     };
     if !faithful {
         return None;
@@ -760,6 +815,30 @@ mod construct_kind_tests {
             c["new_node"] = node(t);
         }
         c
+    }
+
+    #[test]
+    fn every_kind_has_its_own_name() {
+        // A category without a name reaches no reader. Only `Unknown` may have none.
+        let mut names: Vec<&str> = Vec::new();
+        for category in Category::ALL {
+            match construct_kind_name(category) {
+                Some(name) => names.push(name),
+                None => assert_eq!(category, Category::Unknown),
+            }
+        }
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), Category::ALL.len() - 1);
+        for (node_type, language, kind) in [
+            ("attribute", "python", "member_access"),
+            ("attribute", "rust", "annotation"),
+            ("block", "hcl", "resource"),
+            ("atx_heading", "markdown", "heading"),
+            ("except_clause", "python", "catch"),
+        ] {
+            assert_eq!(construct_kind(node_type, language), Some(kind), "{language} {node_type}");
+        }
     }
 
     #[test]

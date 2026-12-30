@@ -144,6 +144,8 @@ pub fn complete(request: &Value) -> Result<Value, String> {
         // And say it in the description, where the plain word loses nothing.
         crate::uast::name_kinds_in_descriptions(&mut changes, language);
         crate::plain_words::reword(&mut changes, &request["old_tree"], &request["new_tree"], language);
+        crate::declaration_words::reword(&mut changes, (&request["old_tree"], old_source),
+            (&request["new_tree"], new_source), language);
         reconcile_groups_to_final_changes(&changes, &mut groups);
         let mut diff = json!({"old_filename":old_filename,"new_filename":new_filename,"language":language,
             "has_semantic_changes":!changes.is_empty() && !style,"is_style_only":style,
