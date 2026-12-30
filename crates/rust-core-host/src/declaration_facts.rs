@@ -492,6 +492,8 @@ fn placeholder_body(node: &SemanticNode, lang: Option<Lang>) -> Option<&'static 
                 .then_some("not_implemented")
         }
         (Lang::Go, "call_expression") if stmt.label == "panic" => Some("panic"),
+        (Lang::Kotlin, "method_invocation") if stmt.label == "TODO" => Some("todo_macro"),
+        (Lang::Swift, "method_invocation") if stmt.label == "fatalError" => Some("panic"),
         _ => None,
     }
 }
@@ -538,5 +540,26 @@ mod tests {
         assert_eq!(rust_pub_kind("pub( crate )"), "internal");
         assert_eq!(rust_pub_kind("pub(in crate::a)"), "internal");
         assert_eq!(rust_pub_kind("pub(self)"), "private");
+    }
+
+    /// A parser with a real grammar keeps the call in a body node, not under the function itself.
+    #[test]
+    fn a_kotlin_or_swift_body_that_only_marks_itself_unfinished_is_a_stub() {
+        fn node(node_type: &str, label: &str, children: Vec<SemanticNode>) -> SemanticNode {
+            SemanticNode {
+                id: "0".into(), node_type: node_type.into(), label: label.into(),
+                position: crate::NodePosition { start_line: 0, start_col: 0, end_line: 0, end_col: 1 },
+                structural_hash: String::new(), children, parent_type: None, type_info: None, facts: None,
+            }
+        }
+        let function = |call: &str| {
+            let call = node("method_invocation", call, vec![node("identifier", call, vec![])]);
+            let statement = node("expression_statement", "expression_statement", vec![call]);
+            node("function_declaration", "f", vec![node("function_body", "function_body", vec![statement])])
+        };
+        assert_eq!(placeholder_body(&function("TODO"), Some(Lang::Kotlin)), Some("todo_macro"));
+        assert_eq!(placeholder_body(&function("fatalError"), Some(Lang::Swift)), Some("panic"));
+        assert_eq!(placeholder_body(&function("save"), Some(Lang::Kotlin)), None);
+        assert_eq!(placeholder_body(&function("save"), Some(Lang::Swift)), None);
     }
 }
