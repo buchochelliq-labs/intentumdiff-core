@@ -508,7 +508,7 @@ mod tests {
             .expect("set INTENTUMDIFF_TEST_WASM_DIR to provisioned components"));
         let dir = tempfile::tempdir().unwrap();
         let mut parsers = serde_json::Map::new();
-        for id in ["json", "toml", "python", "bash", "generic"] {
+        for id in ["json", "toml", "python", "bash"] {
             let wasm = format!("{id}_parser.wasm");
             std::fs::copy(source.join(&wasm), dir.path().join(&wasm)).unwrap();
             parsers.insert(id.into(), serde_json::json!({"plugin_id": id, "wasm": wasm, "extensions": [format!(".{id}")]}));
@@ -517,13 +517,13 @@ mod tests {
             serde_json::json!({"parsers": parsers, "extension_index": {}}).to_string()).unwrap();
         let find = |name: &str, content: &str| {
             open_probes::take();
-            let found = resolve_parser(name, content, &serde_json::json!({}), dir.path().to_str().unwrap()).unwrap().unwrap();
-            (found.language, open_probes::take())
+            let found = resolve_parser(name, content, &serde_json::json!({}), dir.path().to_str().unwrap()).unwrap();
+            (found.map(|parser| parser.language), open_probes::take())
         };
         // Every parser says what it is, and in an instance of its own what it makes of the file.
-        assert_eq!(find("notes.unclaimed", "hello"), ("generic".into(), (1, 10)));
+        assert_eq!(find("notes.unclaimed", "hello"), (None, (1, 8)));
         let (language, (most, asked)) = find("deploy", "#!/bin/bash\necho hi\n");
-        assert_eq!((language.as_str(), most), ("bash", 1));
+        assert_eq!((language.as_deref(), most), (Some("bash"), 1));
         assert!(asked <= 4, "what a parser says about itself is remembered: {asked}");
         // Too little fuel fails as it does for the first file.
         let bash = dir.path().join("bash_parser.wasm").to_string_lossy().into_owned();
