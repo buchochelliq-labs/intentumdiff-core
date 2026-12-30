@@ -548,7 +548,8 @@ pub(crate) fn tokens(source: &str, language: &str) -> Option<Vec<String>> {
                     Some(rest.find('\n').unwrap_or(rest.len()))
                 }
                 CommentStyle::Slash if rest.starts_with("/*") => {
-                    let end = rest.find("*/")? + 2;
+                    // The `*` of the opening is not the one of the end: `/*/` is still open.
+                    let end = rest[2..].find("*/")? + 4;
                     if rest[2..end - 2].contains("/*") {
                         return None;
                     }

@@ -653,7 +653,7 @@ fn without_style_comments(snippet: &str, language: &str) -> String {
     while let Some(found) = cleaned.as_bytes()[at..].iter().zip(&snippet.as_bytes()[at..]).position(|(a, b)| a != b) {
         let start = at + found;
         let rest = &snippet[start..];
-        let length = if rest.starts_with("/*") { rest.find("*/").map(|end| end + 2) } else { rest.find(['\r', '\n']) };
+        let length = if rest.starts_with("/*") { rest[2..].find("*/").map(|end| end + 4) } else { rest.find(['\r', '\n']) };
         let end = start + length.unwrap_or(rest.len());
         out.push_str(&snippet[at..start]);
         if out.ends_with(is_name) && snippet[end..].starts_with(is_name) {

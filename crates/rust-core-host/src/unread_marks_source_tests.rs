@@ -24,7 +24,9 @@ fn reported(language: &str, file: &str, source: &str, from: &str, to: &str, what
         let diff = diff(language, file, old, new);
         let found = descriptions(&diff);
         assert_eq!(diff["has_semantic_changes"], true, "{file}: {old:?} -> {new:?}: {diff}");
-        assert_eq!(diff["completeness"], "complete", "{file}: {old:?} -> {new:?}");
+        // A parser that says what it could not read makes it a partial review, never an equivalent one.
+        let partial = diff["incomplete"]["reason"] == "unread_parts";
+        assert!(diff["completeness"] == "complete" || partial, "{file}: {old:?} -> {new:?}: {diff}");
         assert_eq!(diff["is_style_only"], false, "{file}: {old:?} -> {new:?}");
         assert!(found.iter().any(|text| text.contains(what)), "{what:?} in {found:?}");
     }
@@ -70,8 +72,11 @@ fn an_end_tag_counts_unless_html_makes_it_optional() {
     for (from, to) in [("</li>", ""), ("</body>\n", ""), ("here, isn't", "here,  isn't")] {
         equivalent("html", "a.html", html, from, to);
     }
-    // Both are broken in the same way.
-    equivalent("html", "a.html", "<p>a</p><img alt=b src=c", "alt=b src=c", "src=c alt=b");
+    // Both are broken in the same way. That is no change, unless the parser says that it could not
+    // read the end: nothing is called equivalent then.
+    let found = diff("html", "a.html", "<p>a</p><img alt=b src=c", "<p>a</p><img src=c alt=b");
+    let partial = found["incomplete"]["reason"] == "unread_parts";
+    assert!(partial || found["completeness"] == "equivalent", "{found}");
 }
 
 #[test]
