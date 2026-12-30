@@ -1375,6 +1375,10 @@ fn augment_statement_profile_changes_drafts<'a>(
         let (Some(old_node), Some(new_node)) = (change.old_node, change.new_node) else {
             return true;
         };
+        // A definition is only a MOVE when its order among its siblings, or its parent, changed.
+        if change.change_type == "MOVE" && definition_order::is_named_definition(old_node, language) {
+            return true;
+        }
         let old_key = statement_profile_key(old_node, &old_by_id, language);
         if old_key.is_none()
             || old_key != statement_profile_key(new_node, &new_by_id, language)
@@ -1572,6 +1576,7 @@ mod code_spacing;
 mod program_edit_source_tests;
 mod container_labels;
 mod own_parts;
+mod definition_order;
 mod deep_trees;
 mod python_type_defaults;
 
@@ -10097,7 +10102,7 @@ fn finalize_python_review_drafts<'a>(
         changes, language, Some((old_source,new_source))));
     probed!(changes, "suppress_child_mods_under_parent", suppress_child_modifications_under_preferred_parent_drafts(changes, Some((old_source, new_source, language))));
     let (suppressed_reorders, promoted_indices) =
-        suppress_low_signal_reorders_drafts(changes, matching);
+        suppress_low_signal_reorders_in(changes, matching, language);
     if !promoted_indices.is_empty() {
         // python refinement.entity_reorder_to_moved_code: the promoted entity reorders
         // are one review event of moved code.

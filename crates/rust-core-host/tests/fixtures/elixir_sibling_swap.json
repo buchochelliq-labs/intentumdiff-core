@@ -1406,6 +1406,13 @@
         "Greeter",
         "call",
         "Greeter"
+      ],
+      [
+        "MOVE",
+        "call",
+        "farewell",
+        "call",
+        "farewell"
       ]
     ],
     "parser_commit": "9687df99046ba44e19150738977345f6e6c70fb1",
@@ -2578,6 +2585,13 @@
         "1",
         "integer",
         "3"
+      ],
+      [
+        "MOVE",
+        "call",
+        "b",
+        "call",
+        "b"
       ]
     ],
     "parser_commit": "9687df99046ba44e19150738977345f6e6c70fb1",
@@ -3750,6 +3764,13 @@
         "G",
         "call",
         "G"
+      ],
+      [
+        "MOVE",
+        "call",
+        "b",
+        "call",
+        "b"
       ]
     ],
     "parser_commit": "9687df99046ba44e19150738977345f6e6c70fb1",

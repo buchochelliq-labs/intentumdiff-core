@@ -1936,7 +1936,8 @@ fn elixir_sibling_swap_does_not_rewrite_unchanged_definitions() {
             &case["old_tree"].to_string(), &case["new_tree"].to_string(),
             case["source"]["old"].as_str().unwrap(), case["source"]["new"].as_str().unwrap(), "elixir", "{}",
         ).unwrap()).unwrap();
-        // Unchanged definitions contribute only their module's coarse structural update;
+        // Unchanged definitions contribute only their module's coarse structural update, and one
+        // move for the two that changed places;
         // a real edit inside a relocated definition remains exactly that value edit.
         let actual: Vec<Value> = diff["changes"].as_array().unwrap().iter().map(|c|
             json!([c["change_type"], c["old_node"]["node_type"], c["old_node"]["label"], c["new_node"]["node_type"], c["new_node"]["label"]])).collect();
