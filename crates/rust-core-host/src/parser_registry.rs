@@ -199,6 +199,14 @@ pub(crate) fn resolve_parser(path: &str, content: &str, config: &Value, wasm_dir
 pub(crate) fn resolve_parser_for_sources(path: &str, old_content: &str, content: &str, config: &Value, wasm_dir: &str)
     -> Result<Option<ResolvedParser>, String>
 {
+    parser_by_name(path, old_content, content, config, wasm_dir)?
+        .map(|selected| dialect_parser(selected, path, [old_content, content], config, wasm_dir)).transpose()
+}
+
+/// The parser that the name of a file and the start of its text choose.
+fn parser_by_name(path: &str, old_content: &str, content: &str, config: &Value, wasm_dir: &str)
+    -> Result<Option<ResolvedParser>, String>
+{
     let fuel = crate::RustCoreConfig::from_json(&config.to_string())?.plugin_fuel;
     let Some(manifest) = load_manifest(wasm_dir)? else { return Ok(None); };
     let catalog = catalog(&manifest, wasm_dir);
@@ -245,10 +253,7 @@ pub(crate) fn resolve_parser_for_sources(path: &str, old_content: &str, content:
                 let wasm_path = if language == "python" && crate::is_supported_python_plugin_id(&plugin_id) {
                     String::new()
                 } else { Path::new(wasm_dir).join(&catalog[index].1).to_string_lossy().into_owned() };
-                let selected = ResolvedParser { language, plugin_id, wasm_path };
-                let reads_templates = events.iter().any(|event| matches!(event, Event::Loaded { index: loaded, languages, .. }
-                    if *loaded == index && languages.iter().any(|language| language == TEMPLATE)));
-                return dialect_parser(selected, path, [old_content, content], config, wasm_dir, &catalog, reads_templates).map(Some);
+                return Ok(Some(ResolvedParser { language, plugin_id, wasm_path }));
             }
             Action::NotFound { .. } => return Ok(None),
             Action::Failure { event } => return Err(errors.remove(&event).expect("recorded host error")),
@@ -267,6 +272,40 @@ fn dialects(language: &str) -> &'static [&'static str] {
 
 /// SQL with Jinja in it. The SQL parser reads it as a language of its own.
 pub(crate) const TEMPLATE: &str = "dbt-sql";
+
+fn has_dialects(language: &str) -> bool {
+    language == TEMPLATE || !dialects(language).is_empty()
+}
+
+/// C ABI `dialect_parser`: the second half of a selection, for a host that steps through
+/// [`crate::filename_selection::next_action`] itself. *plugin_id* is what the host calls the
+/// parser it selected: the id in the packaged list, or the path of the component. A parser that is
+/// not in that list is the host's own, and its answer stands.
+pub(crate) fn dialect_parser_json_impl(path: &str, old_source: &str, new_source: &str, config_json: &str,
+    wasm_dir: &str, language: &str, plugin_id: &str) -> Result<String, String>
+{
+    let unchanged = || serde_json::json!({"language": language, "plugin_id": plugin_id, "wasm_path": null}).to_string();
+    if !has_dialects(language) {
+        return Ok(unchanged());
+    }
+    let config: Value = serde_json::from_str(if config_json.trim().is_empty() { "{}" } else { config_json })
+        .map_err(|e| format!("invalid config json: {e}"))?;
+    let Some(manifest) = load_manifest(wasm_dir)? else { return Ok(unchanged()) };
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let given = real(Path::new(plugin_id));
+    let component = catalog(&manifest, wasm_dir).into_iter().find(|(candidate, wasm)| {
+        candidate.languages.iter().any(|known| has_dialects(known))
+            && (candidate.id == plugin_id || (given.is_some() && given == real(&Path::new(wasm_dir).join(wasm))))
+    });
+    let Some((candidate, wasm)) = component else { return Ok(unchanged()) };
+    let wasm_path = Path::new(wasm_dir).join(wasm).to_string_lossy().into_owned();
+    let selected = ResolvedParser { language: language.to_owned(), plugin_id: candidate.id, wasm_path: wasm_path.clone() };
+    let found = dialect_parser(selected, path, [old_source, new_source], &config, wasm_dir)?;
+    if found.wasm_path == wasm_path {
+        return Ok(serde_json::json!({"language": found.language, "plugin_id": plugin_id, "wasm_path": null}).to_string());
+    }
+    Ok(serde_json::json!({"language": found.language, "plugin_id": found.plugin_id, "wasm_path": found.wasm_path}).to_string())
+}
 
 /// Whether the parser reads both files in full. An error of the sandbox is not an answer.
 fn reads(parser: &ResolvedParser, path: &str, sources: [&str; 2], config: &crate::RustCoreConfig) -> Result<bool, String> {
@@ -289,9 +328,12 @@ fn reads(parser: &ResolvedParser, path: &str, sources: [&str; 2], config: &crate
 ///
 /// A dbt model is no SQL until dbt has run, so it is asked for first. The parser was chosen by the
 /// start of the new version, and here it sees the whole text of both.
-fn dialect_parser(mut selected: ResolvedParser, path: &str, sources: [&str; 2], config: &Value, wasm_dir: &str,
-    catalog: &[(Candidate, String)], reads_templates: bool) -> Result<ResolvedParser, String>
+fn dialect_parser(mut selected: ResolvedParser, path: &str, sources: [&str; 2], config: &Value, wasm_dir: &str)
+    -> Result<ResolvedParser, String>
 {
+    if !has_dialects(&selected.language) {
+        return Ok(selected);
+    }
     let chosen_by_caller = ["language_hint", "plugin_id"].iter().any(|key| config.get(*key).is_some_and(|v| !v.is_null()));
     if chosen_by_caller || sources == [""; 2] {
         return Ok(selected);
@@ -303,10 +345,8 @@ fn dialect_parser(mut selected: ResolvedParser, path: &str, sources: [&str; 2], 
     if selected.language == TEMPLATE {
         selected.language = "sql".to_owned();
     }
-    let others = dialects(&selected.language);
-    if others.is_empty() {
-        return Ok(selected);
-    }
+    let Some(manifest) = load_manifest(wasm_dir)? else { return Ok(selected) };
+    let catalog = catalog(&manifest, wasm_dir);
     let detects = |wasm_path: &str, language: &str, source: &str| {
         let Ok(mut probe) = ComponentProbe::load(wasm_path, limits.plugin_fuel) else { return false };
         // Reading the whole text takes more than the budget for a short sample.
@@ -317,7 +357,7 @@ fn dialect_parser(mut selected: ResolvedParser, path: &str, sources: [&str; 2], 
     };
     let template = ResolvedParser { language: TEMPLATE.to_owned(), plugin_id: selected.plugin_id.clone(), wasm_path: selected.wasm_path.clone() };
     let has_tags = |source: &str| ["{{", "{%", "{#"].iter().any(|tag| source.contains(tag));
-    let has_tags = reads_templates && sources.iter().any(|source| has_tags(source));
+    let has_tags = sources.iter().any(|source| has_tags(source));
     // One version is enough: the edit may be the first tag of the file, or the last.
     if has_tags && sources.iter().any(|source| detects(&selected.wasm_path, TEMPLATE, source)) {
         // What is wrong in a file with tags is for this reader to say.
@@ -327,7 +367,7 @@ fn dialect_parser(mut selected: ResolvedParser, path: &str, sources: [&str; 2], 
         return Ok(selected);
     }
     let allowed: Option<Vec<String>> = config.get("allowed_plugins").and_then(|v| serde_json::from_value(v.clone()).ok());
-    for language in others {
+    for language in dialects(&selected.language) {
         let Some((candidate, wasm)) = catalog.iter().find(|(candidate, _)| candidate.languages.iter().any(|l| l == language)) else {
             continue;
         };
@@ -572,3 +612,7 @@ mod sql_dialect_source_tests;
 #[cfg(all(test, feature = "tier-c-wasm"))]
 #[path = "dbt_source_tests.rs"]
 mod dbt_source_tests;
+
+#[cfg(all(test, feature = "tier-c-wasm"))]
+#[path = "dialect_operation_source_tests.rs"]
+mod dialect_operation_source_tests;

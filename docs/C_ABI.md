@@ -695,6 +695,31 @@ requested action; duplicate/out-of-order events and events after an outcome fail
 The existing native bundled-manifest resolver has not yet adopted this protocol;
 its integration and broader inventory loading remain tracked in #108.
 
+### The dialect of a selected parser (`dialect_parser`)
+
+A host that steps through `filename_selection_next` calls this once, after `selected`:
+
+`dialect_parser(path, old_source, new_source, config_json, wasm_dir, language, plugin_id)` →
+`{"language", "plugin_id", "wasm_path"}`
+
+The name of a `.sql` file does not say which database it is for, and `filename_selection_next` sees
+only the start of one version. This operation sees the whole text of both, and is the step that the
+native routes take. It can turn `sql` into `dbt-sql`, `tsql` or `plsql`, and `dbt-sql` back into `sql`.
+
+- `language` and `plugin_id` are what the host selected. `plugin_id` is the parser's id in
+  `parser_manifest.json`, or the path of its component, which is the `id` of an entry in Python's
+  catalogue. The path is safer: another parser may have the same short id.
+- `old_source` and `new_source` are the whole texts. An empty string is a version that is not there.
+- `config_json` is the diff config. A `language_hint` or a `plugin_id` in it is the caller's own
+  choice, and the answer is then unchanged. `allowed_plugins` holds the ids and languages of the manifest.
+- `wasm_path` is `null` when the parser stays the same, even if its language does not: one component
+  reads `sql` and `dbt-sql`. The answer then has the `plugin_id` that was given. Otherwise it is the
+  path of the component to load, in `wasm_dir`, and `plugin_id` is its id in the manifest.
+
+The answer is also unchanged for a parser that the manifest in `wasm_dir` does not list, for a file
+over `max_cst_bytes`, and for a language without dialects. That last case is decided first, so a host
+can call it for every file. For SQL without tags, the SQL parser reads both versions once more.
+
 `parser_availability(name, filename, system, machine)` returns an object with
 `reason` (string or null) and `unavailable` (`[parser, reason]` or null). It delegates
 to the public `parser_availability` Rust module. Hosts supply their OS/architecture;
