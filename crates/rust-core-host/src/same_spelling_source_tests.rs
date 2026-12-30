@@ -86,6 +86,10 @@ fn another_spelling_of_the_same_is_no_change() {
 #[test]
 fn an_edit_that_looks_like_another_spelling_is_reported() {
     check(&[
+        ("xml", "<r xmlns:a=\"u\" xmlns:b=\"v\"><i a:k=\"1\"/><j b:k=\"1\"/></r>", "<r xmlns:a=\"v\" xmlns:b=\"u\"><i a:k=\"1\"/><j b:k=\"1\"/></r>"),
+        ("xml", "<r xmlns:a=\"u\" xmlns:b=\"v\"><i a:k=\"1\" b:k=\"2\"/></r>", "<r xmlns:a=\"v\" xmlns:b=\"u\"><i a:k=\"1\" b:k=\"2\"/></r>"),
+        ("xml", "<r><i xmlns:a=\"u\" x=\"a:T\"/><j xmlns:a=\"v\" x=\"a:T\"/></r>", "<r><i xmlns:a=\"v\" x=\"a:T\"/><j xmlns:a=\"u\" x=\"a:T\"/></r>"),
+        ("xml", "<r><i xmlns:a=\"u\">a:T</i><j xmlns:a=\"v\">a:T</j></r>", "<r><i xmlns:a=\"v\">a:T</i><j xmlns:a=\"u\">a:T</j></r>"),
         ("xml", "<a:item xmlns:a=\"http://x\">v</a:item>", "<a:item xmlns:a=\"http://y\">v</a:item>"),
         ("xml", "<a:item xmlns:a=\"http://x\">v</a:item>", "<item>v</item>"),
         ("xml", "<a:r xmlns:a=\"u\" xmlns:b=\"v\"><a:i/></a:r>", "<a:r xmlns:a=\"u\" xmlns:b=\"v\"><b:i/></a:r>"),

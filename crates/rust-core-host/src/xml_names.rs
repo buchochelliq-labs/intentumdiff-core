@@ -41,6 +41,9 @@ struct Declared<'a> {
 pub(crate) struct Names<'a> {
     declared: Vec<Declared<'a>>,
     open: Vec<usize>,
+    /// How many elements have started. What a prefix means belongs to one of them: two elements
+    /// that swap their namespaces have the same marks otherwise.
+    count: usize,
 }
 
 /// A mark: what it means, what the file says, and where.
@@ -70,6 +73,7 @@ impl<'a> Names<'a> {
     /// Reads a start tag.
     pub(crate) fn start(&mut self, name: &str, tag: &'a str, at: usize, out: &mut Vec<Name>) {
         self.open.push(self.declared.len());
+        self.count += 1;
         let attributes = attributes(tag);
         for (key, value, start) in &attributes {
             let prefix = key.strip_prefix("xmlns:").or((*key == "xmlns").then_some(""));
@@ -85,14 +89,14 @@ impl<'a> Names<'a> {
             }
             let full_key = self.expand(key, false);
             if full_key != *key {
-                out.push((format!("{full_key}="), format!("{key}="), at + start));
+                out.push((format!("{} {key}={full_key}", self.count), format!("{key}="), at + start));
             }
             let local = key.rsplit(':').next().unwrap_or(key);
             // `exclude-result-prefixes="a b"` names the prefixes themselves.
             if local.contains("prefix") {
                 for prefix in value.split_whitespace() {
                     let uri = self.find(if prefix == "#default" { "" } else { prefix });
-                    out.push((format!("{full_key}={prefix}={uri:?}"), format!("{key}=\"{value}\""), at + start));
+                    out.push((format!("{} {full_key}={prefix}={uri:?}", self.count), format!("{key}=\"{value}\""), at + start));
                 }
             }
             self.value(value, at + start, out);
@@ -100,7 +104,7 @@ impl<'a> Names<'a> {
             if is_name && NAMING.contains(&local) {
                 let uri = self.find("").unwrap_or_default();
                 if !uri.is_empty() {
-                    out.push((format!("{local}={{{uri}}}{value}"), format!("{key}=\"{value}\""), at + start));
+                    out.push((format!("{} {local}={{{uri}}}{value}", self.count), format!("{key}=\"{value}\""), at + start));
                 }
             }
         }
@@ -120,7 +124,7 @@ impl<'a> Names<'a> {
             // Only a prefix that is declared here, which `http` and `12` are not.
             if let Some(uri) = self.find(prefix) {
                 let says = text[start..].split(|c: char| !(is_name(c) || c == ':' || c == '*')).next().unwrap_or(prefix);
-                out.push((format!("{says}={{{uri}}}"), says.to_owned(), at + start));
+                out.push((format!("{} {says}={{{uri}}}", self.count), says.to_owned(), at + start));
             }
         }
     }
