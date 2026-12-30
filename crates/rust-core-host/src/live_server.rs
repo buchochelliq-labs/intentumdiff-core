@@ -444,6 +444,17 @@ fn policy_file_violation(diff: &Value, old_filename: &str, new_filename: &str) -
 // a declined computation for a successfully verified change.
 fn live_diff_parse_incomplete_reason(diff: &Value) -> Option<String> {
     let parse_errors = diff.get("parse_errors").and_then(Value::as_array);
+    // Core marked the parts that it could not read and never calls the file equivalent.
+    if crate::partial_review::is_partial(diff)
+        && diff["is_fallback"] == false
+        && diff["is_style_only"] == false
+        && diff["changes"].is_array()
+        && parse_errors.is_some_and(|errors| !errors.is_empty())
+        && (diff["incomplete"]["reason"] == crate::partial_review::REASON_UNREAD_PARTS
+            || diff["completeness"] == crate::completeness::COMPLETE && diff["has_semantic_changes"] == false)
+    {
+        return None;
+    }
     if diff.get("is_fallback").and_then(Value::as_bool) == Some(false)
         && parse_errors.is_some_and(Vec::is_empty)
         && diff.get("changes").and_then(Value::as_array).is_some()
@@ -488,7 +499,7 @@ fn live_incomplete_file_response(path: &str, reason: &str) -> String {
     .to_string()
 }
 
-fn certify_live_diff_value(mut diff: Value) -> Result<Value, String> {
+pub(crate) fn certify_live_diff_value(mut diff: Value) -> Result<Value, String> {
     if let Some(reason) = live_diff_parse_incomplete_reason(&diff) {
         return Err(reason);
     }
@@ -502,6 +513,7 @@ fn certify_live_diff_value(mut diff: Value) -> Result<Value, String> {
 /// Any other uncertified or malformed result still declines the review.
 fn certify_review_file(mut diff: Value, path: &str, parse_errors: &mut Vec<Value>) -> Result<Value, String> {
     let Some(reason) = live_diff_parse_incomplete_reason(&diff) else {
+        if let Some(error) = diff["parse_errors"][0].as_str() { parse_errors.push(json!(format!("{path}: {error}"))); }
         return certify_live_diff_value(diff);
     };
     let marked = diff["metadata"]["review_status"] == crate::source_fallback::NOT_REVIEWED

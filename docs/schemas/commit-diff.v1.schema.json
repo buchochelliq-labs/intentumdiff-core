@@ -31,10 +31,27 @@
         "parse_errors": {"type": "array", "items": {"type": "string"}},
         "guardrail_violations": {"type": "array", "items": {"$ref": "#/$defs/GuardrailViolation"}},
         "completeness": {"enum": ["complete", "equivalent", "incomplete"]},
-        "incomplete": {"type": ["object", "null"]},
+        "incomplete": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/Incomplete"}]},
         "content_class": {"type": ["string", "null"]},
         "staging_status": {"type": "string"},
         "metadata": {"type": "object", "properties": {"language_support": {"$ref": "#/$defs/LanguageSupport"}}}
+      }
+    },
+    "Incomplete": {
+      "type": "object",
+      "required": ["reason", "message", "report_url"],
+      "properties": {
+        "reason": {"type": "string"},
+        "message": {"type": "string"},
+        "report_url": {"type": "string"},
+        "unread_parts": {
+          "type": "object",
+          "required": ["old", "new"],
+          "properties": {
+            "old": {"type": "array", "items": {"$ref": "#/$defs/Position"}},
+            "new": {"type": "array", "items": {"$ref": "#/$defs/Position"}}
+          }
+        }
       }
     },
     "LanguageSupport": {

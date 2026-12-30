@@ -144,7 +144,7 @@ fn an_order_of_attributes_that_can_matter_is_reported() {
 fn an_edit_beside_a_reorder_is_reported() {
     for (file, old, new, expected) in [
         (VUE, r#"<a id="x" class="y">t</a>"#, r#"<a class="y" id="z">t</a>"#, "Change attribute 'id=x' to 'id=z'"),
-        (TSX, r#"<b><a id="x" b="y">t</a><i>1</i></b>"#, r#"<b><a b="y" id="x">t</a><i>2</i></b>"#, "Change text '1' to '2'"),
+        (TSX, r#"<b><a id="x" b="y">t</a><i>1</i></b>"#, r#"<b><a b="y" id="x">t</a><i>2</i></b>"#, "Change text '1' to '2' in variable 'a'"),
         (TSX, r#"<a id="x  y" b="1">t</a>"#, r#"<a b="1" id="x y">t</a>"#, "Change 'x  y' to 'x y'"),
     ] {
         let diff = diff(file, &page(file, old), &page(file, new));

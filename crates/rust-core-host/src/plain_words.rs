@@ -8,7 +8,7 @@
 //!
 //! It runs once, where every review route meets, and only touches the wording. A description it
 //! cannot take apart with certainty is left exactly as it was, and quoted source is never altered.
-use crate::uast::{construct_kind, is_ident_byte, label_ends};
+use crate::uast::{is_ident_byte, label_ends, place_kind};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -391,7 +391,7 @@ fn place(chain: &[&Value], language: &str) -> Place {
             // A selector. Without a mark of its own it may be the parser's word for one.
             out.container = Some(format!("rule {}", quoted(label)));
         } else {
-            let word = match construct_kind(node_type, language) {
+            let word = match place_kind(node_type, language) {
                 Some("function") => "function",
                 Some("class") if node_type.contains("class") => "class",
                 Some("import") => {

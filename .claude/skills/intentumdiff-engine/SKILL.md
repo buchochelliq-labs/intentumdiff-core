@@ -54,6 +54,13 @@ Source → [Preprocess] → Parse → Normalize → Diff → Analyze → [Enrich
 Full stage-by-stage detail (matching heuristics, refactoring signatures, fuel, cross-file):
 `docs/ARCHITECTURE.md`.
 
+**A file that could be read only in part** (`partial_review.rs`): the `ERROR` nodes are cut from the
+trees and blanked in the sources before the pipeline runs, so no pass ever sees them, and `finish`
+holds the result against a line diff of the real text. An edit that no change accounts for is reported
+as an `unparsed_source` node, a change that points only at unedited lines is dropped, and the file is
+never `equivalent`. A pass must not look for `ERROR` nodes on its own. Some parsers drop small error
+nodes without telling core, and such a file is reviewed as if it had been read whole.
+
 ## Data models (`src/intentumdiff/core/models.py`, frozen pydantic v2)
 
 - **`SemanticNode`**: `id` (unique within tree), `node_type`, `label`, `position`,

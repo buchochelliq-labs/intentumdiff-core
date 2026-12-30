@@ -262,6 +262,16 @@ bundled parser claims, which is compared as text on purpose). In a Git review
 - the review still declines when a guardrail rule applies to the file, because the rule cannot be
   checked without a tree, and when a per-file result is malformed or not marked by core.
 
+A file of which only a part could not be read is not refused. `finalize_review` cuts the error nodes
+from the trees and reviews the rest, and `complete_routed_review` marks the result
+`metadata.review_status = "partially_reviewed"` (see *Partial reviews* in
+[CLI_JSON_SCHEMA.md](CLI_JSON_SCHEMA.md)). A binding passes the parser's own trees, error nodes
+included, to both, and must not refuse the pair on its own because `parse_errors_present` is true:
+`fallback_diff` in the result says when core refuses it. Such a review is served by the live
+operations although its `parse_errors` is not empty. A Git review lists it in the `parse_errors` of
+the `commit_diff` as well, and it stays out of the cross-file analysis. A guardrail rule that applies
+to the file is an error, as for a refused file.
+
 When the live/native review (`live_diff_contents`, `live_handle_diff`, the changed-sources
 dispatcher) declines because a parser returned that envelope, its `{"fallback": <reason>}`
 response carries `fallback_code: "plugin_parse_error"`. The reason keeps the parser's own
@@ -269,7 +279,7 @@ message: `<path>: plugin returned error (old|new): <message>`, for example `Empt
 tree` for half-typed YAML or XML. Other declines carry no `fallback_code` unless documented
 here, such as `native_parse_incomplete`.
 
-Native Python batches return `COMPLETE` with this fallback diff, rather than a
+Native Python batches return `COMPLETE` with the partial review or this fallback diff, rather than a
 control-plane `FALLBACK` request for a binding to perform comparison. The
 `fallback_to_token_diff` configuration name remains compatible but now selects
 Rust source comparison. `finalize_review` can likewise return `fallback_diff`;

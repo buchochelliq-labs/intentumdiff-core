@@ -8,6 +8,8 @@
 //! outside the old one is paired again: with an equal part of the old one, if there is one. A pair
 //! outside that is not even equal was only a guess, and is dropped, so that the parts can be paired
 //! in place. An equal part that the old function does not have was moved here, and stays paired.
+//!
+//! The same holds for a struct or a class: a new one above a similar one took over its fields.
 use crate::*;
 
 /// The matched definitions that have no node type of their own: the `def f` of Elixir is a call. Only
@@ -21,7 +23,8 @@ pub(crate) fn definitions<'a>(
     let named = |root: &'a SemanticNode| {
         let mut found: HashMap<(&str, &str), Vec<&'a SemanticNode>> = HashMap::new();
         for node in root.descendants() {
-            let is_definition = definition_forms::defining_keyword(node, language).is_some()
+            let is_definition = definition_order::names_a_thing(node)
+                || definition_forms::defining_keyword(node, language).is_some()
                 || (node.node_type == "function" && node.label != "function" && !node.is_leaf());
             if is_definition {
                 found.entry((node.node_type.as_str(), node.label.as_str())).or_default().push(node);
@@ -84,18 +87,23 @@ pub(crate) fn moved_between_functions<'a>(
 struct Pairs<'a> {
     new_of: HashMap<&'a str, &'a SemanticNode>,
     old_of: HashMap<&'a str, &'a SemanticNode>,
+    /// Nodes of either side that lost their partner here.
+    left_old: HashSet<&'a str>,
+    left_new: HashSet<&'a str>,
 }
 
 impl<'a> Pairs<'a> {
     fn drop_old(&mut self, old: &'a SemanticNode) {
         if let Some(new) = self.new_of.remove(old.id.as_str()) {
             self.old_of.remove(new.id.as_str());
+            self.left_new.insert(new.id.as_str());
         }
     }
 
     fn drop_new(&mut self, new: &'a SemanticNode) {
         if let Some(old) = self.old_of.remove(new.id.as_str()) {
             self.new_of.remove(old.id.as_str());
+            self.left_old.insert(old.id.as_str());
         }
     }
 
@@ -118,6 +126,8 @@ pub(crate) fn prefer<'a>(
     let mut pairs = Pairs {
         new_of: matching.iter().map(|pair| (pair.old_node.id.as_str(), pair.new_node)).collect(),
         old_of: matching.iter().map(|pair| (pair.new_node.id.as_str(), pair.old_node)).collect(),
+        left_old: HashSet::new(),
+        left_new: HashSet::new(),
     };
     let mut changed = false;
     for (old, new) in owners {
@@ -139,8 +149,22 @@ pub(crate) fn prefer<'a>(
             if anchor_is_function(node) || anchor_is_entity(node) {
                 continue;
             }
-            let outside = pairs.old_of.get(node.id.as_str()).copied().filter(|old| !own.contains(old.id.as_str()));
-            if let Some(foreign) = outside {
+            let partner = pairs.old_of.get(node.id.as_str()).copied();
+            // Without a partner: something in the equal part may have gone to another definition.
+            let given_away = || {
+                let equal = free.get(&(node.node_type.as_str(), node.structural_hash.as_str()));
+                equal.and_then(|nodes| nodes.front()).is_some_and(|old| {
+                    let taken_back = pairs.left_new.contains(node.id.as_str());
+                    taken_back || std::iter::once(*old).chain(old.descendants()).any(|part| {
+                        pairs.left_old.contains(part.id.as_str()) || pairs.new_of.get(part.id.as_str()).is_some_and(|new| !mine.contains(new.id.as_str()))
+                    })
+                })
+            };
+            let looks_outside = match partner {
+                Some(old) => !own.contains(old.id.as_str()),
+                None => !node.is_leaf() && given_away(),
+            };
+            if looks_outside {
                 let equal = free
                     .get_mut(&(node.node_type.as_str(), node.structural_hash.as_str()))
                     .and_then(|nodes| {
@@ -154,7 +178,9 @@ pub(crate) fn prefer<'a>(
                     changed = true;
                     continue;
                 }
-                if foreign.structural_hash != node.structural_hash && !node.is_leaf() && !foreign.is_leaf() {
+                if partner.is_some_and(|foreign| {
+                    foreign.structural_hash != node.structural_hash && !node.is_leaf() && !foreign.is_leaf()
+                }) {
                     pairs.drop_new(node);
                     changed = true;
                 }

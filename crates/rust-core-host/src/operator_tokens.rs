@@ -149,7 +149,7 @@ fn comment_spans(gap: &str, language: &str) -> Vec<(usize, usize)> {
             end = match style {
                 CommentStyle::Slash if rest.starts_with("//") => Some(rest.find('\n').unwrap_or(rest.len())),
                 CommentStyle::Slash | CommentStyle::Block if rest.starts_with("/*") => {
-                    Some(rest.find("*/").map(|e| e + 2).unwrap_or(rest.len()))
+                    Some(rest[2..].find("*/").map(|e| e + 4).unwrap_or(rest.len()))
                 }
                 CommentStyle::Hash if rest.starts_with('#') => Some(rest.find('\n').unwrap_or(rest.len())),
                 CommentStyle::DashDash if rest.starts_with("--") => {

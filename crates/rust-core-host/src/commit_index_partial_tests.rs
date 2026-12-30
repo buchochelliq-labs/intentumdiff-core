@@ -110,12 +110,15 @@ fn hosted_index_leaves_out_a_file_marked_as_not_reviewed() {
     assert!(whole["cross_file_changes"].to_string().contains("moved"), "control: {whole:#}");
     assert_eq!(whole["parse_errors"], json!([]));
 
-    files[0]["diff"] = json!({"metadata": {"review_status": "not_reviewed"}, "parse_errors": ["bad syntax"]});
-    let partial = index(&files);
-    assert!(!partial["cross_file_changes"].to_string().contains("a.py"), "{partial:#}");
-    assert_eq!(partial["cross_file_index_status"], "partial");
-    assert_eq!(partial["index_errors"][0]["path"], "a.py");
-    assert_eq!(partial["parse_errors"], json!(["a.py: bad syntax"]));
+    // A file that was read only in part may have lost a definition as well.
+    for status in ["not_reviewed", "partially_reviewed"] {
+        files[0]["diff"] = json!({"metadata": {"review_status": status}, "parse_errors": ["bad syntax"]});
+        let partial = index(&files);
+        assert!(!partial["cross_file_changes"].to_string().contains("a.py"), "{partial:#}");
+        assert_eq!(partial["cross_file_index_status"], "partial");
+        assert_eq!(partial["index_errors"][0]["path"], "a.py");
+        assert_eq!(partial["parse_errors"], json!(["a.py: bad syntax"]));
+    }
 }
 
 fn git(repo: &Path, args: &[&str]) {

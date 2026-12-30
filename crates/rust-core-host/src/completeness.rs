@@ -14,6 +14,9 @@
 //!   DTO then carries `incomplete` with a stable reason, a user-facing report-a-bug message
 //!   and source-delta byte/line ranges (positions only; never source text).
 //!
+//!   A review of a file that could be read only in part is `incomplete` as well, with or without
+//!   changes (`crate::partial_review`).
+//!
 //! `incomplete` is `null` for the other two states, so bindings can render it verbatim.
 use serde_json::{json, Value};
 
@@ -24,7 +27,7 @@ pub const INCOMPLETE: &str = "incomplete";
 pub const REASON_UNEXPLAINED_SOURCE_DELTA: &str = "unexplained_source_delta";
 pub const REPORT_URL: &str = "https://github.com/buchochelliq-labs/intentumdiff-core/issues/new";
 /// Bound the evidence carrier: a review that lost everything still serves bounded output.
-const MAX_RANGES: usize = 64;
+pub(crate) const MAX_RANGES: usize = 64;
 
 /// The completeness state for a review summary. `identical` is `None` when sources are
 /// unavailable (an already-finalized DTO): then only the recorded `no_surviving_changes`
@@ -100,6 +103,24 @@ fn incomplete_payload(language: &str, sources: Option<(&str, &str)>,
     })
 }
 
+/// The `incomplete` of a partial review: the same fields, and `unread_parts`. Positions only.
+pub(crate) fn unread_parts_payload(language: &str, sources: (&str, &str), message: &str, ranges: Value,
+    truncated: bool, unread: Value) -> Value {
+    let mut payload = incomplete_payload(language, Some(sources), None);
+    let reason = crate::partial_review::REASON_UNREAD_PARTS;
+    let mut outline = payload["report"]["outline"].take();
+    outline["reason"] = json!(reason);
+    let report = crate::repro_outline::render(outline);
+    payload["reason"] = json!(reason);
+    payload["message"] = json!(message);
+    payload["report_url"] = report["issue_url"].clone();
+    payload["report"] = report;
+    payload["source_ranges"] = ranges;
+    payload["source_ranges_truncated"] = json!(truncated);
+    payload["unread_parts"] = unread;
+    payload
+}
+
 /// Stamp `completeness` + `incomplete` on a served diff (idempotent). With sources the state
 /// is derived from byte identity; without them an existing sourced state is kept.
 pub(crate) fn attach(diff: &mut Value, sources: Option<(&str, &str)>) {
@@ -110,6 +131,11 @@ pub(crate) fn attach(diff: &mut Value, sources: Option<(&str, &str)>) {
 /// report carries the structural skeleton and the passes that removed drafts.
 pub(crate) fn attach_with_context(diff: &mut Value, sources: Option<(&str, &str)>,
     context: Option<&crate::repro_outline::ReproContext<'_>>) {
+    // A partial review stays one, whatever it found.
+    if diff["incomplete"]["reason"] == crate::partial_review::REASON_UNREAD_PARTS {
+        crate::language_support::attach(diff);
+        return;
+    }
     let Some(object) = diff.as_object() else { return };
     let has_changes = object.get("changes").and_then(Value::as_array).is_some_and(|c| !c.is_empty());
     let style = object.get("is_style_only").and_then(Value::as_bool).unwrap_or(false);

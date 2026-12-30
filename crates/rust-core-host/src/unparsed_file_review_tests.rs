@@ -198,3 +198,42 @@ fn commit_review_output_matches_the_published_v1_schema() {
     schema_errors(&schema, &schema, &broken, "", &mut errors);
     assert!(!errors.is_empty(), "the schema check must catch a malformed change");
 }
+
+/// A file that can be read only in part keeps the review: it is reviewed, its lines are named in the
+/// `parse_errors` of the whole review, and what it says fits the published contract.
+#[test]
+fn partly_read_files_are_reviewed_and_named_in_the_commit() {
+    let schema: Value = serde_json::from_str(include_str!("../../../docs/schemas/commit-diff.v1.schema.json")).unwrap();
+    let (repo, wasm) = fixture();
+    let js = "function f() { return 1; }\n\nfunction g() { return a b; }\n\nfunction h(x) { return x * 2; }\n";
+    let py = "import os\n\ndef f(x)\n    return 1\n\ndef g(x):\n    return os.path.join(x, x)\n\ndef h(x, y):\n    total = x + y\n    return total * 2\n";
+    std::fs::write(repo.path().join("app.js"), js).unwrap();
+    std::fs::write(repo.path().join("good.py"), py).unwrap();
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "-m", "broken"]);
+    std::fs::write(repo.path().join("app.js"), js.replace("x * 2", "x * 3")).unwrap();
+    std::fs::write(repo.path().join("good.py"), py.replace("(x, x)", "(x, x, x)")).unwrap();
+    let check = |names: &[&str]| {
+        let result = review(repo.path(), wasm.path());
+        let commit = &result["commit_diff"];
+        let mut errors = Vec::new();
+        schema_errors(&schema, &schema, commit, "", &mut errors);
+        assert!(errors.is_empty(), "{errors:#?}\n{result:#}");
+        assert_eq!(commit["parse_errors"].as_array().map(Vec::len), Some(names.len()), "{result:#}");
+        for name in names {
+            let diff = file(&result, name);
+            assert_eq!(diff["metadata"]["review_status"], "partially_reviewed", "{diff:#}");
+            assert_eq!(diff["incomplete"]["reason"], "unread_parts", "{diff:#}");
+            assert_eq!(diff["is_fallback"], false, "{diff:#}");
+            assert_eq!(diff["changes"].as_array().map(Vec::len), Some(1), "{diff:#}");
+            let start = format!("{name}: Could not read line");
+            assert!(commit["parse_errors"].as_array().unwrap().iter()
+                .any(|error| error.as_str().unwrap().starts_with(&start)), "{result:#}");
+        }
+        assert_eq!(result["metadata"]["cross_file_index_status"], "partial", "{result:#}");
+    };
+    check(&["app.js", "good.py"]);
+    // A commit of Python files only takes the certified route.
+    git(repo.path(), &["checkout", "app.js"]);
+    check(&["good.py"]);
+}

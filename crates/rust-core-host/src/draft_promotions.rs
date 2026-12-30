@@ -2961,9 +2961,18 @@ pub(crate) fn leaf_label_delta(old_node: &SemanticNode, new_node: &SemanticNode,
         })
 }
 
+#[cfg(test)]
 pub(crate) fn suppress_low_signal_reorders_drafts(
     changes: &mut Vec<ChangeDraft<'_>>,
     matching: &[MatchPair<'_>],
+) -> (usize, Vec<usize>) {
+    suppress_low_signal_reorders_in(changes, matching, "")
+}
+
+pub(crate) fn suppress_low_signal_reorders_in(
+    changes: &mut Vec<ChangeDraft<'_>>,
+    matching: &[MatchPair<'_>],
+    language: &str,
 ) -> (usize, Vec<usize>) {
     // Same-identity entity reorders use the existing LIS rule to suppress insertion displacement
     // and promote genuine relocations to MOVE. Order-sensitive statements, arguments, and
@@ -3032,7 +3041,7 @@ pub(crate) fn suppress_low_signal_reorders_drafts(
     // (the exact powershell issue #66 failure mode, wider vocabulary).
     let reorder_entity = |node: &SemanticNode| -> bool {
         let node_type = node.node_type.as_str();
-        if is_named_entity_type(node_type) {
+        if definition_order::is_named_definition(node, language) {
             return true;
         }
         if matches!(node_type, "jsx_component" | "section" | "markdown_section") {
@@ -3187,6 +3196,16 @@ pub(crate) fn suppress_low_signal_reorders_drafts(
                 genuine_movers.insert(*change_idx);
             }
         }
+        // The other side of a swap can be missing here, as when it was edited too. The order of
+        // all matched siblings still shows that this one changed places with it.
+        if !members.iter().any(|(index, _, _)| genuine_movers.contains(index)) {
+            let inverted = members.iter().find(|(index, _, _)| {
+                changes[*index].old_node.zip(changes[*index].new_node)
+                    .and_then(|(old, new)| relative_order.get(&(old.id.clone(), new.id.clone())))
+                    .is_some_and(|(_, _, participates_in_inversion)| *participates_in_inversion)
+            });
+            genuine_movers.extend(inverted.map(|(index, _, _)| *index));
+        }
     }
     let drained: Vec<ChangeDraft<'_>> = changes.drain(..).collect();
     let mut result = Vec::with_capacity(drained.len());
@@ -3228,13 +3247,14 @@ pub(crate) fn suppress_low_signal_reorders_drafts(
             } else {
                 "Move".to_owned()
             };
+            let name = definition_order::name_of(old_node);
             // Another sibling came or went, so that the place has the same number (#48): only the
             // order relative to the others changed.
             let description = match (change.old_index, change.new_index) {
                 (Some(old_index), Some(new_index)) if old_index != new_index => format!(
-                    "{action} {}('{}') from sibling {old_index} to {new_index}", old_node.node_type, old_node.label,
+                    "{action} {}('{}') from sibling {old_index} to {new_index}", old_node.node_type, name,
                 ),
-                _ => format!("{action} {}('{}') relative to its siblings", old_node.node_type, old_node.label),
+                _ => format!("{action} {}('{}') relative to its siblings", old_node.node_type, name),
             };
             if !behavior_reorder {
                 promoted_indices.push(result.len());

@@ -22,7 +22,8 @@ fn is_container(node: &SemanticNode) -> bool {
     (!node.children.is_empty() || is_empty()) && node.label.starts_with(['[', '{', '(', '<', '%', '#']) && !holds_text(&node.node_type)
 }
 
-/// Where a cut label ends: at the same place on both sides, however the source is laid out.
+/// Where parsers cut a label, and so where a cut label ends: at the same place on both sides,
+/// however the source is laid out.
 const LONGEST_CUT: usize = 120;
 
 pub(crate) fn normalize(tree: &mut SemanticNode, source: &str, language: &str) {
@@ -33,7 +34,10 @@ pub(crate) fn normalize(tree: &mut SemanticNode, source: &str, language: &str) {
         let copied = || {
             let (from, to) = span_at(node, source, lines)?;
             let text = &source[from..to];
-            let cut = text.starts_with(node.label.as_str()) && text.len() > node.label.len();
+            // A shorter label is whole: `(a, b)` names the declaration `(a, b) = c`.
+            let cut = text.starts_with(node.label.as_str())
+                && text.len() > node.label.len()
+                && node.label.chars().count() >= LONGEST_CUT;
             (cut || text == node.label).then(|| {
                 let whole = unparsed_text::on_one_line(text, language);
                 if cut { whole.chars().take(LONGEST_CUT).collect() } else { whole }
@@ -103,6 +107,18 @@ mod tests {
         };
         assert_eq!(label(&long), label(&long.replacen(", ", ",\n\n    // note\n  ", 3)));
         assert_ne!(label(&long), label(&long.replacen("word", "other", 1)));
+    }
+
+    /// Only one of these labels is the start of its source, so only one was written again.
+    #[test]
+    fn the_names_that_a_declaration_takes_apart_are_not_a_cut_label() {
+        for source in ["(a, b) = c", "(a,\n  b) = c"] {
+            let last = source.rsplit('\n').next().unwrap().len() as u32;
+            let children = vec![node("identifier", "a", (0, 0), vec![])];
+            let mut tree = node("variable_declarator", "(a, b)", (source.matches('\n').count() as u32, last), children);
+            normalize(&mut tree, source, "kotlin");
+            assert_eq!(tree.label, "(a, b)");
+        }
     }
 
     #[test]
