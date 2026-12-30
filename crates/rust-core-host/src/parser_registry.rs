@@ -142,22 +142,65 @@ impl From<wasmtime::Error> for HostError {
     }
 }
 
+/// What a parser says about itself. It is the same for every file.
+#[derive(Clone)]
+pub(crate) struct Description { grammar_id: String, languages: Vec<String>, priority: i32 }
+
 struct ComponentProbe {
     store: Store<crate::ParserHostState>,
     bindings: crate::parser_plugin::ParserPlugin,
     fuel: u64,
+    #[cfg(test)] _open: open_probes::Open,
+}
+
+/// How many instances a selection has open at once.
+#[cfg(test)]
+mod open_probes {
+    use std::cell::Cell;
+    thread_local! { static COUNTS: Cell<(usize, usize, usize)> = const { Cell::new((0, 0, 0)) }; }
+    pub(super) struct Open;
+    impl Open {
+        pub(super) fn new() -> Self {
+            COUNTS.with(|c| { let (open, most, all) = c.get(); c.set((open + 1, most.max(open + 1), all + 1)); });
+            Self
+        }
+    }
+    impl Drop for Open {
+        fn drop(&mut self) { COUNTS.with(|c| { let (open, most, all) = c.get(); c.set((open - 1, most, all)); }); }
+    }
+    /// The most that were open at once and how many there were, since the last call.
+    pub(super) fn take() -> (usize, usize) {
+        COUNTS.with(|c| { let (open, most, all) = c.get(); c.set((open, open, 0)); (most, all) })
+    }
 }
 impl ComponentProbe {
     fn load(path: &str, fuel: u64) -> Result<Self, HostError> {
-        let cached = crate::cached_parser_component(path, fuel != u64::MAX)
-            .map_err(|message| HostError { message, terminal: false })?.cached;
+        let compiled = Self::compiled(path, fuel)?;
+        Self::open(&compiled, fuel)
+    }
+    fn compiled(path: &str, fuel: u64) -> Result<std::sync::Arc<crate::CachedParserComponent>, HostError> {
+        Ok(crate::cached_parser_component(path, fuel != u64::MAX)
+            .map_err(|message| HostError { message, terminal: false })?.cached)
+    }
+    /// Asked once and remembered with the compiled component. Another amount of fuel asks again,
+    /// so whether a file runs out of it does not depend on the files before.
+    fn describe(path: &str, fuel: u64) -> Result<Description, HostError> {
+        let compiled = Self::compiled(path, fuel)?;
+        if let Some((_, known)) = compiled.description.get().filter(|(given, _)| *given == fuel) {
+            return Ok(known.clone());
+        }
+        let description = Self::open(&compiled, fuel)?.metadata()?;
+        let _ = compiled.description.set((fuel, description.clone()));
+        Ok(description)
+    }
+    fn open(cached: &crate::CachedParserComponent, fuel: u64) -> Result<Self, HostError> {
         let mut linker = Linker::new(&cached.engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
         crate::parser_plugin::ParserPlugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
         let mut store = Store::new(&cached.engine, crate::ParserHostState::new());
         if fuel != u64::MAX { store.set_fuel(fuel)?; }
         let bindings = crate::parser_plugin::ParserPlugin::instantiate(&mut store, &cached.component, &linker)?;
-        Ok(Self { store, bindings, fuel })
+        Ok(Self { store, bindings, fuel, #[cfg(test)] _open: open_probes::Open::new() })
     }
     fn reset(&mut self) -> Result<(), HostError> {
         if self.fuel != u64::MAX { self.store.set_fuel(self.fuel)?; }
@@ -168,7 +211,7 @@ impl ComponentProbe {
             Some(message) => Err(HostError { message, terminal: true }), None => Ok(())
         }
     }
-    fn metadata(&mut self, index: usize) -> Result<Event, HostError> {
+    fn metadata(&mut self) -> Result<Description, HostError> {
         self.reset()?;
         let grammar_id = self.bindings.intentdiff_plugin_parser().call_grammar_id(&mut self.store)?;
         self.check_host()?;
@@ -178,7 +221,7 @@ impl ComponentProbe {
         self.reset()?;
         let priority = self.bindings.intentdiff_plugin_parser().call_priority(&mut self.store)?;
         self.check_host()?;
-        Ok(Event::Loaded { index, grammar_id, languages, priority })
+        Ok(Description { grammar_id, languages, priority })
     }
     fn detect(&mut self, filename: &str, sample: &str) -> Result<String, HostError> {
         self.reset()?;
@@ -199,6 +242,14 @@ pub(crate) fn resolve_parser(path: &str, content: &str, config: &Value, wasm_dir
 pub(crate) fn resolve_parser_for_sources(path: &str, old_content: &str, content: &str, config: &Value, wasm_dir: &str)
     -> Result<Option<ResolvedParser>, String>
 {
+    parser_by_name(path, old_content, content, config, wasm_dir)?
+        .map(|selected| dialect_parser(selected, path, [old_content, content], config, wasm_dir)).transpose()
+}
+
+/// The parser that the name of a file and the start of its text choose.
+fn parser_by_name(path: &str, old_content: &str, content: &str, config: &Value, wasm_dir: &str)
+    -> Result<Option<ResolvedParser>, String>
+{
     let fuel = crate::RustCoreConfig::from_json(&config.to_string())?.plugin_fuel;
     let Some(manifest) = load_manifest(wasm_dir)? else { return Ok(None); };
     let catalog = catalog(&manifest, wasm_dir);
@@ -213,16 +264,16 @@ pub(crate) fn resolve_parser_for_sources(path: &str, old_content: &str, content:
             .map_err(|e| format!("invalid allowed_plugins: {e}"))?,
     };
     let mut events = Vec::new();
-    let mut loaded = HashMap::new();
     let mut errors = HashMap::new();
+    // An instance lives for one question. Up to every parser in the bundle is asked about a file
+    // that none claims by name, and each instance reserves gigabytes of address space.
+    let component = |index: usize| Path::new(wasm_dir).join(&catalog[index].1).to_string_lossy().into_owned();
     loop {
         match crate::filename_selection::next_action(&request, &events)? {
             Action::Load { index } => {
-                let component_path = Path::new(wasm_dir).join(&catalog[index].1);
-                let outcome = ComponentProbe::load(&component_path.to_string_lossy(), fuel)
-                    .and_then(|mut probe| { let event = probe.metadata(index)?; Ok((probe, event)) });
-                match outcome {
-                    Ok((probe, event)) => { loaded.insert(index, probe); events.push(event); }
+                match ComponentProbe::describe(&component(index), fuel) {
+                    Ok(Description { grammar_id, languages, priority }) =>
+                        events.push(Event::Loaded { index, grammar_id, languages, priority }),
                     Err(error) => {
                         errors.insert(events.len(), format!("parser {}: {}", catalog[index].0.id, error.message));
                         events.push(Event::LoadFailed { index, terminal: error.terminal });
@@ -230,7 +281,7 @@ pub(crate) fn resolve_parser_for_sources(path: &str, old_content: &str, content:
                 }
             }
             Action::Probe { index, sample } => {
-                match loaded.get_mut(&index).expect("policy probes loaded components").detect(path, &sample) {
+                match ComponentProbe::load(&component(index), fuel).and_then(|mut probe| probe.detect(path, &sample)) {
                     Ok(language) => events.push(Event::Probed { index, language: Some(language) }),
                     Err(error) => {
                         errors.insert(events.len(), format!("parser {}: {}", catalog[index].0.id, error.message));
@@ -245,10 +296,7 @@ pub(crate) fn resolve_parser_for_sources(path: &str, old_content: &str, content:
                 let wasm_path = if language == "python" && crate::is_supported_python_plugin_id(&plugin_id) {
                     String::new()
                 } else { Path::new(wasm_dir).join(&catalog[index].1).to_string_lossy().into_owned() };
-                let selected = ResolvedParser { language, plugin_id, wasm_path };
-                let reads_templates = events.iter().any(|event| matches!(event, Event::Loaded { index: loaded, languages, .. }
-                    if *loaded == index && languages.iter().any(|language| language == TEMPLATE)));
-                return dialect_parser(selected, path, [old_content, content], config, wasm_dir, &catalog, reads_templates).map(Some);
+                return Ok(Some(ResolvedParser { language, plugin_id, wasm_path }));
             }
             Action::NotFound { .. } => return Ok(None),
             Action::Failure { event } => return Err(errors.remove(&event).expect("recorded host error")),
@@ -267,6 +315,40 @@ fn dialects(language: &str) -> &'static [&'static str] {
 
 /// SQL with Jinja in it. The SQL parser reads it as a language of its own.
 pub(crate) const TEMPLATE: &str = "dbt-sql";
+
+fn has_dialects(language: &str) -> bool {
+    language == TEMPLATE || !dialects(language).is_empty()
+}
+
+/// C ABI `dialect_parser`: the second half of a selection, for a host that steps through
+/// [`crate::filename_selection::next_action`] itself. *plugin_id* is what the host calls the
+/// parser it selected: the id in the packaged list, or the path of the component. A parser that is
+/// not in that list is the host's own, and its answer stands.
+pub(crate) fn dialect_parser_json_impl(path: &str, old_source: &str, new_source: &str, config_json: &str,
+    wasm_dir: &str, language: &str, plugin_id: &str) -> Result<String, String>
+{
+    let unchanged = || serde_json::json!({"language": language, "plugin_id": plugin_id, "wasm_path": null}).to_string();
+    if !has_dialects(language) {
+        return Ok(unchanged());
+    }
+    let config: Value = serde_json::from_str(if config_json.trim().is_empty() { "{}" } else { config_json })
+        .map_err(|e| format!("invalid config json: {e}"))?;
+    let Some(manifest) = load_manifest(wasm_dir)? else { return Ok(unchanged()) };
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let given = real(Path::new(plugin_id));
+    let component = catalog(&manifest, wasm_dir).into_iter().find(|(candidate, wasm)| {
+        candidate.languages.iter().any(|known| has_dialects(known))
+            && (candidate.id == plugin_id || (given.is_some() && given == real(&Path::new(wasm_dir).join(wasm))))
+    });
+    let Some((candidate, wasm)) = component else { return Ok(unchanged()) };
+    let wasm_path = Path::new(wasm_dir).join(wasm).to_string_lossy().into_owned();
+    let selected = ResolvedParser { language: language.to_owned(), plugin_id: candidate.id, wasm_path: wasm_path.clone() };
+    let found = dialect_parser(selected, path, [old_source, new_source], &config, wasm_dir)?;
+    if found.wasm_path == wasm_path {
+        return Ok(serde_json::json!({"language": found.language, "plugin_id": plugin_id, "wasm_path": null}).to_string());
+    }
+    Ok(serde_json::json!({"language": found.language, "plugin_id": found.plugin_id, "wasm_path": found.wasm_path}).to_string())
+}
 
 /// Whether the parser reads both files in full. An error of the sandbox is not an answer.
 fn reads(parser: &ResolvedParser, path: &str, sources: [&str; 2], config: &crate::RustCoreConfig) -> Result<bool, String> {
@@ -289,9 +371,12 @@ fn reads(parser: &ResolvedParser, path: &str, sources: [&str; 2], config: &crate
 ///
 /// A dbt model is no SQL until dbt has run, so it is asked for first. The parser was chosen by the
 /// start of the new version, and here it sees the whole text of both.
-fn dialect_parser(mut selected: ResolvedParser, path: &str, sources: [&str; 2], config: &Value, wasm_dir: &str,
-    catalog: &[(Candidate, String)], reads_templates: bool) -> Result<ResolvedParser, String>
+fn dialect_parser(mut selected: ResolvedParser, path: &str, sources: [&str; 2], config: &Value, wasm_dir: &str)
+    -> Result<ResolvedParser, String>
 {
+    if !has_dialects(&selected.language) {
+        return Ok(selected);
+    }
     let chosen_by_caller = ["language_hint", "plugin_id"].iter().any(|key| config.get(*key).is_some_and(|v| !v.is_null()));
     if chosen_by_caller || sources == [""; 2] {
         return Ok(selected);
@@ -303,10 +388,8 @@ fn dialect_parser(mut selected: ResolvedParser, path: &str, sources: [&str; 2], 
     if selected.language == TEMPLATE {
         selected.language = "sql".to_owned();
     }
-    let others = dialects(&selected.language);
-    if others.is_empty() {
-        return Ok(selected);
-    }
+    let Some(manifest) = load_manifest(wasm_dir)? else { return Ok(selected) };
+    let catalog = catalog(&manifest, wasm_dir);
     let detects = |wasm_path: &str, language: &str, source: &str| {
         let Ok(mut probe) = ComponentProbe::load(wasm_path, limits.plugin_fuel) else { return false };
         // Reading the whole text takes more than the budget for a short sample.
@@ -317,7 +400,7 @@ fn dialect_parser(mut selected: ResolvedParser, path: &str, sources: [&str; 2], 
     };
     let template = ResolvedParser { language: TEMPLATE.to_owned(), plugin_id: selected.plugin_id.clone(), wasm_path: selected.wasm_path.clone() };
     let has_tags = |source: &str| ["{{", "{%", "{#"].iter().any(|tag| source.contains(tag));
-    let has_tags = reads_templates && sources.iter().any(|source| has_tags(source));
+    let has_tags = sources.iter().any(|source| has_tags(source));
     // One version is enough: the edit may be the first tag of the file, or the last.
     if has_tags && sources.iter().any(|source| detects(&selected.wasm_path, TEMPLATE, source)) {
         // What is wrong in a file with tags is for this reader to say.
@@ -327,7 +410,7 @@ fn dialect_parser(mut selected: ResolvedParser, path: &str, sources: [&str; 2], 
         return Ok(selected);
     }
     let allowed: Option<Vec<String>> = config.get("allowed_plugins").and_then(|v| serde_json::from_value(v.clone()).ok());
-    for language in others {
+    for language in dialects(&selected.language) {
         let Some((candidate, wasm)) = catalog.iter().find(|(candidate, _)| candidate.languages.iter().any(|l| l == language)) else {
             continue;
         };
@@ -457,6 +540,37 @@ mod tests {
         assert!(load_manifest(dir).unwrap().is_some());
     }
 
+    /// No parser here vouches for its names, so a name that none lists is shown to all of them.
+    #[cfg(feature = "tier-c-wasm")]
+    #[test]
+    fn asking_every_parser_keeps_one_instance_open_at_a_time() {
+        let source = std::path::PathBuf::from(std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
+            .expect("set INTENTUMDIFF_TEST_WASM_DIR to provisioned components"));
+        let dir = tempfile::tempdir().unwrap();
+        let mut parsers = serde_json::Map::new();
+        for id in ["json", "toml", "python", "bash"] {
+            let wasm = format!("{id}_parser.wasm");
+            std::fs::copy(source.join(&wasm), dir.path().join(&wasm)).unwrap();
+            parsers.insert(id.into(), serde_json::json!({"plugin_id": id, "wasm": wasm, "extensions": [format!(".{id}")]}));
+        }
+        std::fs::write(dir.path().join("parser_manifest.json"),
+            serde_json::json!({"parsers": parsers, "extension_index": {}}).to_string()).unwrap();
+        let find = |name: &str, content: &str| {
+            open_probes::take();
+            let found = resolve_parser(name, content, &serde_json::json!({}), dir.path().to_str().unwrap()).unwrap();
+            (found.map(|parser| parser.language), open_probes::take())
+        };
+        // Every parser says what it is, and in an instance of its own what it makes of the file.
+        assert_eq!(find("notes.unclaimed", "hello"), (None, (1, 8)));
+        let (language, (most, asked)) = find("deploy", "#!/bin/bash\necho hi\n");
+        assert_eq!((language.as_deref(), most), (Some("bash"), 1));
+        assert!(asked <= 4, "what a parser says about itself is remembered: {asked}");
+        // Too little fuel fails as it does for the first file.
+        let bash = dir.path().join("bash_parser.wasm").to_string_lossy().into_owned();
+        assert!(ComponentProbe::describe(&bash, crate::RustCoreConfig::from_json("{}").unwrap().plugin_fuel).is_ok());
+        assert!(ComponentProbe::describe(&bash, 0).err().unwrap().terminal);
+    }
+
     #[cfg(feature = "tier-c-wasm")]
     fn python_inventory(plugin_id: &str) -> tempfile::TempDir {
         let source = std::path::PathBuf::from(std::env::var("INTENTUMDIFF_TEST_WASM_DIR")
@@ -572,3 +686,7 @@ mod sql_dialect_source_tests;
 #[cfg(all(test, feature = "tier-c-wasm"))]
 #[path = "dbt_source_tests.rs"]
 mod dbt_source_tests;
+
+#[cfg(all(test, feature = "tier-c-wasm"))]
+#[path = "dialect_operation_source_tests.rs"]
+mod dialect_operation_source_tests;

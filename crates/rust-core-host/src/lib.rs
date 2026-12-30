@@ -3253,6 +3253,8 @@ struct ParserHostState {
 struct CachedParserComponent {
     engine: Engine,
     component: Component,
+    /// What the parser says about itself, and the fuel it had to say it.
+    description: OnceLock<(u64, parser_registry::Description)>,
 }
 
 #[derive(Clone)]
@@ -3276,9 +3278,23 @@ static PARSER_COMPONENT_CACHE: OnceLock<Mutex<BoundedComponentCache<Arc<CachedPa
 /// Most compiled parser components kept per process (#259): every bundled grammar in both
 /// metering modes fits, while churn through distinct paths stops growing at this ceiling.
 const MAX_CACHED_PARSER_COMPONENTS: usize = 192;
-/// Budget on the summed component file sizes the cache retains (compiled code is roughly
-/// proportional), so a few huge components cannot pin unbounded memory either.
-const MAX_CACHED_PARSER_COMPONENT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Budget on the summed component file sizes the cache retains, so a few huge components cannot
+/// pin unbounded memory either. Compiled code takes about 1.5 times the file. The budget has to
+/// hold every bundled grammar in both metering modes: a file that no parser claims by name may be
+/// shown to all of them, and with less room every such file would compile them all again.
+const MAX_CACHED_PARSER_COMPONENT_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The engine that every component of one metering mode is compiled by and runs in. An engine of
+/// its own costs each component some 14 MB, about ten times its compiled code.
+fn parser_engine(metered: bool) -> Result<Engine, String> {
+    static ENGINES: [OnceLock<Result<Engine, String>>; 2] = [OnceLock::new(), OnceLock::new()];
+    ENGINES[usize::from(metered)].get_or_init(|| {
+        let mut cfg = Config::new();
+        cfg.consume_fuel(metered);
+        cfg.wasm_memory64(false);
+        Engine::new(&cfg).map_err(|exc| format!("create wasmtime engine: {exc}"))
+    }).clone()
+}
 
 /// Process-global compiled-component cache with deterministic bounds (#259). Keys are
 /// `path|len=..|mtime=..|metered=..`; a new revision of a path (same path + metering,
@@ -5342,15 +5358,12 @@ fn cached_parser_component(
         }
     }
 
-    let mut cfg = Config::new();
-    cfg.consume_fuel(metered);
-    cfg.wasm_memory64(false);
-    let engine = Engine::new(&cfg).map_err(|exc| format!("create wasmtime engine: {exc}"))?;
+    let engine = parser_engine(metered)?;
     let component = match &guarded_bytes {
         Some(bytes) => Component::new(&engine, bytes.as_slice()),
         None => Component::from_file(&engine, wasm_path),
     }.map_err(|exc| format!("load parser component: {exc}"))?;
-    let cached = Arc::new(CachedParserComponent { engine, component });
+    let cached = Arc::new(CachedParserComponent { engine, component, description: OnceLock::new() });
     let mut guard = cache
         .lock()
         .map_err(|_| "parser component cache lock poisoned".to_owned())?;
@@ -11936,6 +11949,29 @@ mod component_cache_tests {
         let mut tiny = BoundedComponentCache::new(100, 5);
         tiny.insert(key("/huge.wasm", 50, 1, true), 1);
         assert_eq!(tiny.len(), 1);
+    }
+
+    #[cfg(feature = "tier-c-wasm")]
+    #[test]
+    fn components_share_one_engine_per_metering_mode() {
+        let staged = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("staged parser components");
+        let load = |file: &str, metered| cached_parser_component(
+            &std::path::Path::new(&staged).join(file).to_string_lossy(), metered).unwrap().cached;
+        let (json, toml, unmetered) = (load("json_parser.wasm", true), load("toml_parser.wasm", true), load("json_parser.wasm", false));
+        assert!(Engine::same(&json.engine, &toml.engine));
+        assert!(!Engine::same(&json.engine, &unmetered.engine), "fuel is a setting of the engine");
+    }
+
+    #[cfg(feature = "tier-c-wasm")]
+    #[test]
+    fn the_cache_holds_every_bundled_component_in_both_metering_modes() {
+        let staged = std::env::var("INTENTUMDIFF_TEST_WASM_DIR").expect("staged parser components");
+        let sizes: Vec<u64> = std::fs::read_dir(staged).unwrap().map(|entry| entry.unwrap())
+            .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "wasm"))
+            .map(|entry| entry.metadata().unwrap().len()).collect();
+        assert!(!sizes.is_empty());
+        assert!(2 * sizes.len() <= MAX_CACHED_PARSER_COMPONENTS, "{} components", sizes.len());
+        assert!(2 * sizes.iter().sum::<u64>() <= MAX_CACHED_PARSER_COMPONENT_BYTES, "{sizes:?}");
     }
 
     #[cfg(feature = "tier-c-wasm")]
