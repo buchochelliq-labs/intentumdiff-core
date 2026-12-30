@@ -437,6 +437,7 @@ fn construct_kind_name(category: Category) -> Option<&'static str> {
         Category::Comment => "comment",
         Category::ResourceBlock => "resource",
         Category::Heading => "heading",
+        Category::Text => "text",
         // `Unknown`, and any category a later vocabulary adds before this table names it.
         _ => return None,
     })

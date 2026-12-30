@@ -127,6 +127,14 @@ pub(crate) fn attach(diff: &mut Value, sources: Option<(&str, &str)>) {
     attach_with_context(diff, sources, None);
 }
 
+/// Mark a diff whose sources differ but could not be compared. It has no source ranges to give.
+pub(crate) fn attach_unexplained(diff: &mut Value) {
+    let language = diff["language"].as_str().unwrap_or("").to_owned();
+    diff["completeness"] = json!(INCOMPLETE);
+    diff["incomplete"] = incomplete_payload(&language, None, None);
+    crate::language_support::attach(diff);
+}
+
 /// [`attach`] with the trees and suppression record of a routed review, so an incomplete
 /// report carries the structural skeleton and the passes that removed drafts.
 pub(crate) fn attach_with_context(diff: &mut Value, sources: Option<(&str, &str)>,

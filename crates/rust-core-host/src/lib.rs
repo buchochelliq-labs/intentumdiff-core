@@ -54,6 +54,7 @@ pub mod analytics_registry;
 pub mod asset_diff;
 mod duckdb_ffi;
 mod git_source;
+mod unreviewed_files;
 pub mod tree_review;
 mod registry;
 // pub: the live-server protocol + handler impls are the engine's binding-independent public

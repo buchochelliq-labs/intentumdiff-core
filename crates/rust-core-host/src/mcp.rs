@@ -153,7 +153,7 @@ impl Server {
         let old = text("old").unwrap_or(if new.is_empty() || new.starts_with(':') { "HEAD" } else { "HEAD~1" });
         match tool {
             "review_changes" => {
-                let sources = crate::git_source::changed_sources(&self.root, old, new)
+                let sources = crate::git_source::changed_sources_for_review(&self.root, old, new)
                     .map_err(|reason| format!("Could not review the change: {reason}"))?;
                 let raw = crate::live_server::review_changed_sources(&sources, &self.root, old, new, "{}", &self.wasm_dir)?;
                 let mut review: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
@@ -333,14 +333,17 @@ fn file_text(out: &mut String, diff: &Value, name: &str) {
     if let Some(old) = old { notes.push(format!("was {old}")); }
     let notes = if notes.is_empty() { String::new() } else { format!(" ({})", notes.join(", ")) };
     out.push_str(&format!("\n{name}{notes}\n"));
-    if diff["completeness"] == "incomplete" {
+    let not_reviewed = crate::source_fallback::not_reviewed_reason(diff);
+    if let Some(reason) = not_reviewed {
+        out.push_str(&format!("- Not reviewed, read this file yourself: {}\n", short(reason)));
+    } else if diff["completeness"] == "incomplete" {
         let message = diff["incomplete"]["message"].as_str().unwrap_or("part of the change could not be explained");
         out.push_str(&format!("- Incomplete review, read this file yourself: {}\n", short(message)));
     }
-    if diff["is_fallback"] == true { out.push_str("- Compared as text, without a parser for this language.\n"); }
+    if diff["is_fallback"] == true && not_reviewed.is_none() { out.push_str("- Compared as text, without a parser for this language.\n"); }
     let errors = items(&diff["parse_errors"]).len();
-    if errors > 0 { out.push_str(&format!("- The parser reported {}.\n", count(errors, "problem"))); }
-    if changes.is_empty() && diff["completeness"] != "incomplete" {
+    if errors > 0 && not_reviewed.is_none() { out.push_str(&format!("- The parser reported {}.\n", count(errors, "problem"))); }
+    if changes.is_empty() && diff["completeness"] != "incomplete" && not_reviewed.is_none() {
         out.push_str(if diff["is_style_only"] == true { "- Only the formatting changed.\n" } else { "- No change in meaning.\n" });
     }
     for change in changes.iter().take(MAX_CHANGES) {

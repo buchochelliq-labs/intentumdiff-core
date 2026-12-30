@@ -1,7 +1,7 @@
 //! Conservative source evidence when a semantic interpretation is unavailable.
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-const MAX_SOURCE: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_SOURCE: usize = 4 * 1024 * 1024;
 /// `metadata.review_status` of a file whose syntax could not be read: its text comparison is
 /// served, but nothing in it was reviewed. A host must show it as such.
 pub(crate) const NOT_REVIEWED: &str = "not_reviewed";

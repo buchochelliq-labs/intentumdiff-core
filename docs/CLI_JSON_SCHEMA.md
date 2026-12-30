@@ -51,6 +51,20 @@ A changed file that no parser in the bundle claims does **not** fail the review.
 as text and marked `is_fallback: true` with `metadata.fallback_reason: "no_parser"` (see below).
 Binary files are never part of the text review.
 
+One changed file that cannot be reviewed does **not** fail the review either, in `git`, `tree` and
+`pairs` alike. This is a file with too much broken syntax to be read in
+part (see [Partial reviews](#partial-reviews)), one its parser gives up on, one over the size limit,
+or one that is not UTF-8. The other files are reviewed and the exit code is `0`. The file stays in
+`file_diffs` with `is_fallback: true`, its own `parse_errors` and `metadata.review_status:
+"not_reviewed"`, and the top-level `parse_errors` holds `<path>: <reason>`. **A review whose top-level
+`parse_errors` is not empty is not complete.** The entry holds a text comparison where one is possible.
+Where it is not (not UTF-8, or over 4 MiB) `changes` is empty, `has_semantic_changes` is `true` and
+`completeness` is `"incomplete"`.
+
+The review still fails, with exit code `1`, when a guardrail rule protects such a file, because the
+rule cannot be checked, and when the cause is not in the file: a listed file that is missing on disk,
+a missing parser component, or an invalid policy.
+
 ## Stability rules
 
 - **Stable** fields are listed below and in the schema. They keep their name, type and meaning
@@ -72,7 +86,7 @@ Binary files are never part of the text review.
 | `file_diffs` | SemanticDiff[] | One entry per changed file, in git's order. |
 | `cross_file_changes` | CrossFileChange[] | Symbol moves and renames across files. For MetaForge (MFL) it holds moved blocks: `node_type` is the kind (`table`, `entity`), and the columns of a moved table are not listed again. |
 | `guardrail_violations` | GuardrailViolation[] | Union of every file's violations. |
-| `parse_errors` | string[] | Commit-level parse diagnostics (normally empty). |
+| `parse_errors` | string[] | `<path>: <reason>` for each file that was not reviewed (normally empty). |
 
 ## SemanticDiff (one file)
 
@@ -93,7 +107,7 @@ Binary files are never part of the text review.
 | `content_class` | string \| null | Coarse file classification. Optional. |
 | `staging_status` | string | Working-tree reviews only (for example `"untracked"`). Optional. |
 | `metadata.review_status` | string | Present when the file was not read whole: `partially_reviewed`, `not_reviewed` (nothing was read, `is_fallback` is true) or `text_only` (no parser for it). |
-| `metadata.fallback_reason` | string | Present when `is_fallback`: `no_parser`, `no_parser_binary`, `parse_errors`, … |
+| `metadata.fallback_reason` | string | Present when `is_fallback`: `no_parser`, `no_parser_binary`, `parse_errors`, `plugin_parse_error`, `file_not_reviewable`, … |
 | `metadata.semantic_contract` | string | Which engine path produced the review. Informational, but stable in name. |
 
 ### Partial reviews

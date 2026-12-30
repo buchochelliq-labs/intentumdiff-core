@@ -44,9 +44,9 @@ ignore = "=0.4.33"
 # Note the direction — the core normalises CST -> UAST ITSELF. The parser plugins are
 # untouched, because changing what they emit is a WIT contract change: 69 components
 # rebuilt, re-certified and every registry checksum re-pinned.
-# Pinned by commit, not tag: this is `main` after intentumdiff-ast#19 to #21 (the tree checked
-# against real parsers, declarations and types), which no tag carries yet. Move to the tag once one is cut.
-intentumdiff-ast = { git = "https://github.com/buchochelliq-labs/intentumdiff-ast", rev = "4dec71e937be3bd2aec325a9c9785a4326a4db95" }
+# Pinned by commit, not tag: this is `main` after intentumdiff-ast#19 to #23 (the tree checked
+# against real parsers, declarations, types and text), which no tag carries yet. Move to the tag once one is cut.
+intentumdiff-ast = { git = "https://github.com/buchochelliq-labs/intentumdiff-ast", rev = "2ddac854977d7860b68b5b284924a9bc8c94331f" }
 anyhow = "1"
 # Shared symbol/reference-table + cross-file-diff engine, also linked into the
 # index-engine Wasm plugin. Lets the native host compute cross-file changes

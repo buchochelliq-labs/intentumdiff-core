@@ -252,7 +252,15 @@ side, message, config_json)` is the review of such a pair. `side` is `old` or `n
   `{"declined": true, "fallback_code": "plugin_parse_error", "reason": "plugin returned error (<side>): <message>"}`,
   which a binding raises as the parser error.
 
-Both parse reasons set `metadata.review_status = "not_reviewed"` (`"text_only"` marks a file no
+A changed-sources review also keeps a file that something else about the file stopped: a parser that
+gave up, a tree the engine cannot use, a size over the limit, or bytes that are not UTF-8. Its
+`metadata.fallback_reason` is `file_not_reviewable` and `parse_errors` holds the reason. When the bytes
+are not UTF-8 or a side is over 4 MiB, nothing is compared: `changes` is empty,
+`has_semantic_changes` is `true` and `completeness` is `incomplete`. With `fallback_to_token_diff`
+disabled the review declines instead. The `changed_sources` operation itself still fails on a file
+that is not UTF-8, so its rows always hold exact text.
+
+These reasons set `metadata.review_status = "not_reviewed"` (`"text_only"` marks a file no
 bundled parser claims, which is compared as text on purpose). In a Git review
 (`live_handle_review`) such a file does not stop the review of the others:
 - it stays in `file_diffs` as this fallback, and `parse_errors` of the `commit_diff` holds
