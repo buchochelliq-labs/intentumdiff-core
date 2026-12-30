@@ -269,6 +269,7 @@ pub(crate) fn add_to_hashes(tree: &mut SemanticNode, source: &str, language: &st
         // Without a span of its own, the hash of the parser is the only evidence.
         let own = (own && !is_told).then(|| gaps_at(node, source, lines, taken));
         let own = own.flatten().unwrap_or_default();
+        let own = if taken.is_empty() { crate::same_spelling::unify(own, node, language) } else { own };
         let own: Vec<String> = own.iter().map(|gap| text(gap, language)).collect();
         let own = format!("{}{own:?}", node.structural_hash);
         node.structural_hash = synthetic_structural_hash(&node.node_type, &own, &node.children);

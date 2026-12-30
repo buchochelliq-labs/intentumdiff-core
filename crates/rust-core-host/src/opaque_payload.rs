@@ -108,7 +108,14 @@ pub(crate) fn own_gaps(node: &SemanticNode, source: &str, lines: &[usize], langu
         let (start, end) = span_at(node, source, lines)?;
         return Some(vec![source[start..end].to_owned()]);
     }
-    Some(unparsed_text::with_unpaired_tags(one_quote(gaps), node, language))
+    let gaps = match span_at(node, source, lines) {
+        Some((start, end)) if language == "xml" && node.node_type == "element" => {
+            xml_names::own_text(gaps, &node.label, &source[start..end], source)
+        }
+        _ => gaps,
+    };
+    let gaps = same_spelling::unify(one_quote(gaps), node, language);
+    Some(unparsed_text::with_unpaired_tags(gaps, node, language))
 }
 
 /// What stands between the quotes of a string is a node, and a parser gives strings that read their
@@ -418,8 +425,9 @@ fn unread_text_is_same(old: &SemanticNode, new: &SemanticNode, sources: (&str, &
         lines: &dropped_tokens::Lines,
     ) -> bool {
         let (a, b, language) = sources;
-        let own = |node, source, offsets: &[usize]| {
-            gaps_at(node, source, offsets, &[]).map(|gaps| unparsed_text::with_unpaired_tags(gaps, node, language))
+        let own = |node: &SemanticNode, source: &str, offsets: &[usize]| {
+            let gaps = gaps_at(node, source, offsets, &[])?;
+            Some(unparsed_text::with_unpaired_tags(same_spelling::unify(gaps, node, language), node, language))
         };
         (old.structural_hash == new.structural_hash && dropped_tokens::same_below(old, new, sources, lines))
             || (own(old, a, &offsets.0)

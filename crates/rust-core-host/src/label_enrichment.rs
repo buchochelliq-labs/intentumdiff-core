@@ -689,7 +689,7 @@ fn style_items_from_source(snippet: &str, parent_selector: &str, language: &str)
         if byte == b'{' {
             let index = if text.is_empty() { None } else {
                 result.push(StyleItem {
-                    kind: "rule_set".into(), label: compact_ws(&text.replace('&', parent_selector)),
+                    kind: "rule_set".into(), label: crate::same_spelling::spaced_combinators(&compact_ws(&text.replace('&', parent_selector))),
                     value: String::new(), span: text_start..offset + 1, value_span: 0..0,
                 });
                 Some(result.len() - 1)
@@ -1588,6 +1588,7 @@ fn enrich_path_profile_labels_scoped(
         let snippet = if is_selector { without_style_comments(&snippet, language) } else { snippet };
         if node_type == "rule_set" {
             let selector = compact_ws(snippet.split('{').next().unwrap_or(""));
+            let selector = crate::same_spelling::spaced_combinators(&selector);
             if !selector.is_empty() {
                 label = selector;
             }
@@ -1600,7 +1601,7 @@ fn enrich_path_profile_labels_scoped(
                     | "sibling_selector" | "type_selector" | "universal_selector"
             )
         {
-            let compact = compact_ws(&snippet);
+            let compact = crate::same_spelling::spaced_combinators(&compact_ws(&snippet));
             if !compact.is_empty() {
                 label = compact;
             }

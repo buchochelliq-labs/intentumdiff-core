@@ -68,7 +68,8 @@ impl Fingerprints {
         let is_attribute = file.language != "hcl" && matches!(node.node_type.as_str(), "attribute" | "jsx_attribute");
         let own = (!is_attribute && (spelling.is_some() || !node.children.is_empty()))
             .then(|| gaps_at(node, file.source, &file.lines, &[]))
-            .flatten();
+            .flatten()
+            .map(|gaps| if matches!(file.language, "php" | "hcl" | "kotlin" | "groovy") { crate::same_spelling::unify(gaps, node, file.language) } else { gaps });
         let order = (!node.children.is_empty() && !is_attribute).then(|| {
             let keys: Vec<&str> = node.children.iter().map(|child| self.get(child)).collect();
             attribute_order::canonical_order(node, &keys, file.source, &file.lines, file.language)
@@ -137,6 +138,11 @@ fn spelling(node: &SemanticNode, parent: Option<&SemanticNode>, file: &File) -> 
         ("markdown" | "mdx", "paragraph" | "section" | "atx_heading" | "setext_heading" | "list_item" | "block_quote")
             if !file.preformatted => Some(prose),
         ("astro", "declaration_value" | "import_statement") => Some(script),
+        // Its label is all of its text, also that of its default.
+        ("php", "simple_parameter") => Some(crate::same_spelling::short_arrays),
+        // A string without children is one that the parser has not read into.
+        ("kotlin" | "groovy", "string_literal") if !node.children.is_empty() => Some(crate::same_spelling::short_templates),
+        ("kotlin" | "groovy", "string_interpolation") => Some(crate::same_spelling::short_interpolation),
         _ => None,
     }
 }
@@ -449,8 +455,10 @@ fn without_script_layout(source: &str, language: &str) -> String {
 /// order of attributes that does not matter, the spelling of the old one.
 pub(crate) fn adopt_old_spelling(old: &SemanticNode, new: &mut SemanticNode, old_source: &str, new_source: &str, language: &str) {
     let component = matches!(language, "vue" | "svelte" | "astro");
-    let known = component || attribute_order::has_ordered(new, language) || matches!(language, "css" | "scss" | "html" | "xml" | "hcl" | "markdown" | "mdx");
-    if !known || old_source == new_source || old.structural_hash == new.structural_hash {
+    let known = component || attribute_order::has_ordered(new, language) || matches!(language, "css" | "scss" | "html" | "xml" | "hcl" | "markdown" | "mdx" | "php" | "kotlin" | "groovy");
+    // The hash of a PHP parameter leaves its label out, which is its text.
+    let same = old.structural_hash == new.structural_hash && language != "php";
+    if !known || old_source == new_source || same {
         return;
     }
     if component && without_script_layout(old_source, language) == without_script_layout(new_source, language) {

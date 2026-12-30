@@ -416,7 +416,7 @@ fn gap_operator_leaves(
             .map(|(i, (offset, token))| {
                 let start = offset_to_line_col(starts, offset);
                 let end = offset_to_line_col(starts, offset + token.len());
-                operator_leaf(&node.id, i, &token, start, end)
+                operator_leaf(&node.id, i, crate::same_spelling::operator(&token, language), start, end)
             })
             .collect(),
     )

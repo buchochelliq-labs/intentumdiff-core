@@ -10,12 +10,25 @@ use std::collections::HashMap;
 
 use crate::opaque_payload::span_at;
 use crate::unparsed_text::describe_edit;
+use crate::xml_names::{self, Names};
 use crate::{ChangeDraft, SemanticNode};
 
 /// One thing that a file has to share with the other: what it says, and where it stands.
 struct Mark {
     says: String,
     at: usize,
+    /// What it means, where that is not what it says: the full name of `a:item`.
+    means: Option<String>,
+}
+
+impl Mark {
+    fn new(says: impl Into<String>, at: usize) -> Self {
+        Self { says: says.into(), at, means: None }
+    }
+
+    fn key(&self) -> &str {
+        self.means.as_deref().unwrap_or(&self.says)
+    }
 }
 
 /// How a language writes its strings and comments.
@@ -108,14 +121,14 @@ fn strings(source: &str, base: usize, text: Text, signs: impl Fn(char, usize) ->
             // Without a space, an edit of a string is an edit of a label, which the review reports
             // by itself. The parser of a page can leave a string of a script out.
             if text == Text::Script || string.contains(char::is_whitespace) {
-                out.push(Mark { says, at: base + at });
+                out.push(Mark::new(says, base + at));
             }
             at += length;
         } else {
             // A name can end in a letter that opens a string elsewhere: `seq'a'`.
             let word = rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
             if signs(first, at) {
-                out.push(Mark { says: first.to_string(), at: base + at });
+                out.push(Mark::new(first.to_string(), base + at));
             }
             let is_prefix = text == Text::Oracle && word <= 2 && string_length(rest, text).is_some();
             at += if is_prefix { 0 } else { word.max(first.len_utf8()) };
@@ -288,12 +301,12 @@ fn line_starts(source: &str, language: &str, out: &mut Vec<Mark>) {
             let indent = line.len() - line.trim_start().len();
             let is_entry = text.contains(['=', ':']) && !text.starts_with('[');
             if is_entry && entry.is_some_and(|last| indent > last) {
-                out.push(Mark { says: format!("  {says}"), at });
+                out.push(Mark::new(format!("  {says}"), at));
             } else {
                 entry = is_entry.then_some(indent);
             }
         }
-        out.push(Mark { says, at });
+        out.push(Mark::new(says, at));
     }
 }
 
@@ -331,7 +344,7 @@ fn broken_hcl_lines(source: &str, out: &mut Vec<Mark>) {
             heredoc = Some(name.trim_start_matches('-').trim().to_owned()).filter(|name| !name.is_empty());
         }
         // `[for a in b : a]`, whose words no node shows.
-        out.extend(code.split_whitespace().filter(|word| matches!(*word, "in" | "if")).map(|word| Mark { says: word.to_owned(), at }));
+        out.extend(code.split_whitespace().filter(|word| matches!(*word, "in" | "if")).map(|word| Mark::new(word, at)));
         if was_open || code.is_empty() || code.starts_with("*") {
             continue;
         }
@@ -346,7 +359,7 @@ fn broken_hcl_lines(source: &str, out: &mut Vec<Mark>) {
         let is_crowded = code.split_once('{').is_some_and(|(_, rest)| !rest.is_empty() && !rest.contains('}'))
             || code.strip_prefix('}').is_some_and(|rest| rest.trim_start().starts_with(|c: char| c == '}' || c.is_alphanumeric()));
         if is_joined || is_split || is_crowded || (code.len() > 1 && code.ends_with('}') && !code.contains('{') && !code.starts_with('}')) {
-            out.push(Mark { says: text.to_owned(), at });
+            out.push(Mark::new(text, at));
         }
     }
 }
@@ -369,7 +382,7 @@ fn literal_lines(source: &str, language: &str, out: &mut Vec<Mark>) {
             // These say what they do only at the start of a line.
             let is_directive = ["=", "include::", "ifdef::", "ifndef::", "endif::", "[", "----", "...."].iter().any(|mark| item.starts_with(mark));
             if item.len() < text.len() && (is_directive || (is_after_blank && !is_item)) {
-                out.push(Mark { says: format!(" {item}"), at });
+                out.push(Mark::new(format!(" {item}"), at));
             }
             is_after_blank = item.is_empty();
             continue;
@@ -377,7 +390,7 @@ fn literal_lines(source: &str, language: &str, out: &mut Vec<Mark>) {
         if open.as_ref().is_some_and(|name| text.contains(&format!("\\end{{{name}"))) {
             open = None;
         } else if open.is_some() {
-            out.push(Mark { says: text.to_owned(), at });
+            out.push(Mark::new(text, at));
         } else {
             open = VERBATIM.iter().find(|name| text.contains(&format!("\\begin{{{name}"))).map(|name| (*name).to_owned());
         }
@@ -392,7 +405,7 @@ fn open_messages(source: &str, out: &mut Vec<Mark>) {
         let quoted = text.find('"').map(|open| &text[open..]);
         let is_whole = quoted.is_some_and(|text| text.len() > 1 && text.ends_with('"'));
         if !text.is_empty() && !text.starts_with('#') && !is_whole {
-            out.push(Mark { says: text.to_owned(), at: start });
+            out.push(Mark::new(text, start));
         }
         start += line.len();
     }
@@ -401,17 +414,27 @@ fn open_messages(source: &str, out: &mut Vec<Mark>) {
 /// The end tags of a page or an XML document, the tags that are broken, and the names of XML.
 fn tags(source: &str, is_xml: bool, out: &mut Vec<Mark>) {
     let mut at = 0;
+    // The namespaces, where a prefix is only a short form for one.
+    let mut names = (is_xml && xml_names::prefixes_are_short_forms(source)).then(Names::default);
+    let mut named = Vec::new();
     while let Some(found) = source[at..].find('<') {
+        if let Some(names) = &mut names {
+            names.value(&source[at..at + found], at, &mut named);
+        }
         at += found;
         let rest = &source[at..];
         let hidden = [("<!--", "-->"), ("<![CDATA[", "]]>")].into_iter().find(|(open, _)| rest.starts_with(open));
         if let Some((open, close)) = hidden {
-            at += rest[open.len()..].find(close).map_or(rest.len(), |end| open.len() + end + close.len());
+            let length = rest[open.len()..].find(close).map_or(rest.len(), |end| open.len() + end + close.len());
+            if let (Some(names), "<![CDATA[") = (&mut names, open) {
+                names.value(&rest[..length], at, &mut named);
+            }
+            at += length;
             continue;
         }
         let after = rest[1..].trim_start_matches(['/', '?']);
         if is_xml && !after.starts_with(|c: char| c.is_alphabetic() || matches!(c, '_' | '!')) {
-            out.push(Mark { says: "<".to_owned(), at }); // XML writes `&lt;` for a sign in a text.
+            out.push(Mark::new("<", at)); // XML writes `&lt;` for a sign in a text.
         }
         if after.len() + 2 < rest.len() || !after.starts_with(|c: char| c.is_alphabetic() || c == '_') {
             at += 1; // `a < b`, `<!DOCTYPE html>`
@@ -419,7 +442,7 @@ fn tags(source: &str, is_xml: bool, out: &mut Vec<Mark>) {
         }
         if rest.starts_with("<?xml ") && !source[..at].trim_start_matches('\u{feff}').trim().is_empty() {
             // Only the first one declares something. Another one is an error.
-            out.push(Mark { says: "<?xml ...?>".to_owned(), at });
+            out.push(Mark::new("<?xml ...?>", at));
         }
         let name = &after[..after.find(|c: char| c.is_whitespace() || "/><?\"'=".contains(c)).unwrap_or(after.len())];
         let name = if is_xml { name.to_owned() } else { name.to_ascii_lowercase() };
@@ -429,13 +452,25 @@ fn tags(source: &str, is_xml: bool, out: &mut Vec<Mark>) {
         if !is_whole {
             // Its attributes are left to the review, with their order: `<img b a`.
             let open = &rest[..rest.len() - after.len()];
-            out.push(Mark { says: format!("{open}{name}"), at });
+            out.push(Mark::new(format!("{open}{name}"), at));
         }
         let ends = is_end || tag.ends_with("/>");
-        if is_whole && ends && (is_xml || !VOID.contains(&name.as_str()) && !IMPLIED_END.contains(&name.as_str())) {
-            out.push(Mark { says: format!("</{name}>"), at });
+        // What the end tag of `a:item` names, `</{http://x}item>`.
+        let mut full = None;
+        if let Some(names) = &mut names {
+            if rest.starts_with("<?") {
+                names.value(tag, at, &mut named);
+            } else {
+                if !is_end {
+                    names.start(&name, tag, at, &mut named);
+                }
+                full = ends.then(|| format!("</{}>", names.end(&name, &mut named)));
+            }
         }
-        if is_xml && !is_end {
+        if is_whole && ends && (is_xml || !VOID.contains(&name.as_str()) && !IMPLIED_END.contains(&name.as_str())) {
+            out.push(Mark { says: format!("</{name}>"), at, means: full });
+        }
+        if is_xml && !is_end && names.is_none() {
             let element = &name;
             // The name of a namespace is a value that no node shows.
             for (start, _) in tag.match_indices("xmlns") {
@@ -444,7 +479,7 @@ fn tags(source: &str, is_xml: bool, out: &mut Vec<Mark>) {
                     let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
                     Some(format!("<{element} {}=\"{}\"", name.trim_end(), value[1..].split(quote).next()?))
                 });
-                out.extend(namespace.map(|says| Mark { says, at: at + start }));
+                out.extend(namespace.map(|says| Mark::new(says, at + start)));
             }
         }
         at += length;
@@ -452,7 +487,7 @@ fn tags(source: &str, is_xml: bool, out: &mut Vec<Mark>) {
             let body = &source[at..];
             let end = body.to_ascii_lowercase().find(&format!("</{name}")).unwrap_or(body.len());
             // Another start tag in here is text, and breaks the script or the style.
-            out.extend(body[..end].match_indices(&format!("<{name}")).map(|(start, open)| Mark { says: open.to_owned(), at: at + start }));
+            out.extend(body[..end].match_indices(&format!("<{name}")).map(|(start, open)| Mark::new(open, at + start)));
             let is_code = !tag.contains("type=") || ["javascript", "module", "text/css"].iter().any(|kind| tag.contains(kind));
             if is_code {
                 let is_script = name == "script";
@@ -462,13 +497,17 @@ fn tags(source: &str, is_xml: bool, out: &mut Vec<Mark>) {
             at += end;
         }
     }
+    if let Some(names) = &mut names {
+        names.finish(&mut named);
+    }
+    out.extend(named.into_iter().map(|(means, says, at)| Mark { says, at, means: Some(means) }));
     if is_xml {
         // Only comments stand after the last tag.
         let end = source.rfind('>').map_or(0, |end| end + 1);
         let end = if source[..end].ends_with(">>") { end - 1 } else { end };
         let rest = source[end..].trim();
         if !rest.is_empty() && !rest.starts_with('<') {
-            out.push(Mark { says: rest.to_owned(), at: end });
+            out.push(Mark::new(rest, end));
         }
     }
 }
@@ -483,7 +522,7 @@ fn open_quotes(source: &str, out: &mut Vec<Mark>) {
                 at += found;
                 let length = string_length(&line[at..], Text::Script);
                 if length.is_none() {
-                    out.push(Mark { says: line.trim().to_owned(), at: start + at });
+                    out.push(Mark::new(line.trim(), start + at));
                 }
                 at += length.unwrap_or(1);
             }
@@ -507,7 +546,7 @@ fn marks(source: &str, language: &str) -> Vec<Mark> {
         "po" => open_messages(source, &mut out),
         "puppet" => out.extend(
             crate::unparsed_text::words(source, language).into_iter().filter(|word| matches!(*word, "and" | "or" | "in"))
-                .map(|word| Mark { says: word.to_owned(), at: word.as_ptr() as usize - source.as_ptr() as usize }),
+                .map(|word| Mark::new(word, word.as_ptr() as usize - source.as_ptr() as usize)),
         ),
         "tsql" => strings(source, 0, Text::Transact, |sign, _| sign == ',', &mut out),
         "dockerfile" => {
@@ -526,14 +565,21 @@ fn marks(source: &str, language: &str) -> Vec<Mark> {
     out
 }
 
+/// Whether a prefix in this part of an XML document is more than a part of the name of an element.
+pub(crate) fn prefixes_have_other_uses(source: &str) -> bool {
+    let mut marks = Vec::new();
+    tags(source, true, &mut marks);
+    marks.iter().any(|mark| mark.means.is_some() && !mark.says.starts_with("</"))
+}
+
 /// The marks of each side that the other one does not have.
 fn unmatched(old: Vec<Mark>, new: Vec<Mark>) -> (Vec<Mark>, Vec<Mark>) {
     let mut count: HashMap<String, i64> = HashMap::new();
-    new.iter().for_each(|mark| *count.entry(mark.says.clone()).or_default() += 1);
-    old.iter().for_each(|mark| *count.entry(mark.says.clone()).or_default() -= 1);
+    new.iter().for_each(|mark| *count.entry(mark.key().to_owned()).or_default() += 1);
+    old.iter().for_each(|mark| *count.entry(mark.key().to_owned()).or_default() -= 1);
     // Of several equal ones the last is the one too many.
     let mut pick = |marks: Vec<Mark>, sign: i64| {
-        let mut left: Vec<Mark> = marks.into_iter().rev().filter(|mark| match count.get_mut(&mark.says) {
+        let mut left: Vec<Mark> = marks.into_iter().rev().filter(|mark| match count.get_mut(mark.key()) {
             Some(n) if *n * sign > 0 => {
                 *n -= sign;
                 true

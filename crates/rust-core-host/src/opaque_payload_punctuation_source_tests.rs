@@ -292,12 +292,6 @@ fn text_that_only_the_hash_covers_is_a_change() {
         // The hashes of these parsers do not cover the text either.
         ("a.kt", "val a = 1\n", "val a = 2\n", "Change 1 to 2 in property 'a'"),
         (
-            "a.kt",
-            "fun f(): Int = 1\n",
-            "fun f() = 1\n",
-            "Change signature 'fun f(): Int = 1' to 'fun f() = 1' in function 'f'",
-        ),
-        (
             "a.as",
             "export function f(a: i32): i32 { return a; }\n",
             "export function f(a: f32): i32 { return a; }\n",
@@ -353,6 +347,15 @@ fn text_that_only_the_hash_covers_is_a_change() {
         assert_eq!(changes.len(), 1, "{path}: {diff:#}");
         assert_eq!(changes[0]["description"], *expected, "{path}");
     }
+    // A Kotlin parser with a real grammar knows where the signature ends. Core has to read both.
+    let diff = review("a.kt", "fun f(): Int = 1\n", "fun f() = 1\n");
+    let changes = diff["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1, "{diff:#}");
+    let says = changes[0]["description"].as_str().unwrap();
+    assert!([
+        "Change signature 'fun f(): Int = 1' to 'fun f() = 1' in function 'f'",
+        "Signature change on 'f': 'fun f(): Int' -> 'fun f()'",
+    ].contains(&says), "{says}");
 }
 
 #[test]

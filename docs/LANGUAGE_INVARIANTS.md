@@ -109,6 +109,37 @@ equivalent.
 When a review of documents or data has no change left and no proof of equivalence either, it says
 which words differ. YAML and XML are left out: they write one thing in several ways.
 
+## Two spellings of one thing
+
+A parser leaves `array(` and `[` out of the hash on purpose, because `array(1)` is `[1]`. The check
+for text that is in no node cannot tell this from a word that a parser forgot, so the spellings with
+a twin are listed in `same_spelling.rs`. Each rule names the node where both forms always mean the
+same.
+
+- PHP: `array()` and `[]`, `list()` and `[]`, `<>` and `!=`, `case 1;` and `case 1:`, keywords in
+  any letter case
+- Ruby: `f(1)` and `f 1`, and `then` before a new line. Not `f()` and `f`, nor `super()` and `super`.
+- Perl: `foreach` and `for`
+- Lua: `f("a")` and `f"a"`, `f({1})` and `f{1}`
+- R: `'a'` and `"a"`, `\(x)` and `function(x)`
+- HCL: a comma or a new line between the elements of an object, `:` and `=` after a key
+- GraphQL: the first `&` after `implements`, and the first `|` of a union
+- CSS and SCSS: `a>b` and `a > b`
+- Kotlin and Groovy: `"${a}"` and `"$a"`, when no letter follows. In Groovy `"${a}.b"` is not `"$a.b"`.
+
+**XML names** (`xml_names.rs`). `<a:item xmlns:a="http://x">`, `<item xmlns="http://x">` and
+`<c:item xmlns:c="http://x">` are one element. The rename of a prefix is still reported when it may
+mean more:
+
+- the prefix is in a value or a text, as in `xsi:type="a:T"` or `select="a:b"`, or in the value of
+  an attribute whose name contains `prefix`. The namespace that it stands for counts as well.
+- a value without a prefix may be a name in the default namespace: `type="T"`, `ref`, `base`
+- the namespace is in no name of the file
+- the file has a `<!DOCTYPE>` or an XML signature
+
+**Reported although it changes nothing**, because the proof is missing: a regular expression with
+other delimiters, `` `a` `` and `$(a)` in Bash, and `<-` and `=` in R.
+
 ## SQL statements that moved
 
 A statement is looked for on the other side of a script, first unchanged and then edited. Two forms
