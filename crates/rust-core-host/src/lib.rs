@@ -1576,6 +1576,8 @@ mod code_spacing;
 mod program_edit_source_tests;
 mod container_labels;
 mod own_parts;
+mod same_spelling;
+mod xml_names;
 mod definition_order;
 mod deep_trees;
 mod python_type_defaults;
