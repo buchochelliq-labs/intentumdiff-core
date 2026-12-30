@@ -43,6 +43,7 @@ fn diff(language: &str, old: &str, new: &str) -> Value {
     let (component, file) = match language {
         "java" => ("java", "Store.java"),
         "python" => ("python", "store.py"),
+        "rust" => ("rust", "store.rs"),
         _ => ("js_ts", "store.ts"),
     };
     let parser = std::path::Path::new(&wasm).join(format!("{component}_parser.wasm"));
@@ -108,6 +109,54 @@ fn a_typescript_declaration_is_named_with_what_changed() {
         // The function has the name of its variable, not of its parameter.
         ("(a: string)", "(a: number)", "Change type of parameter 'a' of function 'load' from 'string' to 'number'"),
     ]);
+}
+
+const RUST: &str = "pub struct Store { pub(crate) size: u32, name: String }
+impl Store {
+    pub const LIMIT: u32 = 3;
+    pub fn get(&self, key: &str) -> u64 { self.size }
+    fn put(&mut self, key: usize) { self.size = 5; }
+}
+impl Other { fn run(&self, small: u8) -> i8 { 9 } }
+impl From<u8> for Pair { fn from(value: u8) -> Self { Pair } }
+impl From<u16> for Pair { fn from(value: u16) -> Self { Pair } }
+union Bits { whole: f32 }
+pub trait Shape: Send { fn area(&self) -> f64; }
+type Id = u128;
+const MAX: isize = 10;
+static COUNT: i16 = 0;
+";
+
+#[test]
+fn a_rust_declaration_is_named_with_what_changed() {
+    for (from, to, expected) in [
+        ("size: u32", "size: i32", "Change type of field 'Store.size' from 'u32' to 'i32'"),
+        ("name: String", "pub name: String", "Change visibility of field 'Store.name' from private to public"),
+        ("pub(crate) size", "pub size", "Change visibility of field 'Store.size' from pub(crate) to public"),
+        ("name: String", "pub(super) name: String", "Change visibility of field 'Store.name' from private to pub(super)"),
+        ("pub fn get", "fn get", "Change visibility of function 'Store.get' from public to private"),
+        ("fn put", "unsafe fn put", "Add 'unsafe' to function 'Store.put'"),
+        ("fn put", "const fn put", "Add 'const' to function 'Store.put'"),
+        ("key: &str", "key: &[u8]", "Change type of parameter 'key' of function 'Store.get' from '&str' to '&[u8]'"),
+        ("LIMIT: u32 = 3", "LIMIT: u32 = 4", "Change 3 to 4 in constant 'Store.LIMIT'"),
+        // The type is of another file, so only the `impl` block names it.
+        ("-> i8", "-> i16", "Change return type of function 'Other.run' from 'i8' to 'i16'"),
+        ("whole: f32", "whole: f64", "Change type of field 'Bits.whole' from 'f32' to 'f64'"),
+        ("union Bits", "pub union Bits", "Change visibility of union 'Bits' from private to public"),
+        ("Shape: Send", "Shape: Sync", "Change supertype of trait 'Shape' from 'Send' to 'Sync'"),
+        ("Id = u128", "Id = i128", "Change type alias 'Id' from 'u128' to 'i128'"),
+        ("MAX: isize", "MAX: i64", "Change type of constant 'MAX' from 'isize' to 'i64'"),
+        ("COUNT: i16 = 0", "COUNT: i16 = 1", "Change 0 to 1 in static variable 'COUNT'"),
+    ] {
+        assert_eq!(RUST.matches(from).count(), 1, "{from}");
+        assert_eq!(descriptions(&diff("rust", RUST, &RUST.replace(from, to))), [expected], "{from} -> {to}");
+    }
+    // Two `impl` blocks have a function of one name, so neither is claimed.
+    let from = descriptions(&diff("rust", RUST, &RUST.replace("from(value: u16)", "from(value: u32)"))).join("; ");
+    assert!(from.contains("u32") && !from.contains("Pair.from"), "{from}");
+    // How far `pub(...)` reaches is not a change of the kind of visibility: the words show both.
+    let reach = descriptions(&diff("rust", RUST, &RUST.replace("pub(crate)", "pub(super)"))).join("; ");
+    assert!(reach.contains("pub(crate)") && reach.contains("pub(super)"), "{reach}");
 }
 
 #[test]

@@ -30,6 +30,7 @@ struct Named<'a> {
     item: &'a Declaration,
     /// The function that a variable is bound to, or the item itself.
     callable: &'a Declaration,
+    noun: &'static str,
     span: Range<usize>,
 }
 
@@ -37,19 +38,12 @@ impl Named<'_> {
     fn display(&self) -> String {
         let name = match (self.item.kind, &self.owner) {
             (Kind::Constructor, Some(owner)) => format!("constructor of {owner}"),
-            _ => format!("{} '{}'", self.noun(), self.path),
+            _ => format!("{} '{}'", self.noun, self.path),
         };
         match &self.of {
             Some(of) => format!("{name} of {of}"),
             None => name,
         }
-    }
-
-    fn noun(&self) -> &'static str {
-        if self.item.function.is_some() {
-            return "function";
-        }
-        noun(self.item.kind)
     }
 }
 
@@ -73,12 +67,49 @@ fn noun(kind: Kind) -> &'static str {
 /// One side of the review.
 struct Side<'a> {
     source: &'a str,
+    rust: bool,
     lines: Vec<usize>,
 }
 
 impl<'a> Side<'a> {
-    fn new(source: &'a str) -> Self {
-        Self { source, lines: rust_line_offsets(source) }
+    fn new(source: &'a str, language: &str) -> Self {
+        Self { source, rust: language == "rust", lines: rust_line_offsets(source) }
+    }
+
+    /// What a reader of the language calls it.
+    fn noun(&self, item: &Declaration) -> &'static str {
+        if item.function.is_some() {
+            return "function";
+        }
+        if !self.rust {
+            return noun(item.kind);
+        }
+        match item.kind {
+            Kind::Class if tokens(self.source, self.before_name(item)).last().is_some_and(|t| &self.source[t.clone()] == "union") => "union",
+            Kind::Class => "struct",
+            Kind::Interface => "trait",
+            Kind::Field | Kind::Variable if item.modifiers.contains(&Modifier::Const) => "constant",
+            Kind::Variable => "static variable",
+            kind => noun(kind),
+        }
+    }
+
+    /// The modifiers and the keyword, empty when the name has no place of its own.
+    fn before_name(&self, item: &Declaration) -> Range<usize> {
+        match (self.range(item.position), item.name_position.and_then(|at| self.range(at))) {
+            (Some(all), Some(name)) if all.start <= name.start => all.start..name.start,
+            _ => 0..0,
+        }
+    }
+
+    fn visibility(&self, item: &Declaration) -> Option<&str> {
+        if !self.rust || item.visibility != Visibility::Internal {
+            return visibility(item.visibility);
+        }
+        // `pub(crate)`, `pub(super)`: how far it reaches is only in what is written.
+        let head = &self.source[self.before_name(item)];
+        let written = &head[head.rfind("pub")?..];
+        Some(&written[..=written.find(')')?]).filter(|text| !text.contains('\n'))
     }
 
     fn range(&self, at: Position) -> Option<Range<usize>> {
@@ -109,10 +140,21 @@ impl<'a> Side<'a> {
             // The loop stopped at a container without a name.
             let (Some(span), None) = (self.range(item.position), at) else { continue };
             path.reverse();
-            let owner = item.parent.filter(|parent| *parent > 0)
-                .map(|parent| format!("{} '{}'", noun(items[parent].kind), path[..path.len() - 1].join(".")));
+            let mut path = path.join(".");
+            let mut owner = item.parent.filter(|parent| *parent > 0)
+                .map(|parent| format!("{} '{}'", self.noun(&items[parent]), path.rsplit_once('.').map_or("", |(above, _)| above)));
+            // A Rust `impl` block can be for a type of another file, which is then no item here.
+            if let (true, Some(name), Some(of)) = (self.rust, &item.name, &item.owner) {
+                let full = format!("{of}.{name}");
+                if full != path {
+                    if !of.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.')) {
+                        continue;
+                    }
+                    (path, owner) = (full, None);
+                }
+            }
             let callable = item.function.as_deref().unwrap_or(item);
-            let named = Named { path: path.join("."), of: None, owner, item, callable, span };
+            let named = Named { path, of: None, owner, item, callable, noun: self.noun(item), span };
             let of = named.display();
             out.push(named);
             for parameter in &callable.parameters {
@@ -123,6 +165,7 @@ impl<'a> Side<'a> {
                     owner: None,
                     item: parameter,
                     callable: parameter,
+                    noun: self.noun(parameter),
                     span,
                 });
             }
@@ -246,8 +289,7 @@ impl Edit<'_> {
             if !gone.is_empty() || !come.is_empty() || !before_name || same_type(a, b).is_none() {
                 return None;
             }
-            let word = |v| visibility(v);
-            return Some(format!("Change visibility of {name} from {} to {}", word(a.visibility)?, word(b.visibility)?));
+            return Some(format!("Change visibility of {name} from {} to {}", self.old.0.visibility(a)?, self.new.0.visibility(b)?));
         }
         same_type(a, b)?;
         let only_mark = |(side, _, changed): &(&Side<'_>, &Named<'_>, Range<usize>)| {
@@ -260,8 +302,8 @@ impl Edit<'_> {
             ([], [Modifier::Optional]) if only_mark(&self.old) && only_mark(&self.new) => {
                 Some(format!("Change {name} from required to optional"))
             }
-            ([one], []) if before_name => Some(format!("Remove '{}' from {name}", modifier(*one)?)),
-            ([], [one]) if before_name => Some(format!("Add '{}' to {name}", modifier(*one)?)),
+            ([one], []) if before_name => Some(format!("Remove '{}' from {name}", modifier(*one, self.new.0.rust)?)),
+            ([], [one]) if before_name => Some(format!("Add '{}' to {name}", modifier(*one, self.new.0.rust)?)),
             _ => None,
         }
     }
@@ -287,9 +329,12 @@ fn visibility(v: Visibility) -> Option<&'static str> {
 }
 
 /// Modifiers that are written as this one word, and whose absence is not another word. `let` is
-/// what replaces `const`, so that pair is left to the description that shows both.
-fn modifier(m: Modifier) -> Option<&'static str> {
+/// what replaces `const` in TypeScript, so that pair is left to the description that shows both.
+fn modifier(m: Modifier, rust: bool) -> Option<&'static str> {
     Some(match m {
+        Modifier::Const if rust => "const",
+        Modifier::Mutable => "mut",
+        Modifier::Unsafe => "unsafe",
         Modifier::Abstract => "abstract",
         Modifier::Async => "async",
         Modifier::Final => "final",
@@ -307,7 +352,7 @@ fn modifier(m: Modifier) -> Option<&'static str> {
 
 /// `Change 0 to 1 in class 'Store'` with the field that holds the value.
 ///
-/// Only when the place that is there names the owner, or there is none: a place inside the value,
+/// Only when the place that is there names the owner, or none is: a place inside the value,
 /// such as a function in it, says more.
 fn value_place(description: &str, edit: &Edit<'_>, label: &str) -> Option<String> {
     let named = edit.new.1;
@@ -325,7 +370,8 @@ fn value_place(description: &str, edit: &Edit<'_>, label: &str) -> Option<String
     }
     let place = named.of.as_ref().or(named.owner.as_ref()).map(|owner| format!(" in {owner}"));
     let body = match place {
-        Some(place) => description.strip_suffix(place.as_str())?,
+        // Some earlier passes name no place at all. The value must then end the description.
+        Some(place) => description.strip_suffix(place.as_str()).unwrap_or(description),
         None => description,
     };
     let quoted = [format!("'{label}'"), format!("\"{label}\""), label.to_owned()];
@@ -334,7 +380,7 @@ fn value_place(description: &str, edit: &Edit<'_>, label: &str) -> Option<String
 
 /// Reword the changes that a declaration explains. See the module documentation.
 pub(crate) fn reword(changes: &mut [Value], old: (&Value, &str), new: (&Value, &str), language: &str) {
-    if !matches!(language, "python" | "java" | "typescript" | "tsx")
+    if !matches!(language, "python" | "java" | "typescript" | "tsx" | "rust")
         || !changes.iter().any(|c| c["old_node"].is_object() && c["new_node"].is_object())
     {
         return;
@@ -345,7 +391,7 @@ pub(crate) fn reword(changes: &mut [Value], old: (&Value, &str), new: (&Value, &
         declarations(&tree, source, language).ok().filter(|d| d.syntax_errors.is_empty())
     };
     let (Some(old_items), Some(new_items)) = (read(old), read(new)) else { return };
-    let (old, new) = (Side::new(old.1), Side::new(new.1));
+    let (old, new) = (Side::new(old.1, language), Side::new(new.1, language));
     let (old_named, new_named) = (old.named(&old_items.items), new.named(&new_items.items));
     let mut found: Vec<(usize, String)> = Vec::new();
     for (i, change) in changes.iter().enumerate() {

@@ -1134,7 +1134,7 @@ dependencies = [
 [[package]]
 name = "intentumdiff-ast"
 version = "0.1.0"
-source = "git+https://github.com/buchochelliq-labs/intentumdiff-ast?rev=4dec71e937be3bd2aec325a9c9785a4326a4db95#4dec71e937be3bd2aec325a9c9785a4326a4db95"
+source = "git+https://github.com/buchochelliq-labs/intentumdiff-ast?rev=2ddac854977d7860b68b5b284924a9bc8c94331f#2ddac854977d7860b68b5b284924a9bc8c94331f"
 dependencies = [
  "serde",
 ]
