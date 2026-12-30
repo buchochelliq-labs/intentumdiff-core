@@ -30,6 +30,7 @@ struct Diff {
 #[derive(Deserialize)]
 struct Incomplete {
     message: String,
+    #[serde(default)] reason: String,
 }
 #[derive(Deserialize)]
 struct Change {
@@ -98,7 +99,8 @@ pub fn render_cli_review_impl(request_json: &str) -> Result<String, String> {
         .filter(|_| diff.completeness.as_deref() == Some("incomplete"));
     let (title, state, style) = if let Some(message) = incomplete_message.as_deref() {
         // Core-authored report-a-bug text (#252); never a clean "no changes" panel.
-        ("Incomplete review", message, "yellow")
+        let partial = diff.incomplete.as_ref().is_some_and(|item| item.reason == crate::partial_review::REASON_UNREAD_PARTS);
+        (if partial { "Partial review" } else { "Incomplete review" }, message, "yellow")
     } else if diff.is_fallback {
         ("Source fallback", "Semantic equivalence unknown; source changes require review.", "yellow")
     } else if diff.is_style_only && (!diff.changes.is_empty()

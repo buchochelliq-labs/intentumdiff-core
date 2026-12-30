@@ -10,6 +10,22 @@ pub fn complete(request: &Value) -> Result<Value, String> {
     let new_source = text("new_source")?;
     let old_filename = text("old_filename")?;
     let new_filename = text("new_filename")?;
+    // The parts that the parser could not read are left out here, and compared as text at the end.
+    let sides = crate::partial_review::prepare(&request["old_tree"], &request["new_tree"], old_source, new_source, language);
+    let (raw_old, raw_new) = (old_source, new_source);
+    let readable;
+    let (request, old_source, new_source) = match &sides {
+        Some((old, new)) => {
+            readable = {
+                let mut request = request.clone();
+                request["old_tree"] = old.tree.clone();
+                request["new_tree"] = new.tree.clone();
+                request
+            };
+            (&readable, old.source.as_str(), new.source.as_str())
+        }
+        None => (request, old_source, new_source),
+    };
     let fin = request.get("finalized").filter(|v| v.is_object()).ok_or("missing finalized review")?;
     let mut diff = if language.eq_ignore_ascii_case("generic") {
         crate::native_generic_text_diff(language, old_source, new_source, old_filename, new_filename)?
@@ -156,10 +172,11 @@ pub fn complete(request: &Value) -> Result<Value, String> {
         let context = crate::repro_outline::ReproContext { old_tree: &request["old_tree"],
             new_tree: &request["new_tree"], suppression_trace: &suppression_trace };
         crate::completeness::attach_with_context(&mut diff, Some((old_source, new_source)), Some(&context));
+        if let Some(sides) = &sides { crate::partial_review::finish(&mut diff, raw_old, raw_new, sides, language); }
         diff
     };
     crate::content_class::attach(&mut diff);
-    crate::completeness::attach(&mut diff, Some((old_source, new_source)));
+    crate::completeness::attach(&mut diff, Some((raw_old, raw_new)));
     diff["metadata"]["engine_owner"] = json!("rust");
     diff["metadata"]["semantic_contract"] = json!("rust_finalize_review_v1");
     diff["metadata"]["rust_core"] = json!({"engine":"rust_finalize_review_v1", "stage":"per_stage_finalize_routing", "used":true});

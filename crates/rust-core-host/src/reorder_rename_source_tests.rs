@@ -73,7 +73,9 @@ fn review(file: &str, old: &str, new: &str) -> Value {
     ).clone();
     assert_eq!(diff["language"], language);
     assert_eq!(diff["is_fallback"], false, "{diff:#}");
-    assert_eq!(diff["parse_errors"], json!([]), "{diff:#}");
+    // Broken input: the parser may say what it could not read, and the review is a partial one then.
+    let partial = diff["metadata"]["review_status"] == "partially_reviewed";
+    assert!(partial || diff["parse_errors"] == json!([]), "{diff:#}");
     diff
 }
 
@@ -722,7 +724,7 @@ fn a_value_lost_from_a_same_label_statement_is_reported() {
         "export function answer(: i32 { return\n",
     );
     assert!(!records(&diff).is_empty(), "{diff}");
-    assert_ne!(diff["completeness"], "incomplete", "{diff}");
+    assert_ne!(diff["incomplete"]["reason"], "unexplained_source_delta", "{diff}");
 }
 
 /// Local debugging aid (no-op unless env vars are set): write the old/new semantic trees of
